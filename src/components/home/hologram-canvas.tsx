@@ -695,6 +695,8 @@ export function HologramCanvas({
 
     const interactionTarget = containerRef.current ?? mount;
 
+    let activeTouchId: number | null = null;
+
     const updatePointerFromClient = (clientX: number, clientY: number) => {
       const rect = mount.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
@@ -712,12 +714,22 @@ export function HologramCanvas({
     };
 
     const onPointerMove = (ev: PointerEvent) => {
-      if (ev.pointerType === "touch") return;
-      const targetEl = ev.target as HTMLElement | null;
-      if (targetEl && targetEl.closest('button, a, input, label, [role="region"]')) {
-        targetPointer.active = false;
-        hasPrevLocal = false;
-        return;
+      if (ev.pointerType === "touch") {
+        if (activeTouchId !== null && ev.pointerId !== activeTouchId) return;
+        if (activeTouchId === null) {
+          const targetEl = ev.target as HTMLElement | null;
+          if (targetEl && targetEl.closest('button, a, input, label, [role="region"]')) {
+            return;
+          }
+          activeTouchId = ev.pointerId;
+        }
+      } else {
+        const targetEl = ev.target as HTMLElement | null;
+        if (targetEl && targetEl.closest('button, a, input, label, [role="region"]')) {
+          targetPointer.active = false;
+          hasPrevLocal = false;
+          return;
+        }
       }
       updatePointerFromClient(ev.clientX, ev.clientY);
       scheduleTick(false);
@@ -728,6 +740,10 @@ export function HologramCanvas({
       if (targetEl && targetEl.closest('button, a, input, label, [role="region"]')) {
         return;
       }
+      if (ev.pointerType === "touch") {
+        activeTouchId = ev.pointerId;
+        hasPrevLocal = false;
+      }
       updatePointerFromClient(ev.clientX, ev.clientY);
       if (targetPointer.active) {
         raycaster.setFromCamera(ndcPointer, camera);
@@ -737,20 +753,31 @@ export function HologramCanvas({
           triggerSpringShockwave(springField, localHit.x, localHit.y, 0.72);
           scheduleTick(false);
         }
-        if (ev.pointerType === "touch") {
+      }
+    };
+
+    const onPointerUp = (ev: PointerEvent) => {
+      if (ev.pointerType === "touch") {
+        if (activeTouchId === null || ev.pointerId === activeTouchId) {
+          activeTouchId = null;
           targetPointer.active = false;
           hasPrevLocal = false;
         }
       }
     };
 
-    const onPointerLeave = () => {
+    const onPointerLeave = (ev: PointerEvent) => {
+      if (ev.pointerType === "touch") {
+        if (activeTouchId !== null && ev.pointerId !== activeTouchId) return;
+        activeTouchId = null;
+      }
       targetPointer.active = false;
       hasPrevLocal = false;
     };
 
     interactionTarget.addEventListener("pointermove", onPointerMove, { passive: true });
     interactionTarget.addEventListener("pointerdown", onPointerDown, { passive: true });
+    window.addEventListener("pointerup", onPointerUp, { passive: true });
     interactionTarget.addEventListener("pointerleave", onPointerLeave, { passive: true });
     interactionTarget.addEventListener("pointercancel", onPointerLeave, { passive: true });
 
@@ -998,6 +1025,7 @@ export function HologramCanvas({
       resizeObserver.disconnect();
       interactionTarget.removeEventListener("pointermove", onPointerMove);
       interactionTarget.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointerup", onPointerUp);
       interactionTarget.removeEventListener("pointerleave", onPointerLeave);
       interactionTarget.removeEventListener("pointercancel", onPointerLeave);
       canvas.removeEventListener("webglcontextlost", onContextLost);
