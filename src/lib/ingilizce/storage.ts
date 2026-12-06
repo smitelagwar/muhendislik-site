@@ -1,15 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { reviewSrsCard, seedSrsFromStatus } from "./srs";
-import { mergeActivityMaps, mergeProgressMaps } from "./sync";
-import type {
-  ActivityMap,
-  EnglishSettings,
-  MasteryStatus,
-  ProgressRecord,
-  SrsRating,
-  UndoEntry,
+import { useCallback, useEffect, useRef, useState } from "react";
+import { mergeProgressMaps } from "./sync";
+import {
+  DECK_IDS,
+  normalizeMasteryStatus,
+  type DeckCursorMap,
+  type DeckId,
+  type EnglishSettings,
+  type MasteryStatus,
+  type ProgressRecord,
+  type UndoEntry,
 } from "./types";
 
 const DB_NAME = "ingilizce-studyo-v1";
@@ -18,72 +19,98 @@ const STORE_NAME = "kv";
 const SNAPSHOT_KEY = "snapshot";
 const LS_FALLBACK_KEY = "ingilizce-studyo-v1:snapshot";
 const PERSIST_DEBOUNCE_MS = 120;
-const MAX_UNDO_ENTRIES = 50;
+export const MAX_UNDO_ENTRIES = 20;
 
 export const DEFAULT_ENGLISH_SETTINGS: EnglishSettings = {
   accent: "en-US",
   rate: 1,
   autoSpeak: false,
   revealImmediate: false,
-  batchSize: 20,
+  skipKnown: true,
 };
+
+export function createDefaultDeckCursors(): DeckCursorMap {
+  return {
+    A1: 0,
+    A2: 0,
+    B1: 0,
+    B2: 0,
+    C1: 0,
+    C2: 0,
+    PV: 0,
+    GK: 0,
+    ED: 0,
+    WEAK: 0,
+  };
+}
 
 interface PersistedSnapshot {
   savedAt: number;
   progress: Record<string, ProgressRecord>;
   settings: EnglishSettings;
-  activity: ActivityMap;
+  deckCursor?: Partial<DeckCursorMap>;
 }
 
 /**
- * Returns local calendar date key in `YYYY-MM-DD` format.
+ * IndexedDB veya localStorage'dan okunan ham ilerleme kayıtlarını
+ * eski durum eşlemesiyle ("emin-degilim" -> "bilmiyorum", "aktif" -> "biliyorum")
+ * yeni modele kayıpsız dönüştürür.
  */
-export function getLocalDayKey(ts = Date.now()): string {
-  const date = new Date(ts);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+export function migrateProgressMap(
+  raw: unknown
+): Record<string, ProgressRecord> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+
+  const out: Record<string, ProgressRecord> = {};
+  for (const [key, entry] of Object.entries(raw as Record<string, unknown>)) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const rec = entry as Record<string, unknown>;
+    const id = typeof rec.id === "string" && rec.id.trim() ? rec.id : key;
+    const status = normalizeMasteryStatus(rec.status);
+    if (!status) continue;
+    const updatedAt =
+      typeof rec.updatedAt === "number" && Number.isFinite(rec.updatedAt)
+        ? rec.updatedAt
+        : 0;
+    const note = typeof rec.note === "string" ? rec.note : undefined;
+    out[id] = {
+      id,
+      status,
+      updatedAt,
+      ...(note !== undefined ? { note } : {}),
+    };
+  }
+  return out;
 }
 
-function shiftDayKey(dayKey: string, deltaDays: number): string {
-  const parts = dayKey.split("-");
-  const year = Number(parts[0]);
-  const month = Number(parts[1]);
-  const day = Number(parts[2]);
-  const date = new Date(year, month - 1, day + deltaDays);
-  return getLocalDayKey(date.getTime());
+export function normalizeSettings(
+  raw?: Partial<EnglishSettings>
+): EnglishSettings {
+  if (!raw) return { ...DEFAULT_ENGLISH_SETTINGS };
+  return {
+    accent: raw.accent === "en-GB" ? "en-GB" : "en-US",
+    rate: raw.rate === 0.75 ? 0.75 : 1,
+    autoSpeak: Boolean(raw.autoSpeak),
+    revealImmediate: Boolean(raw.revealImmediate),
+    skipKnown: raw.skipKnown === undefined ? true : Boolean(raw.skipKnown),
+  };
 }
 
-function isDayActive(activity: ActivityMap, dayKey: string): boolean {
-  const entry = activity[dayKey];
-  if (!entry) return false;
-  return (entry.checked ?? 0) + (entry.reviewed ?? 0) > 0;
-}
-
-/**
- * Computes consecutive active study days ending today (or yesterday if today is not started yet).
- */
-export function computeStreakDays(
-  activity: ActivityMap,
-  todayKey = getLocalDayKey()
-): number {
-  let cursor = todayKey;
-  if (!isDayActive(activity, cursor)) {
-    const yesterday = shiftDayKey(todayKey, -1);
-    if (!isDayActive(activity, yesterday)) {
-      return 0;
+export function normalizeDeckCursors(
+  raw?: Partial<DeckCursorMap> | Record<string, unknown>
+): DeckCursorMap {
+  const base = createDefaultDeckCursors();
+  if (!raw || typeof raw !== "object") return base;
+  const source = raw as Record<string, unknown>;
+  for (const deckId of DECK_IDS) {
+    const val = source[deckId];
+    if (typeof val === "number" && Number.isFinite(val) && val >= 0) {
+      base[deckId] = Math.floor(val);
     }
-    cursor = yesterday;
   }
-
-  let streak = 0;
-  while (isDayActive(activity, cursor)) {
-    streak += 1;
-    cursor = shiftDayKey(cursor, -1);
-    if (streak > 3650) break;
-  }
-  return streak;
+  return base;
 }
 
 function openDatabase(): Promise<IDBDatabase | null> {
@@ -179,7 +206,7 @@ function writeLocalStorageSnapshot(snapshot: PersistedSnapshot): void {
   try {
     window.localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(snapshot));
   } catch {
-    // Ignore QuotaExceededError or private-mode restriction; IDB remains primary.
+    // Gizli sekme veya kota sınırında IDB birincil kayıt olarak kalır.
   }
 }
 
@@ -195,30 +222,111 @@ async function loadBestSnapshot(): Promise<PersistedSnapshot | null> {
   return idbSnap ?? lsSnap;
 }
 
-async function persistSnapshot(
-  snapshot: PersistedSnapshot,
-  syncBackup = false
-): Promise<void> {
-  if (syncBackup) {
-    // Synchronous backup guards against abrupt tab close before IDB commits.
-    writeLocalStorageSnapshot(snapshot);
-  }
-  const wroteIdb = await writeIdbSnapshot(snapshot);
-  if (!wroteIdb && !syncBackup) {
-    writeLocalStorageSnapshot(snapshot);
-  }
+async function persistSnapshot(snapshot: PersistedSnapshot): Promise<void> {
+  // Sekme aniden kapansa bile son durumu korumak için senkron yedek önce yazılır.
+  writeLocalStorageSnapshot(snapshot);
+  await writeIdbSnapshot(snapshot);
 }
 
-function normalizeSettings(raw?: Partial<EnglishSettings>): EnglishSettings {
-  if (!raw) return { ...DEFAULT_ENGLISH_SETTINGS };
+export interface CursorAdvanceOptions {
+  deckId: DeckId;
+  prevCursor: number;
+  nextCursor: number;
+}
+
+export interface ProgressMutationState {
+  progress: Record<string, ProgressRecord>;
+  deckCursor: DeckCursorMap;
+  undoStack: UndoEntry[];
+}
+
+/**
+ * Saf durum ve konum güncelleme yardımcısı (son 20 geri al kaydını korur).
+ */
+export function applyStatusMutation(
+  state: ProgressMutationState,
+  id: string,
+  status: MasteryStatus,
+  cursorAdvance?: CursorAdvanceOptions,
+  now = Date.now()
+): ProgressMutationState {
+  const prev = state.progress[id];
+  const nextRecord: ProgressRecord = {
+    id,
+    status,
+    updatedAt: now,
+    ...(prev?.note !== undefined ? { note: prev.note } : {}),
+  };
+
+  const nextProgress = {
+    ...state.progress,
+    [id]: nextRecord,
+  };
+
+  const nextCursors: DeckCursorMap = cursorAdvance
+    ? {
+        ...state.deckCursor,
+        [cursorAdvance.deckId]: Math.max(0, Math.floor(cursorAdvance.nextCursor)),
+      }
+    : state.deckCursor;
+
+  const entry: UndoEntry = {
+    id,
+    prev,
+    next: nextRecord,
+    ...(cursorAdvance
+      ? {
+          deckId: cursorAdvance.deckId,
+          prevCursor: cursorAdvance.prevCursor,
+        }
+      : {}),
+    timestamp: now,
+  };
+
+  const nextUndo = [...state.undoStack.slice(-(MAX_UNDO_ENTRIES - 1)), entry];
+
   return {
-    accent: raw.accent === "en-GB" ? "en-GB" : "en-US",
-    rate: raw.rate === 0.75 ? 0.75 : 1,
-    autoSpeak: Boolean(raw.autoSpeak),
-    revealImmediate: Boolean(raw.revealImmediate),
-    batchSize:
-      raw.batchSize === 50 || raw.batchSize === 0 ? raw.batchSize : 20,
-    ...(raw.githubSync ? { githubSync: { ...raw.githubSync } } : {}),
+    progress: nextProgress,
+    deckCursor: nextCursors,
+    undoStack: nextUndo,
+  };
+}
+
+/**
+ * Son işlemi geri alır; kart durumunu ve varsa deste konumunu önceki haline döndürür.
+ */
+export function applyUndoMutation(
+  state: ProgressMutationState
+): { nextState: ProgressMutationState; undone?: UndoEntry } {
+  if (state.undoStack.length === 0) {
+    return { nextState: state, undone: undefined };
+  }
+
+  const entry = state.undoStack[state.undoStack.length - 1];
+  const nextUndo = state.undoStack.slice(0, -1);
+
+  const nextProgress = { ...state.progress };
+  if (entry.prev) {
+    nextProgress[entry.id] = entry.prev;
+  } else {
+    delete nextProgress[entry.id];
+  }
+
+  const nextCursors: DeckCursorMap =
+    entry.deckId !== undefined && entry.prevCursor !== undefined
+      ? {
+          ...state.deckCursor,
+          [entry.deckId]: Math.max(0, Math.floor(entry.prevCursor)),
+        }
+      : state.deckCursor;
+
+  return {
+    nextState: {
+      progress: nextProgress,
+      deckCursor: nextCursors,
+      undoStack: nextUndo,
+    },
+    undone: entry,
   };
 }
 
@@ -226,22 +334,22 @@ export interface UseEnglishStoreResult {
   hydrated: boolean;
   progress: Record<string, ProgressRecord>;
   settings: EnglishSettings;
-  activity: ActivityMap;
+  deckCursor: DeckCursorMap;
   undoStack: UndoEntry[];
-  setStatus: (id: string, status: MasteryStatus) => void;
-  bulkSetStatus: (ids: string[], status: MasteryStatus) => void;
-  applySrsReview: (id: string, rating: SrsRating) => void;
+  setStatus: (
+    id: string,
+    status: MasteryStatus,
+    cursorAdvance?: CursorAdvanceOptions
+  ) => void;
+  setDeckCursor: (deckId: DeckId, cursor: number) => void;
   undo: () => UndoEntry | undefined;
   updateSettings: (patch: Partial<EnglishSettings>) => void;
-  mergeProgress: (
+  mergeImportedProgress: (
     incomingProgress: Record<string, ProgressRecord>,
-    incomingActivity?: ActivityMap,
-    mode?: "merge" | "replace"
+    incomingSettings?: Partial<EnglishSettings>,
+    incomingCursors?: Partial<DeckCursorMap>
   ) => { added: number; updated: number };
   resetAllProgress: () => void;
-  streakDays: number;
-  todayChecked: number;
-  todayReviewed: number;
 }
 
 export function useEnglishStore(): UseEnglishStoreResult {
@@ -250,24 +358,26 @@ export function useEnglishStore(): UseEnglishStoreResult {
   const [settings, setSettings] = useState<EnglishSettings>(() => ({
     ...DEFAULT_ENGLISH_SETTINGS,
   }));
-  const [activity, setActivity] = useState<ActivityMap>({});
+  const [deckCursor, setDeckCursorState] = useState<DeckCursorMap>(() =>
+    createDefaultDeckCursors()
+  );
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
 
   const stateRef = useRef<{
     progress: Record<string, ProgressRecord>;
     settings: EnglishSettings;
-    activity: ActivityMap;
+    deckCursor: DeckCursorMap;
   }>({
     progress: {},
     settings: { ...DEFAULT_ENGLISH_SETTINGS },
-    activity: {},
+    deckCursor: createDefaultDeckCursors(),
   });
   const undoRef = useRef<UndoEntry[]>([]);
   const hydratedRef = useRef(false);
   const dirtyRef = useRef(false);
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const flushPersist = useCallback((syncBackup: boolean) => {
+  const flushPersist = useCallback(() => {
     if (!hydratedRef.current) return;
     if (persistTimerRef.current !== null) {
       clearTimeout(persistTimerRef.current);
@@ -278,9 +388,9 @@ export function useEnglishStore(): UseEnglishStoreResult {
       savedAt: Date.now(),
       progress: stateRef.current.progress,
       settings: stateRef.current.settings,
-      activity: stateRef.current.activity,
+      deckCursor: stateRef.current.deckCursor,
     };
-    void persistSnapshot(snapshot, syncBackup);
+    void persistSnapshot(snapshot);
   }, []);
 
   const schedulePersist = useCallback(() => {
@@ -291,7 +401,7 @@ export function useEnglishStore(): UseEnglishStoreResult {
     }
     persistTimerRef.current = setTimeout(() => {
       persistTimerRef.current = null;
-      flushPersist(false);
+      flushPersist();
     }, PERSIST_DEBOUNCE_MS);
   }, [flushPersist]);
 
@@ -300,17 +410,17 @@ export function useEnglishStore(): UseEnglishStoreResult {
     void loadBestSnapshot().then((snap) => {
       if (cancelled) return;
       if (snap) {
-        const nextProgress = snap.progress ?? {};
+        const nextProgress = migrateProgressMap(snap.progress);
         const nextSettings = normalizeSettings(snap.settings);
-        const nextActivity = snap.activity ?? {};
+        const nextCursors = normalizeDeckCursors(snap.deckCursor);
         stateRef.current = {
           progress: nextProgress,
           settings: nextSettings,
-          activity: nextActivity,
+          deckCursor: nextCursors,
         };
         setProgress(nextProgress);
         setSettings(nextSettings);
-        setActivity(nextActivity);
+        setDeckCursorState(nextCursors);
       }
       hydratedRef.current = true;
       setHydrated(true);
@@ -326,13 +436,13 @@ export function useEnglishStore(): UseEnglishStoreResult {
 
     const handlePageHide = () => {
       if (dirtyRef.current) {
-        flushPersist(true);
+        flushPersist();
       }
     };
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === "hidden" && dirtyRef.current) {
-        flushPersist(true);
+        flushPersist();
       }
     };
 
@@ -343,188 +453,71 @@ export function useEnglishStore(): UseEnglishStoreResult {
       window.removeEventListener("pagehide", handlePageHide);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       if (dirtyRef.current) {
-        flushPersist(true);
+        flushPersist();
       }
     };
   }, [flushPersist]);
 
   const setStatus = useCallback(
-    (id: string, status: MasteryStatus) => {
-      const now = Date.now();
-      const prev = stateRef.current.progress[id];
-      const nextSrs = seedSrsFromStatus(status, prev?.srs, now);
-      const nextRecord: ProgressRecord = {
+    (
+      id: string,
+      status: MasteryStatus,
+      cursorAdvance?: CursorAdvanceOptions
+    ) => {
+      const next = applyStatusMutation(
+        {
+          progress: stateRef.current.progress,
+          deckCursor: stateRef.current.deckCursor,
+          undoStack: undoRef.current,
+        },
         id,
         status,
-        updatedAt: now,
-        ...(nextSrs ? { srs: nextSrs } : {}),
-        ...(prev?.note !== undefined ? { note: prev.note } : {}),
-      };
-
-      const nextProgress = {
-        ...stateRef.current.progress,
-        [id]: nextRecord,
-      };
-      stateRef.current.progress = nextProgress;
-      setProgress(nextProgress);
-
-      const entry: UndoEntry = {
-        id,
-        prev,
-        next: nextRecord,
-        timestamp: now,
-      };
-      const nextUndo = [...undoRef.current.slice(-(MAX_UNDO_ENTRIES - 1)), entry];
-      undoRef.current = nextUndo;
-      setUndoStack(nextUndo);
-
-      if (status !== "none") {
-        const dayKey = getLocalDayKey(now);
-        const prevDay = stateRef.current.activity[dayKey] ?? {
-          checked: 0,
-          reviewed: 0,
-        };
-        const nextActivity: ActivityMap = {
-          ...stateRef.current.activity,
-          [dayKey]: {
-            checked: prevDay.checked + 1,
-            reviewed: prevDay.reviewed,
-          },
-        };
-        stateRef.current.activity = nextActivity;
-        setActivity(nextActivity);
-      }
-
-      schedulePersist();
-    },
-    [schedulePersist]
-  );
-
-  const bulkSetStatus = useCallback(
-    (ids: string[], status: MasteryStatus) => {
-      if (ids.length === 0) return;
-      const now = Date.now();
-      const nextProgress = { ...stateRef.current.progress };
-      const addedUndo: UndoEntry[] = [];
-      let changedCount = 0;
-
-      for (let i = 0; i < ids.length; i += 1) {
-        const id = ids[i];
-        const prev = nextProgress[id];
-        const nextSrs = seedSrsFromStatus(status, prev?.srs, now);
-        const nextRecord: ProgressRecord = {
-          id,
-          status,
-          updatedAt: now,
-          ...(nextSrs ? { srs: nextSrs } : {}),
-          ...(prev?.note !== undefined ? { note: prev.note } : {}),
-        };
-        nextProgress[id] = nextRecord;
-        addedUndo.push({ id, prev, next: nextRecord, timestamp: now });
-        changedCount += 1;
-      }
-
-      stateRef.current.progress = nextProgress;
-      setProgress(nextProgress);
-
-      const combinedUndo = [...undoRef.current, ...addedUndo].slice(
-        -MAX_UNDO_ENTRIES
+        cursorAdvance
       );
-      undoRef.current = combinedUndo;
-      setUndoStack(combinedUndo);
 
-      if (status !== "none" && changedCount > 0) {
-        const dayKey = getLocalDayKey(now);
-        const prevDay = stateRef.current.activity[dayKey] ?? {
-          checked: 0,
-          reviewed: 0,
-        };
-        const nextActivity: ActivityMap = {
-          ...stateRef.current.activity,
-          [dayKey]: {
-            checked: prevDay.checked + changedCount,
-            reviewed: prevDay.reviewed,
-          },
-        };
-        stateRef.current.activity = nextActivity;
-        setActivity(nextActivity);
-      }
+      stateRef.current.progress = next.progress;
+      stateRef.current.deckCursor = next.deckCursor;
+      undoRef.current = next.undoStack;
+      setProgress(next.progress);
+      setDeckCursorState(next.deckCursor);
+      setUndoStack(next.undoStack);
 
       schedulePersist();
     },
     [schedulePersist]
   );
 
-  const applySrsReview = useCallback(
-    (id: string, rating: SrsRating) => {
-      const now = Date.now();
-      const prev = stateRef.current.progress[id];
-      const { srs, nextStatus } = reviewSrsCard(prev?.srs, rating, now);
-      const nextRecord: ProgressRecord = {
-        id,
-        status: nextStatus,
-        updatedAt: now,
-        srs,
-        ...(prev?.note !== undefined ? { note: prev.note } : {}),
+  const setDeckCursor = useCallback(
+    (deckId: DeckId, cursor: number) => {
+      const safe = Math.max(0, Math.floor(cursor));
+      const nextCursors: DeckCursorMap = {
+        ...stateRef.current.deckCursor,
+        [deckId]: safe,
       };
-
-      const nextProgress = {
-        ...stateRef.current.progress,
-        [id]: nextRecord,
-      };
-      stateRef.current.progress = nextProgress;
-      setProgress(nextProgress);
-
-      const entry: UndoEntry = {
-        id,
-        prev,
-        next: nextRecord,
-        timestamp: now,
-      };
-      const nextUndo = [...undoRef.current.slice(-(MAX_UNDO_ENTRIES - 1)), entry];
-      undoRef.current = nextUndo;
-      setUndoStack(nextUndo);
-
-      const dayKey = getLocalDayKey(now);
-      const prevDay = stateRef.current.activity[dayKey] ?? {
-        checked: 0,
-        reviewed: 0,
-      };
-      const nextActivity: ActivityMap = {
-        ...stateRef.current.activity,
-        [dayKey]: {
-          checked: prevDay.checked,
-          reviewed: prevDay.reviewed + 1,
-        },
-      };
-      stateRef.current.activity = nextActivity;
-      setActivity(nextActivity);
-
+      stateRef.current.deckCursor = nextCursors;
+      setDeckCursorState(nextCursors);
       schedulePersist();
     },
     [schedulePersist]
   );
 
   const undo = useCallback((): UndoEntry | undefined => {
-    const stack = undoRef.current;
-    if (stack.length === 0) return undefined;
+    const { nextState, undone } = applyUndoMutation({
+      progress: stateRef.current.progress,
+      deckCursor: stateRef.current.deckCursor,
+      undoStack: undoRef.current,
+    });
+    if (!undone) return undefined;
 
-    const entry = stack[stack.length - 1];
-    const nextUndo = stack.slice(0, -1);
-    undoRef.current = nextUndo;
-    setUndoStack(nextUndo);
-
-    const nextProgress = { ...stateRef.current.progress };
-    if (entry.prev) {
-      nextProgress[entry.id] = entry.prev;
-    } else {
-      delete nextProgress[entry.id];
-    }
-    stateRef.current.progress = nextProgress;
-    setProgress(nextProgress);
+    stateRef.current.progress = nextState.progress;
+    stateRef.current.deckCursor = nextState.deckCursor;
+    undoRef.current = nextState.undoStack;
+    setProgress(nextState.progress);
+    setDeckCursorState(nextState.deckCursor);
+    setUndoStack(nextState.undoStack);
 
     schedulePersist();
-    return entry;
+    return undone;
   }, [schedulePersist]);
 
   const updateSettings = useCallback(
@@ -540,84 +533,68 @@ export function useEnglishStore(): UseEnglishStoreResult {
     [schedulePersist]
   );
 
-  const mergeProgress = useCallback(
+  const mergeImportedProgress = useCallback(
     (
       incomingProgress: Record<string, ProgressRecord>,
-      incomingActivity?: ActivityMap,
-      mode: "merge" | "replace" = "merge"
+      incomingSettings?: Partial<EnglishSettings>,
+      incomingCursors?: Partial<DeckCursorMap>
     ): { added: number; updated: number } => {
-      let added = 0;
-      let updated = 0;
-      let nextProgress: Record<string, ProgressRecord>;
-      let nextActivity = stateRef.current.activity;
+      const { merged, added, updated } = mergeProgressMaps(
+        stateRef.current.progress,
+        incomingProgress
+      );
+      stateRef.current.progress = merged;
+      setProgress(merged);
 
-      if (mode === "replace") {
-        nextProgress = { ...incomingProgress };
-        added = Object.keys(incomingProgress).length;
-        if (incomingActivity) {
-          nextActivity = { ...incomingActivity };
-        }
-      } else {
-        const merged = mergeProgressMaps(
-          stateRef.current.progress,
-          incomingProgress
-        );
-        nextProgress = merged.merged;
-        added = merged.added;
-        updated = merged.updated;
-        if (incomingActivity) {
-          nextActivity = mergeActivityMaps(
-            stateRef.current.activity,
-            incomingActivity
-          );
-        }
+      if (incomingSettings) {
+        const nextSettings = normalizeSettings({
+          ...stateRef.current.settings,
+          ...incomingSettings,
+        });
+        stateRef.current.settings = nextSettings;
+        setSettings(nextSettings);
       }
 
-      stateRef.current.progress = nextProgress;
-      stateRef.current.activity = nextActivity;
-      setProgress(nextProgress);
-      setActivity(nextActivity);
+      if (incomingCursors) {
+        const nextCursors = { ...stateRef.current.deckCursor };
+        for (const deckId of DECK_IDS) {
+          const incomingVal = incomingCursors[deckId];
+          if (typeof incomingVal === "number" && incomingVal > nextCursors[deckId]) {
+            nextCursors[deckId] = Math.floor(incomingVal);
+          }
+        }
+        stateRef.current.deckCursor = nextCursors;
+        setDeckCursorState(nextCursors);
+      }
 
-      flushPersist(true);
+      flushPersist();
       return { added, updated };
     },
     [flushPersist]
   );
 
   const resetAllProgress = useCallback(() => {
+    const emptyCursors = createDefaultDeckCursors();
     stateRef.current.progress = {};
-    stateRef.current.activity = {};
+    stateRef.current.deckCursor = emptyCursors;
     undoRef.current = [];
     setProgress({});
-    setActivity({});
+    setDeckCursorState(emptyCursors);
     setUndoStack([]);
-    flushPersist(true);
+    flushPersist();
   }, [flushPersist]);
-
-  const todayKey = getLocalDayKey();
-  const streakDays = useMemo(
-    () => computeStreakDays(activity, todayKey),
-    [activity, todayKey]
-  );
-  const todayStats = activity[todayKey];
-  const todayChecked = todayStats?.checked ?? 0;
-  const todayReviewed = todayStats?.reviewed ?? 0;
 
   return {
     hydrated,
     progress,
     settings,
-    activity,
+    deckCursor,
     undoStack,
     setStatus,
-    bulkSetStatus,
-    applySrsReview,
+    setDeckCursor,
     undo,
     updateSettings,
-    mergeProgress,
+    mergeImportedProgress,
     resetAllProgress,
-    streakDays,
-    todayChecked,
-    todayReviewed,
   };
 }

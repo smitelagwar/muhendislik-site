@@ -243,8 +243,9 @@ Formülleri değiştirme. Sadece UI/UX iyileştirmesi kabul.
   - Plan ve durum takibi: `docs/simulasyonlar/studio-ux-2026-10-25/IMPLEMENTATION_STATE.md` (Aşama 01–09 tamamlandı).
 
 ### 8. İngilizce Stüdyosu
-- Rota: `/ingilizce` (kilitli `h-[100dvh]` çalışma alanı kabuğu, kendi 4 sekmeli mobil alt çubuğu ve global overlay/share dışlamaları).
-- Veri kaynağı: `public/data/ingilizce-lexicon.v1.json` (CEFR A1–C2 kelime hazinesi, phrasal verbs, eşdizimler ve flashcards; `next.config.ts` üzerinden `public, max-age=31536000, immutable` önbellek başlığıyla sunulur).
+- Rota: `/ingilizce` (kilitli `h-[100dvh]` çalışma alanı kabuğu; mobilde portal üst menüsü ve global alt menü gizlenir, masaüstünde portal üst menüsü korunur).
+- Sade V2 akışı: 3 ekran (Desteler, Çalışma, Kelime listesi) ve 1 ayarlar paneli (`⋯`). İki durumlu model (`biliyorum` / `bilmiyorum`; eski `emin-degilim` ve `aktif` IndexedDB/JSON kayıtları kayıpsız eşlenir), yatay kart kaydırma (`drag="x"`), son 20 işlem geri al (`↺`), deste bazlı kalıcı konum (`deckCursor`), harfe/bölüme atlama, JSON yedek dışa/içe aktarma ve "Bilmediklerimi kopyala".
+- Veri kaynağı: `public/data/ingilizce-lexicon.v1.json` (9.452 kayıtlık CEFR A1–C2 kelime hazinesi, phrasal verbs, gündelik kalıplar ve doğal eşdizimler; `next.config.ts` üzerinden `public, max-age=31536000, immutable` önbellek başlığıyla sunulur).
 - Kapsamlı PWA: `public/ingilizce-pwa.webmanifest` (`scope: "/ingilizce"`, `start_url: "/ingilizce"`, `max-age=3600`) ve `src/app/ingilizce-pwa-icon/[size]/route.tsx` (`180/192/512` dinamik PNG ikonları).
 - Portal entegrasyonu: Tüm navigasyon yüzeylerinde (`PRIMARY_NAV_ITEMS`, `MOBILE_NAV_ITEMS`, `HomeNavbar`, `HomeFooter`, `CommandPalette`) `Belgeler` hemen yanında konumlanır; `route-metadata.ts`, `search-index.ts` (`section:ingilizce`), `sitemap.ts` ve ana sayfa JSON-LD şemasına kayıtlıdır.
 

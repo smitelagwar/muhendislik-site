@@ -63,20 +63,25 @@ export function SiteShell({ children, footer }: { children: ReactNode; footer: R
     );
   }
 
-  // Dokümantasyon ve İngilizce Stüdyosu çalışma alanları: sayfa dıştan kaydırılmaz.
+  // Dokümantasyon ve İngilizce çalışma alanları: sayfa dıştan kaydırılmaz.
   // Yükseklik viewport'a sabitlenir; kaydırma yalnızca iç panellerde olur.
-  if (
-    pathname === "/dokumantasyon" ||
-    pathname === "/ingilizce" ||
-    pathname.startsWith("/ingilizce/")
-  ) {
+  const isEnglishStudio =
+    pathname === "/ingilizce" || pathname.startsWith("/ingilizce/");
+
+  if (pathname === "/dokumantasyon" || isEnglishStudio) {
     return (
       <>
         <div className="flex h-[100dvh] flex-col overflow-hidden">
           <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-amber-500 focus:px-4 focus:py-2 focus:font-bold focus:text-black focus:shadow-lg">
             Ana içeriğe atla
           </a>
-          <Navbar />
+          {isEnglishStudio ? (
+            <div className="hidden md:block">
+              <Navbar />
+            </div>
+          ) : (
+            <Navbar />
+          )}
           <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-hidden focus:outline-none">
             {children}
           </main>

@@ -9,38 +9,15 @@ export type LexiconTrack =
   | "GK"
   | "ED";
 
-export type MasteryStatus =
-  | "none"
-  | "bilmiyorum"
-  | "emin-degilim"
-  | "biliyorum"
-  | "aktif";
+export type DeckId = LexiconTrack | "WEAK";
 
-export type SrsRating = 1 | 2 | 3 | 4;
-
-export interface SrsState {
-  due: number;
-  stability: number;
-  difficulty: number;
-  reps: number;
-  lapses: number;
-  lastReview: number;
-}
+export type MasteryStatus = "none" | "bilmiyorum" | "biliyorum";
 
 export interface ProgressRecord {
   id: string;
   status: MasteryStatus;
   updatedAt: number;
-  srs?: SrsState;
   note?: string;
-}
-
-export interface GithubSyncConfig {
-  owner: string;
-  repo: string;
-  branch: string;
-  path: string;
-  lastSyncedAt?: number;
 }
 
 export interface EnglishSettings {
@@ -48,23 +25,17 @@ export interface EnglishSettings {
   rate: 0.75 | 1;
   autoSpeak: boolean;
   revealImmediate: boolean;
-  batchSize: 20 | 50 | 0;
-  githubSync?: GithubSyncConfig;
+  skipKnown: boolean;
 }
 
-export type StudyMode = "triage" | "review" | "library" | "guides";
-
-export interface ActivityDay {
-  checked: number;
-  reviewed: number;
-}
-
-export type ActivityMap = Record<string, ActivityDay>;
+export type DeckCursorMap = Record<DeckId, number>;
 
 export interface UndoEntry {
   id: string;
   prev?: ProgressRecord;
   next: ProgressRecord;
+  deckId?: DeckId;
+  prevCursor?: number;
   timestamp: number;
 }
 
@@ -92,12 +63,9 @@ export interface LexiconBundle {
   items: LexiconItem[];
 }
 
-export interface StudyFilter {
-  track: LexiconTrack | "ALL" | "CEFR" | "PHRASES";
-  status: MasteryStatus | "ALL" | "WEAK" | "KNOWN";
-  section: string;
-  particle: string;
-  trapGroup: string;
+export interface ListFilter {
+  deck: LexiconTrack | "ALL";
+  status: MasteryStatus | "ALL";
   query: string;
 }
 
@@ -113,21 +81,22 @@ export const LEXICON_TRACKS: readonly LexiconTrack[] = [
   "ED",
 ];
 
-export const CEFR_TRACKS: readonly LexiconTrack[] = [
-  "A1",
-  "A2",
-  "B1",
-  "B2",
-  "C1",
-  "C2",
-];
-
-export const PHRASE_TRACKS: readonly LexiconTrack[] = ["PV", "GK", "ED"];
+export const DECK_IDS: readonly DeckId[] = [...LEXICON_TRACKS, "WEAK"];
 
 export const MASTERY_STATUSES: readonly MasteryStatus[] = [
   "none",
   "bilmiyorum",
-  "emin-degilim",
   "biliyorum",
-  "aktif",
 ];
+
+/**
+ * Önceki sürümden kalan durumları yeni 2 durumlu modele kayıpsız eşler:
+ * - "emin-degilim" -> "bilmiyorum"
+ * - "aktif" -> "biliyorum"
+ */
+export function normalizeMasteryStatus(raw: unknown): MasteryStatus | null {
+  if (raw === "none") return "none";
+  if (raw === "bilmiyorum" || raw === "emin-degilim") return "bilmiyorum";
+  if (raw === "biliyorum" || raw === "aktif") return "biliyorum";
+  return null;
+}
