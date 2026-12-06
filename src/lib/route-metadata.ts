@@ -46,6 +46,11 @@ const BELGELER_BREADCRUMB: RouteBreadcrumb = {
   title: "Belgeler",
   href: BELGELER_ROUTE,
 };
+const INGILIZCE_ROUTE = "/ingilizce";
+const INGILIZCE_BREADCRUMB: RouteBreadcrumb = {
+  title: "İngilizce Stüdyosu",
+  href: INGILIZCE_ROUTE,
+};
 
 const CALCULATION_PAGE_BY_HREF = new Map(
   getCalculationPages().map((page) => [page.href, page] as const),
@@ -283,6 +288,46 @@ function resolveBelgelerMetadata(pathname: string) {
   return null;
 }
 
+function resolveIngilizceMetadata(pathname: string) {
+  if (pathname === INGILIZCE_ROUTE || pathname.startsWith(`${INGILIZCE_ROUTE}/`)) {
+    const subParts = pathname.slice(INGILIZCE_ROUTE.length).split("/").filter(Boolean);
+    if (subParts.length === 0) {
+      return buildMetadata({
+        route: pathname,
+        parentRoute: "/",
+        hubRoute: INGILIZCE_ROUTE,
+        breadcrumbLabel: "İngilizce Stüdyosu",
+        backLabel: "Ana Sayfa",
+        breadcrumbs: [HOME_BREADCRUMB, INGILIZCE_BREADCRUMB],
+      });
+    }
+
+    const parentParts = subParts.slice(0, -1);
+    const parentRoute =
+      parentParts.length > 0 ? `${INGILIZCE_ROUTE}/${parentParts.join("/")}` : INGILIZCE_ROUTE;
+
+    return buildMetadata({
+      route: pathname,
+      parentRoute,
+      hubRoute: INGILIZCE_ROUTE,
+      breadcrumbLabel: slugToTitle(subParts[subParts.length - 1] ?? "İngilizce Stüdyosu"),
+      backLabel:
+        parentParts.length > 0
+          ? slugToTitle(parentParts[parentParts.length - 1])
+          : "İngilizce Stüdyosu",
+      breadcrumbs: [
+        HOME_BREADCRUMB,
+        INGILIZCE_BREADCRUMB,
+        ...subParts.map((part, index) => ({
+          title: slugToTitle(part),
+          href: `${INGILIZCE_ROUTE}/${subParts.slice(0, index + 1).join("/")}`,
+        })),
+      ],
+    });
+  }
+  return null;
+}
+
 export function resolveRouteMetadata(pathname: string): RouteMetadata | null {
   const normalizedPath = normalizePathname(pathname);
 
@@ -294,6 +339,7 @@ export function resolveRouteMetadata(pathname: string): RouteMetadata | null {
     resolveCalculationMetadata(normalizedPath) ??
     resolveToolMetadata(normalizedPath) ??
     resolveBelgelerMetadata(normalizedPath) ??
+    resolveIngilizceMetadata(normalizedPath) ??
     resolveTechnicalGuideMetadata(normalizedPath) ??
     resolveSectionMetadata(normalizedPath)
   );

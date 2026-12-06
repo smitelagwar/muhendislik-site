@@ -104,9 +104,9 @@ muhendislik-site/
 - Türkçe subset zorunlu: `latin-ext` (ğ, ş, ç, ı, ö, ü için)
 
 ### Global Navigasyon — Sadeleştirme Aşama 4
-- Mobil alt bar kesin sıra: **Ana Sayfa / Ara / Araçlar / Belgeler / Dokümantasyon**.
-- Mobil hamburger sıra: **Ana Sayfa / Mevzuat / Hesaplamalar / Araçlar / Belgeler / Dokümantasyon / İletişim**.
-- Masaüstü ana nav, hamburger ile aynı mühendislik bilgi mimarisini kullanır; **İletişim** yardımcı sayfa olarak drawer'da kalır.
+- Mobil alt bar kesin sıra: **Ana Sayfa / Ara / Araçlar / Belgeler / Dokümantasyon** (`/ingilizce` kendi özel 4 sekmeli mobil alt çubuğunu kullanır; global alt bar bu rotada gizlenir).
+- Mobil hamburger sıra: **Ana Sayfa / Mevzuat / Hesaplamalar / Araçlar / Belgeler / İngilizce / Dokümantasyon / İletişim**.
+- Masaüstü ana nav, hamburger ile aynı bilgi mimarisini kullanır (`İngilizce` doğrudan `Belgeler` yanında yer alır); **İletişim** yardımcı sayfa olarak drawer'da kalır.
 - Masaüstü arama makale/rehber sayfalarında da header içinde erişilebilir kalır.
 - Mobil alt bar `env(safe-area-inset-bottom)` kullanır; akış spacer'ı ve kayan kontrol ofseti içeriğin/barın üst üste binmesini önler.
 - Navigasyon kaynakları `src/lib/navigation-config.ts` üzerinden türetilir; eski Konu Haritası, Kaydedilenler, Yapı/Şantiye/Bina Aşamaları ana yüzeyleri geri eklenmez.
@@ -242,6 +242,12 @@ Formülleri değiştirme. Sadece UI/UX iyileştirmesi kabul.
   - Yeni stüdyo etkileşim kabul paketi: `npx playwright test --config=playwright.site.config.ts tests/site-audit/simulations-studio-interactions.spec.ts`
   - Plan ve durum takibi: `docs/simulasyonlar/studio-ux-2026-10-25/IMPLEMENTATION_STATE.md` (Aşama 01–09 tamamlandı).
 
+### 8. İngilizce Stüdyosu
+- Rota: `/ingilizce` (kilitli `h-[100dvh]` çalışma alanı kabuğu, kendi 4 sekmeli mobil alt çubuğu ve global overlay/share dışlamaları).
+- Veri kaynağı: `public/data/ingilizce-lexicon.v1.json` (CEFR A1–C2 kelime hazinesi, phrasal verbs, eşdizimler ve flashcards; `next.config.ts` üzerinden `public, max-age=31536000, immutable` önbellek başlığıyla sunulur).
+- Kapsamlı PWA: `public/ingilizce-pwa.webmanifest` (`scope: "/ingilizce"`, `start_url: "/ingilizce"`, `max-age=3600`) ve `src/app/ingilizce-pwa-icon/[size]/route.tsx` (`180/192/512` dinamik PNG ikonları).
+- Portal entegrasyonu: Tüm navigasyon yüzeylerinde (`PRIMARY_NAV_ITEMS`, `MOBILE_NAV_ITEMS`, `HomeNavbar`, `HomeFooter`, `CommandPalette`) `Belgeler` hemen yanında konumlanır; `route-metadata.ts`, `search-index.ts` (`section:ingilizce`), `sitemap.ts` ve ana sayfa JSON-LD şemasına kayıtlıdır.
+
 ---
 
 ## Mühendislik Standartları (Domain)
@@ -326,7 +332,7 @@ const font = localFont({
 
 ---
 
-*Son güncelleme: 25 Ekim 2026 (3B Sahne Öncelikli Simülasyon Stüdyosu 10/10 Tamamlandı)*
+*Son güncelleme: 6 Aralık 2026 (İngilizce Stüdyosu `/ingilizce` portal navigasyonu, scoped PWA ve kalite kapısı entegrasyonu)*
 *Bu dosyayı güncel tutmak senin sorumluluğun — değişiklik yapınca ilgili bölümü güncelle.*
 
 

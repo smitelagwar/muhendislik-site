@@ -1,0 +1,33 @@
+{
+  "name": "İngilizce Stüdyosu — Mühendis Mimar Portalı",
+  "short_name": "İngilizce",
+  "description": "CEFR A1–C2 kelime hazinesi, phrasal verbs, eşdizimler ve akıllı flashcards çalışma stüdyosu.",
+  "lang": "tr",
+  "dir": "ltr",
+  "id": "/ingilizce",
+  "start_url": "/ingilizce",
+  "scope": "/ingilizce",
+  "display": "standalone",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
+  "icons": [
+    {
+      "src": "/ingilizce-pwa-icon/192",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any"
+    },
+    {
+      "src": "/ingilizce-pwa-icon/512",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any"
+    },
+    {
+      "src": "/ingilizce-pwa-icon/512",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "maskable"
+    }
+  ]
+}

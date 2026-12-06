@@ -31,6 +31,7 @@ export default function Home() {
       { name: "Yapısal araçlar", href: "/kategori/araclar" },
       { name: "Deprem ve yönetmelikler", href: "/kategori/deprem-yonetmelik" },
       { name: "Belgeler ve şablonlar", href: "/belgeler" },
+      { name: "İngilizce Stüdyosu", href: "/ingilizce" },
       { name: "Dokümantasyon arşivi", href: "/dokumantasyon" },
     ],
   });

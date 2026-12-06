@@ -239,7 +239,7 @@ try {
   );
   assert(
     JSON.stringify(desktopNavLabels) ===
-      JSON.stringify(["Ana Sayfa", "Mevzuat", "Hesaplamalar", "Araçlar", "Belgeler", "Dokümantasyon"]),
+      JSON.stringify(["Ana Sayfa", "Mevzuat", "Hesaplamalar", "Araçlar", "Belgeler", "İngilizce", "Dokümantasyon"]),
     `Desktop navigation order is wrong: ${JSON.stringify(desktopNavLabels)}`
   );
   const desktopHeaderOverflow = await page.$eval(
@@ -303,7 +303,7 @@ try {
   );
   assert(
     JSON.stringify(drawerLabels) ===
-      JSON.stringify(["Ana Sayfa", "Mevzuat", "Hesaplamalar", "Araçlar", "Belgeler", "Dokümantasyon", "İletişim"]),
+      JSON.stringify(["Ana Sayfa", "Mevzuat", "Hesaplamalar", "Araçlar", "Belgeler", "İngilizce", "Dokümantasyon", "İletişim"]),
     `Mobile drawer order is wrong: ${JSON.stringify(drawerLabels)}`
   );
   results.push("mobile drawer simplified order");

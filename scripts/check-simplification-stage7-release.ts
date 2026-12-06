@@ -107,6 +107,7 @@ expectExactIds("Desktop primary nav", PRIMARY_NAV_ITEMS, [
   "hesaplamalar",
   "araclar",
   "belgeler",
+  "ingilizce",
   "dokumantasyon",
 ]);
 expectExactIds("Mobil drawer nav", MOBILE_NAV_ITEMS, [
@@ -115,6 +116,7 @@ expectExactIds("Mobil drawer nav", MOBILE_NAV_ITEMS, [
   "hesaplamalar",
   "araclar",
   "belgeler",
+  "ingilizce",
   "dokumantasyon",
   "iletisim",
 ]);

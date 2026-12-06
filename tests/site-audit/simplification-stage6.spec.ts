@@ -503,7 +503,7 @@ test.describe("Sadeleştirme Aşama 6 — kaldırılmış özellik ve responsive
           expect(bodyOverflowAfter).not.toBe("hidden");
         } else {
           expect(await mobileMenuButton.count()).toBe(0);
-          expect(await desktopNav.count()).toBe(6);
+          expect(await desktopNav.count()).toBe(7);
         }
 
         await gotoOk(page, baseURL!, "/rehber/proje-hazirlik/elektrik-projesi");

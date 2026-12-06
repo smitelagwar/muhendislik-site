@@ -99,6 +99,13 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: "/ingilizce-pwa.webmanifest",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=3600" },
+          { key: "Content-Type", value: "application/manifest+json" },
+        ],
+      },
+      {
         source: "/belgeler-offline.html",
         headers: [{ key: "Cache-Control", value: "public, max-age=300, must-revalidate" }],
       },
@@ -162,6 +169,19 @@ const nextConfig: NextConfig = {
           {
             key: "Cache-Control",
             value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
+      {
+        source: "/data/ingilizce-lexicon.v1.json",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+          {
+            key: "Content-Type",
+            value: "application/json; charset=utf-8",
           },
         ],
       },

@@ -330,8 +330,8 @@ function checkStage6AuditProblems(problems: Problem[]) {
 
 function checkNavigationProblems(problems: Problem[]) {
   const expectedNavIds = {
-    "primary-nav": ["home", "deprem-yonetmelik", "hesaplamalar", "araclar", "belgeler", "dokumantasyon"],
-    "mobile-nav": ["home", "deprem-yonetmelik", "hesaplamalar", "araclar", "belgeler", "dokumantasyon", "iletisim"],
+    "primary-nav": ["home", "deprem-yonetmelik", "hesaplamalar", "araclar", "belgeler", "ingilizce", "dokumantasyon"],
+    "mobile-nav": ["home", "deprem-yonetmelik", "hesaplamalar", "araclar", "belgeler", "ingilizce", "dokumantasyon", "iletisim"],
     "bottom-nav": ["home", "araclar", "belgeler", "dokumantasyon"],
   } as const;
   const navGroups = [

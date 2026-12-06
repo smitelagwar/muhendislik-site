@@ -1,10 +1,19 @@
+export type SiteNavigationIconKey =
+  | "home"
+  | "scale"
+  | "calculator"
+  | "wrench"
+  | "file-down"
+  | "languages"
+  | "folder-archive";
+
 export interface SiteNavigationItem {
   id: string;
   label: string;
   href: string;
   matchPrefixes: string[];
   /** Lucide icon key for visual identification */
-  iconKey?: string;
+  iconKey?: SiteNavigationIconKey;
 }
 
 export const PRIMARY_NAV_ITEMS: SiteNavigationItem[] = [
@@ -36,6 +45,13 @@ export const PRIMARY_NAV_ITEMS: SiteNavigationItem[] = [
     href: "/belgeler",
     matchPrefixes: ["/belgeler"],
     iconKey: "file-down",
+  },
+  {
+    id: "ingilizce",
+    label: "İngilizce",
+    href: "/ingilizce",
+    matchPrefixes: ["/ingilizce"],
+    iconKey: "languages",
   },
   {
     id: "dokumantasyon",

@@ -128,6 +128,11 @@ export function HomeFooter({ atmosphere, onAtmosphereChange }: HomeFooterProps) 
                   </Link>
                 </li>
                 <li>
+                  <Link href="/ingilizce" className="transition-colors hover:text-[var(--hp-accent)]">
+                    İngilizce
+                  </Link>
+                </li>
+                <li>
                   <Link href="/dokumantasyon" className="transition-colors hover:text-[var(--hp-accent)]">
                     Dokümantasyon
                   </Link>

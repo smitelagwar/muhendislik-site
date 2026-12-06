@@ -63,9 +63,13 @@ export function SiteShell({ children, footer }: { children: ReactNode; footer: R
     );
   }
 
-  // Dokümantasyon çalışma alanı: sayfa hiç kaydırılmaz. Yükseklik viewport'a
-  // sabitlenir; kaydırma yalnızca dosya listesinin kendi iç viewport'unda olur.
-  if (pathname === "/dokumantasyon") {
+  // Dokümantasyon ve İngilizce Stüdyosu çalışma alanları: sayfa dıştan kaydırılmaz.
+  // Yükseklik viewport'a sabitlenir; kaydırma yalnızca iç panellerde olur.
+  if (
+    pathname === "/dokumantasyon" ||
+    pathname === "/ingilizce" ||
+    pathname.startsWith("/ingilizce/")
+  ) {
     return (
       <>
         <div className="flex h-[100dvh] flex-col overflow-hidden">

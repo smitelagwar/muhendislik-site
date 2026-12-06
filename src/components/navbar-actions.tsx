@@ -41,7 +41,8 @@ export function NavbarActions() {
     pathname.startsWith("/araclar") ||
     pathname.startsWith("/hesaplamalar");
   const isCategory = pathname.startsWith("/kategori") && !isTool;
-  const isArticle = pathname !== "/" && !isTool && !isCategory && pathname.length > 1;
+  const isEnglishStudio = pathname === "/ingilizce" || pathname.startsWith("/ingilizce/");
+  const isArticle = pathname !== "/" && !isTool && !isCategory && !isEnglishStudio && pathname.length > 1;
 
   return (
     <div className="flex items-center gap-3">

@@ -184,6 +184,32 @@ function getSectionItems(): SearchIndexItem[] {
       priority: 93,
       searchParts: ["Araçlar", "hesap aracı", "mühendislik aracı", TOOLS_HUB_HREF],
     }),
+    createItem({
+      id: "section:ingilizce",
+      href: "/ingilizce",
+      title: "İngilizce Stüdyosu",
+      category: "Kategori",
+      description: "CEFR A1–C2 kelime hazinesi, phrasal verbs, eşdizimler ve akıllı flashcards çalışma stüdyosu.",
+      type: "section",
+      priority: 95,
+      searchParts: [
+        "İngilizce",
+        "İngilizce Stüdyosu",
+        "ingilizce",
+        "kelime",
+        "a1",
+        "a2",
+        "b1",
+        "b2",
+        "c1",
+        "c2",
+        "phrasal verbs",
+        "eşdizimler",
+        "esdizimler",
+        "flashcards",
+        "/ingilizce",
+      ],
+    }),
   ];
 }
 

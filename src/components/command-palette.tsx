@@ -11,7 +11,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { BarChart3, Calculator, Command, FileDown, FileText, Layers, Map, Search, X, type LucideIcon } from "lucide-react";
+import { BarChart3, Calculator, Command, FileDown, FileText, Languages, Layers, Map, Search, X, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { CALCULATIONS_HUB_HREF } from "@/lib/calculation-pages";
 import { normalizeSearchValue } from "@/lib/search-utils";
@@ -23,6 +23,7 @@ const LISTBOX_ID = "command-palette-listbox";
 
 const SHORTCUT_LINKS: Array<{ label: string; href: string; icon: LucideIcon }> = [
   { label: "Belgeler", href: "/belgeler", icon: FileDown },
+  { label: "İngilizce", href: "/ingilizce", icon: Languages },
   { label: "Araçlar", href: TOOLS_HUB_HREF, icon: Calculator },
   { label: "Hesaplamalar", href: CALCULATIONS_HUB_HREF, icon: BarChart3 },
 ];
