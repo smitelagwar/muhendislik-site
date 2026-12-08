@@ -35,6 +35,7 @@ import { BelgeInlineEditSheet, type BelgeInlineSheetNavTarget } from "@/componen
 import { useBelgeInlineMobileMode } from "@/hooks/use-belge-inline-mobile-mode";
 import { useBelgeStudioMobileContext } from "@/components/belge-studio-mobile-context";
 import { BelgeStudioMobileZoomPill } from "@/components/belge-studio-mobile-zoom-pill";
+import { BelgeStudioPaperMenu, useBelgeStudioPaperTheme } from "@/components/belge-studio-paper-menu";
 import { useBelgeFitTransition } from "@/hooks/use-belge-fit-transition";
 import { useBelgeSmoothZoom } from "@/hooks/use-belge-smooth-zoom";
 import {
@@ -117,6 +118,7 @@ export function BelgeStudioPdfPreview({
   pdfFocus,
   toolbarTarget,
 }: BelgeStudioPdfPreviewProps) {
+  const paper = useBelgeStudioPaperTheme();
   const [zoomLevel, setZoomLevel] = useState(100);
   const [displayZoom, setDisplayZoom] = useState(100);
   const [fitMode, setFitModeState] = useState<"page" | "width" | "custom">("page");
@@ -2091,6 +2093,7 @@ export function BelgeStudioPdfPreview({
       disabled={!snapshot || generationPending || visibleError}
       formView={formView}
       pdfFocus={pdfFocus}
+      paperMenu={<BelgeStudioPaperMenu theme={paper.theme} />}
     />
   );
 
@@ -2106,6 +2109,7 @@ export function BelgeStudioPdfPreview({
           page={{ current: currentPage, total: pageCount, onChange: handlePageChange }}
           disabled={!snapshot || generationPending || visibleError}
           isInteracting={isInteracting}
+          paperMenu={<BelgeStudioPaperMenu theme={paper.theme} compact />}
         />
       ) : toolbarTarget ? (
         createPortal(toolbar, toolbarTarget)
@@ -2161,8 +2165,8 @@ export function BelgeStudioPdfPreview({
             <div ref={frameRef} className="belge-preview-frame relative">
               <canvas
                 ref={canvasRef}
-                className="block rounded-md bg-white shadow-2xl"
-                style={{ opacity: 0 }}
+                className={`block rounded-md bg-white ${paper.theme === "black" ? "" : "shadow-2xl"}`}
+                style={{ opacity: 0, filter: paper.filter }}
                 aria-label={`PDF sayfa ${currentPage}`}
               />
               <BelgeStudioFieldFocusLayer

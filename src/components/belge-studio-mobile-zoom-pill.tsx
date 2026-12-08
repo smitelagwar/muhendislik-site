@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import {
   BelgeFitPageIcon,
   BelgeFitWidthIcon,
@@ -24,6 +25,7 @@ export interface BelgeStudioMobileZoomPillProps {
   page?: { current: number; total: number; onChange: (page: number) => void };
   disabled?: boolean;
   isInteracting?: boolean;
+  paperMenu: ReactNode;
 }
 
 export function BelgeStudioMobileZoomPill({
@@ -35,6 +37,7 @@ export function BelgeStudioMobileZoomPill({
   page,
   disabled = false,
   isInteracting = false,
+  paperMenu,
 }: BelgeStudioMobileZoomPillProps) {
   const hasPageNavigation = Boolean(page && page.total > 1);
   const displayedZoom = Math.round(zoomLevel);
@@ -45,7 +48,7 @@ export function BelgeStudioMobileZoomPill({
       aria-label="Mobil PDF yakınlaştırma ve sayfa kontrolleri"
       data-testid="belge-studio-mobile-zoom-pill"
       data-multipage={hasPageNavigation}
-      className={`absolute top-2 right-2 z-20 flex flex-nowrap items-center gap-0.5 rounded-full border border-border/80 bg-background/95 px-1 py-0.5 shadow-md max-h-[38px] transition-opacity duration-150 select-none ${
+      className={`absolute top-2 right-2 z-20 flex flex-nowrap items-center gap-0.5 rounded-full border border-border/80 bg-background/95 px-1 py-0.5 shadow-md transition-opacity duration-150 select-none ${
         isInteracting ? "opacity-35" : "opacity-90 hover:opacity-100"
       }`}
     >
@@ -143,6 +146,7 @@ export function BelgeStudioMobileZoomPill({
           </button>
         )}
       </div>
+      <div className="relative ml-1 shrink-0">{paperMenu}</div>
     </div>
   );
 }

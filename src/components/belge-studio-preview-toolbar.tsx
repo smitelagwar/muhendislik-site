@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,6 +36,7 @@ type BelgeStudioPreviewToolbarProps = {
   pdfUrl: string | null;
   page?: { current: number; total: number; onChange: (page: number) => void };
   disabled?: boolean;
+  paperMenu: ReactNode;
   /** @deprecated V3 sözleşmesinde Form Görünümü footer action bar'da yer alır */
   formView?: BelgeStudioFormViewControls;
   pdfFocus?: BelgeStudioPdfFocusApi;
@@ -56,6 +58,7 @@ export function BelgeStudioPreviewToolbar({
   onFitWidth,
   fitMode,
   page,
+  paperMenu,
   disabled = false,
 }: BelgeStudioPreviewToolbarProps) {
   const hasPageNavigation = page !== undefined && page.total > 1;
@@ -188,6 +191,7 @@ export function BelgeStudioPreviewToolbar({
 
       {/* Sağ Kolon: Mobilde / Dar Ekranda Taşma (More) Menüsü (Grid Track 3 - minmax(0, 1fr)) */}
       <div className="belge-preview-right flex items-center justify-end gap-[3px] sm:gap-[4px] min-w-0">
+        {paperMenu}
         {/* Mobilde / Dar Ekranda Taşma (More) Menüsü */}
         <div className="belge-preview-more flex shrink-0 lg:hidden">
           <DropdownMenu>
