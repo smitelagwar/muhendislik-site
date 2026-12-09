@@ -1,3 +1,8 @@
+import type { ThemeMode } from "./theme";
+import type { TtsEngineId } from "./tts-catalog";
+
+export type { ThemeMode, TtsEngineId };
+
 export type LexiconTrack =
   | "A1"
   | "A2"
@@ -20,12 +25,31 @@ export interface ProgressRecord {
   note?: string;
 }
 
+export type CardDirection = "en-tr" | "tr-en";
+
+export type DeckOrder = "sequential" | "shuffle";
+
+export type ListeningPauseSec = 2 | 3 | 4;
+
+export type ExampleLayoutMode = "carousel" | "list";
+
 export interface EnglishSettings {
+  theme: ThemeMode;
   accent: "en-US" | "en-GB";
   rate: 0.75 | 1;
+  ttsEngine: TtsEngineId;
+  ttsVoice: string;
+  ttsTurkishVoice: string;
   autoSpeak: boolean;
   revealImmediate: boolean;
   skipKnown: boolean;
+  direction: CardDirection;
+  order: DeckOrder;
+  listeningMode: boolean;
+  listeningPauseSec: ListeningPauseSec;
+  listeningSpeakTurkish: boolean;
+  listeningSpeakExample: boolean;
+  exampleLayout: ExampleLayoutMode;
 }
 
 export type DeckCursorMap = Record<DeckId, number>;
@@ -39,6 +63,22 @@ export interface UndoEntry {
   timestamp: number;
 }
 
+export type ExampleKind = "ex" | "q" | "warn" | "sense" | "dial";
+
+export interface LexiconExample {
+  k: ExampleKind;
+  en: string;
+  tr: string;
+  /** Kısa etiket (ör. farklı anlam: "toplamak", bağlam: "olumsuz", sahne: "Ofiste") */
+  l?: string;
+  /** Kısa dikkat notu (özellikle k === "warn" için) */
+  n?: string;
+  /** Hatalı kullanım örneği (özellikle PV/GK/ED dikkat kartları için) */
+  bad?: string;
+  /** Doğru kullanım karşılığı (bad ile birlikte) */
+  good?: string;
+}
+
 export interface LexiconItem {
   id: string;
   t: LexiconTrack;
@@ -49,6 +89,7 @@ export interface LexiconItem {
   s: string;
   ex?: string;
   ext?: string;
+  exs?: LexiconExample[];
   tip?: string;
   pt?: string;
   tg?: string;

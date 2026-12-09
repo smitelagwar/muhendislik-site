@@ -106,6 +106,13 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: "/ingilizce-sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+        ],
+      },
+      {
         source: "/belgeler-offline.html",
         headers: [{ key: "Cache-Control", value: "public, max-age=300, must-revalidate" }],
       },
@@ -182,6 +189,58 @@ const nextConfig: NextConfig = {
           {
             key: "Content-Type",
             value: "application/json; charset=utf-8",
+          },
+        ],
+      },
+      {
+        source: "/piper-wasm/(.*)\\.mjs",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+          {
+            key: "Content-Type",
+            value: "text/javascript; charset=utf-8",
+          },
+        ],
+      },
+      {
+        source: "/piper-wasm/(.*)\\.wasm",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+          {
+            key: "Content-Type",
+            value: "application/wasm",
+          },
+        ],
+      },
+      {
+        source: "/piper-wasm/(.*)\\.data",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+          {
+            key: "Content-Type",
+            value: "application/octet-stream",
+          },
+        ],
+      },
+      {
+        source: "/voice-samples/(.*)\\.mp3",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+          {
+            key: "Content-Type",
+            value: "audio/mpeg",
           },
         ],
       },

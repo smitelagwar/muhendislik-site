@@ -2,6 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mergeProgressMaps } from "./sync";
+import { isThemeMode } from "./theme";
+import {
+  DEFAULT_LOCAL_NEURAL_TR_VOICE,
+  DEFAULT_TTS_ENGINE,
+  DEFAULT_TTS_VOICE,
+  isTtsEngineId,
+  resolveLocalNeuralTurkishVoiceId,
+  resolveVoiceForEngine,
+} from "./tts-catalog";
 import {
   DECK_IDS,
   normalizeMasteryStatus,
@@ -22,11 +31,22 @@ const PERSIST_DEBOUNCE_MS = 120;
 export const MAX_UNDO_ENTRIES = 20;
 
 export const DEFAULT_ENGLISH_SETTINGS: EnglishSettings = {
+  theme: "dark",
   accent: "en-US",
   rate: 1,
+  ttsEngine: DEFAULT_TTS_ENGINE,
+  ttsVoice: DEFAULT_TTS_VOICE,
+  ttsTurkishVoice: DEFAULT_LOCAL_NEURAL_TR_VOICE,
   autoSpeak: false,
   revealImmediate: false,
   skipKnown: true,
+  direction: "en-tr",
+  order: "sequential",
+  listeningMode: false,
+  listeningPauseSec: 2,
+  listeningSpeakTurkish: true,
+  listeningSpeakExample: true,
+  exampleLayout: "carousel",
 };
 
 export function createDefaultDeckCursors(): DeckCursorMap {
@@ -89,12 +109,37 @@ export function normalizeSettings(
   raw?: Partial<EnglishSettings>
 ): EnglishSettings {
   if (!raw) return { ...DEFAULT_ENGLISH_SETTINGS };
+  const ttsEngine = isTtsEngineId(raw.ttsEngine)
+    ? raw.ttsEngine
+    : DEFAULT_TTS_ENGINE;
+  const ttsVoice = resolveVoiceForEngine(ttsEngine, raw.ttsVoice);
+  const ttsTurkishVoice = resolveLocalNeuralTurkishVoiceId(raw.ttsTurkishVoice);
   return {
+    theme: isThemeMode(raw.theme) ? raw.theme : DEFAULT_ENGLISH_SETTINGS.theme,
     accent: raw.accent === "en-GB" ? "en-GB" : "en-US",
     rate: raw.rate === 0.75 ? 0.75 : 1,
+    ttsEngine,
+    ttsVoice,
+    ttsTurkishVoice,
     autoSpeak: Boolean(raw.autoSpeak),
     revealImmediate: Boolean(raw.revealImmediate),
     skipKnown: raw.skipKnown === undefined ? true : Boolean(raw.skipKnown),
+    direction: raw.direction === "tr-en" ? "tr-en" : "en-tr",
+    order: raw.order === "shuffle" ? "shuffle" : "sequential",
+    listeningMode: Boolean(raw.listeningMode),
+    listeningPauseSec:
+      raw.listeningPauseSec === 3 || raw.listeningPauseSec === 4
+        ? raw.listeningPauseSec
+        : 2,
+    listeningSpeakTurkish:
+      raw.listeningSpeakTurkish === undefined
+        ? true
+        : Boolean(raw.listeningSpeakTurkish),
+    listeningSpeakExample:
+      raw.listeningSpeakExample === undefined
+        ? true
+        : Boolean(raw.listeningSpeakExample),
+    exampleLayout: raw.exampleLayout === "list" ? "list" : "carousel",
   };
 }
 
@@ -230,8 +275,8 @@ async function persistSnapshot(snapshot: PersistedSnapshot): Promise<void> {
 
 export interface CursorAdvanceOptions {
   deckId: DeckId;
-  prevCursor: number;
-  nextCursor: number;
+  prevCursor?: number;
+  nextCursor?: number;
 }
 
 export interface ProgressMutationState {
@@ -263,12 +308,16 @@ export function applyStatusMutation(
     [id]: nextRecord,
   };
 
-  const nextCursors: DeckCursorMap = cursorAdvance
-    ? {
-        ...state.deckCursor,
-        [cursorAdvance.deckId]: Math.max(0, Math.floor(cursorAdvance.nextCursor)),
-      }
-    : state.deckCursor;
+  const nextCursors: DeckCursorMap =
+    cursorAdvance && cursorAdvance.nextCursor !== undefined
+      ? {
+          ...state.deckCursor,
+          [cursorAdvance.deckId]: Math.max(
+            0,
+            Math.floor(cursorAdvance.nextCursor)
+          ),
+        }
+      : state.deckCursor;
 
   const entry: UndoEntry = {
     id,
@@ -277,7 +326,9 @@ export function applyStatusMutation(
     ...(cursorAdvance
       ? {
           deckId: cursorAdvance.deckId,
-          prevCursor: cursorAdvance.prevCursor,
+          ...(cursorAdvance.prevCursor !== undefined
+            ? { prevCursor: cursorAdvance.prevCursor }
+            : {}),
         }
       : {}),
     timestamp: now,

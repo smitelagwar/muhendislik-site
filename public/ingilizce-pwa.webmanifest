@@ -1,15 +1,15 @@
 {
-  "name": "İngilizce Stüdyosu — Mühendis Mimar Portalı",
+  "name": "İngilizce Kelime Kartları — Mühendis Mimar Portalı",
   "short_name": "İngilizce",
-  "description": "CEFR A1–C2 kelime hazinesi, phrasal verbs, eşdizimler ve akıllı flashcards çalışma stüdyosu.",
+  "description": "9.452 kayıtlık CEFR A1–C2 kelime hazinesi, phrasal verbs, gündelik kalıplar, eşdizimler ve çevrimdışı sesli çalışma uygulaması.",
   "lang": "tr",
   "dir": "ltr",
   "id": "/ingilizce",
   "start_url": "/ingilizce",
   "scope": "/ingilizce",
   "display": "standalone",
-  "background_color": "#0a0a0a",
-  "theme_color": "#0a0a0a",
+  "background_color": "#0a0a09",
+  "theme_color": "#0a0a09",
   "icons": [
     {
       "src": "/ingilizce-pwa-icon/192",

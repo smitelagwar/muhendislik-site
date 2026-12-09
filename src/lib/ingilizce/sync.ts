@@ -1,4 +1,6 @@
 import { TRACK_META } from "./lexicon-loader";
+import { isThemeMode } from "./theme";
+import { isTtsEngineId } from "./tts-catalog";
 import {
   DECK_IDS,
   LEXICON_TRACKS,
@@ -29,6 +31,9 @@ function isFiniteNumber(value: unknown): value is number {
 function sanitizeSettings(value: unknown): Partial<EnglishSettings> | undefined {
   if (!isPlainRecord(value)) return undefined;
   const out: Partial<EnglishSettings> = {};
+  if (isThemeMode(value.theme)) {
+    out.theme = value.theme;
+  }
   if (value.accent === "en-US" || value.accent === "en-GB") {
     out.accent = value.accent;
   }
@@ -43,6 +48,34 @@ function sanitizeSettings(value: unknown): Partial<EnglishSettings> | undefined 
   }
   if (typeof value.skipKnown === "boolean") {
     out.skipKnown = value.skipKnown;
+  }
+  if (value.direction === "en-tr" || value.direction === "tr-en") {
+    out.direction = value.direction;
+  }
+  if (value.order === "sequential" || value.order === "shuffle") {
+    out.order = value.order;
+  }
+  if (typeof value.listeningMode === "boolean") {
+    out.listeningMode = value.listeningMode;
+  }
+  if (
+    value.listeningPauseSec === 2 ||
+    value.listeningPauseSec === 3 ||
+    value.listeningPauseSec === 4
+  ) {
+    out.listeningPauseSec = value.listeningPauseSec;
+  }
+  if (typeof value.listeningSpeakExample === "boolean") {
+    out.listeningSpeakExample = value.listeningSpeakExample;
+  }
+  if (isTtsEngineId(value.ttsEngine)) {
+    out.ttsEngine = value.ttsEngine;
+  }
+  if (typeof value.ttsVoice === "string" && value.ttsVoice.trim().length > 0) {
+    out.ttsVoice = value.ttsVoice.trim().slice(0, 120);
+  }
+  if (value.exampleLayout === "carousel" || value.exampleLayout === "list") {
+    out.exampleLayout = value.exampleLayout;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }

@@ -2,6 +2,7 @@ import { TRACK_META } from "./lexicon-loader";
 import {
   LEXICON_TRACKS,
   type DeckId,
+  type DeckOrder,
   type LexiconBundle,
   type LexiconItem,
   type LexiconTrack,
@@ -31,9 +32,65 @@ export interface DeckQueueItem {
 
 export interface DeckSession {
   deckId: DeckId;
+  order: DeckOrder;
   totalInDeck: number;
   queue: DeckQueueItem[];
   startIndex: number;
+}
+
+/**
+ * Deterministik 32-bit PRNG (Mulberry32). Aynı tohum aynı karıştırma sırasını üretir.
+ */
+function createSeededRandom(seed: number): () => number {
+  let state = (Math.floor(seed) >>> 0) || 1;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Her yeni karıştırma isteğinde öncekinden farklı pozitif bir tohum üretir.
+ */
+export function nextShuffleSeed(prevSeed = 0): number {
+  const randomPart = Math.floor(Math.random() * 0x7fffffff) + 1;
+  const candidate = ((Date.now() ^ randomPart) >>> 0) || 1;
+  if (candidate === (prevSeed >>> 0)) {
+    return ((candidate + 1) >>> 0) || 1;
+  }
+  return candidate;
+}
+
+/**
+ * Fisher-Yates karıştırması; orijinal diziyi bozmaz.
+ * 2+ elemanlı listelerde rastgele tohum kazara birebir aynı sırayı üretirse
+ * ilk iki elemanı değiştirerek karıştırmanın görsel olarak hissedilmesini sağlar.
+ */
+export function shuffleQueueItems(
+  items: readonly DeckQueueItem[],
+  seed: number
+): DeckQueueItem[] {
+  const out = items.slice();
+  if (out.length <= 1) return out;
+
+  const rand = createSeededRandom(seed);
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    const tmp = out[i];
+    out[i] = out[j];
+    out[j] = tmp;
+  }
+
+  const unchanged = out.every((entry, idx) => entry.item.id === items[idx].item.id);
+  if (unchanged) {
+    const first = out[0];
+    out[0] = out[1];
+    out[1] = first;
+  }
+
+  return out;
 }
 
 export function isDeckId(value: string | null | undefined): value is DeckId {
@@ -102,15 +159,17 @@ export function computeDeckSummaries(
 }
 
 /**
- * Belirli bir destenin kod sıralı kuyruğunu ve kaldığı konumu tek seferde kurar.
- * Kartlar karıştırılmaz; oturum boyunca kuyruk yeniden hesaplanmaz.
+ * Belirli bir destenin sıralı veya karışık kuyruğunu ve başlangıç konumunu tek seferde kurar.
+ * Oturum boyunca kuyruk yeniden hesaplanmaz; karışık mod sıralı konumu (savedCursor) ezmez.
  */
 export function buildDeckSession(
   bundle: LexiconBundle,
   progress: Record<string, ProgressRecord>,
   deckId: DeckId,
   savedCursor: number,
-  skipKnown: boolean
+  skipKnown: boolean,
+  order: DeckOrder = "sequential",
+  shuffleSeed = 1
 ): DeckSession {
   const safeCursor =
     Number.isFinite(savedCursor) && savedCursor > 0
@@ -118,19 +177,32 @@ export function buildDeckSession(
       : 0;
 
   if (deckId === "WEAK") {
-    const queue: DeckQueueItem[] = [];
+    const rawQueue: DeckQueueItem[] = [];
     for (let i = 0; i < bundle.items.length; i += 1) {
       const item = bundle.items[i];
       if (progress[item.id]?.status === "bilmiyorum") {
-        queue.push({ item, deckIndex: queue.length });
+        rawQueue.push({ item, deckIndex: rawQueue.length });
       }
     }
+
+    if (order === "shuffle") {
+      const shuffled = shuffleQueueItems(rawQueue, shuffleSeed);
+      return {
+        deckId,
+        order,
+        totalInDeck: shuffled.length,
+        queue: shuffled,
+        startIndex: 0,
+      };
+    }
+
     const startIndex =
-      queue.length === 0 ? 0 : Math.min(safeCursor, queue.length);
+      rawQueue.length === 0 ? 0 : Math.min(safeCursor, rawQueue.length);
     return {
       deckId,
-      totalInDeck: queue.length,
-      queue,
+      order,
+      totalInDeck: rawQueue.length,
+      queue: rawQueue,
       startIndex,
     };
   }
@@ -144,34 +216,47 @@ export function buildDeckSession(
   }
 
   const totalInDeck = allDeckItems.length;
-  const queue: DeckQueueItem[] = [];
+  const rawQueue: DeckQueueItem[] = [];
 
   for (let i = 0; i < totalInDeck; i += 1) {
     const item = allDeckItems[i];
     if (skipKnown && progress[item.id]?.status === "biliyorum") {
       continue;
     }
-    queue.push({ item, deckIndex: i });
+    rawQueue.push({ item, deckIndex: i });
   }
 
-  if (queue.length === 0 || safeCursor >= totalInDeck) {
+  if (order === "shuffle") {
+    const shuffled = shuffleQueueItems(rawQueue, shuffleSeed);
     return {
       deckId,
+      order,
       totalInDeck,
-      queue,
-      startIndex: queue.length,
+      queue: shuffled,
+      startIndex: 0,
     };
   }
 
-  let startIndex = queue.findIndex((entry) => entry.deckIndex >= safeCursor);
+  if (rawQueue.length === 0 || safeCursor >= totalInDeck) {
+    return {
+      deckId,
+      order,
+      totalInDeck,
+      queue: rawQueue,
+      startIndex: rawQueue.length,
+    };
+  }
+
+  let startIndex = rawQueue.findIndex((entry) => entry.deckIndex >= safeCursor);
   if (startIndex === -1) {
-    startIndex = queue.length;
+    startIndex = rawQueue.length;
   }
 
   return {
     deckId,
+    order,
     totalInDeck,
-    queue,
+    queue: rawQueue,
     startIndex,
   };
 }

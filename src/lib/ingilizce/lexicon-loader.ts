@@ -84,7 +84,12 @@ export function buildSearchIndex(bundle: LexiconBundle): string[] {
   const index = new Array<string>(items.length);
   for (let i = 0; i < items.length; i += 1) {
     const it = items[i];
-    const combined = `${it.id} ${it.c} ${it.w} ${it.tr} ${it.p ?? ""} ${it.s} ${it.ex ?? ""} ${it.ext ?? ""}`;
+    const extraText = it.exs
+      ? it.exs
+          .map((e) => `${e.en} ${e.tr} ${e.l ?? ""} ${e.n ?? ""} ${e.bad ?? ""} ${e.good ?? ""}`)
+          .join(" ")
+      : "";
+    const combined = `${it.id} ${it.c} ${it.w} ${it.tr} ${it.p ?? ""} ${it.s} ${it.ex ?? ""} ${it.ext ?? ""} ${it.tip ?? ""} ${extraText}`;
     index[i] = normalizeSearchText(combined);
   }
 
@@ -92,12 +97,72 @@ export function buildSearchIndex(bundle: LexiconBundle): string[] {
   return index;
 }
 
-const LEXICON_BUNDLE_URL = "/data/ingilizce-lexicon.v1.json";
+export const LEXICON_DATA_REV = "2026-12-08-phrases-v1";
+const LEXICON_BUNDLE_URL = `/data/ingilizce-lexicon.v1.json?rev=${LEXICON_DATA_REV}`;
+const LEXICON_CACHE_NAME = "ingilizce-lexicon-v1";
 
 let bundlePromise: Promise<LexiconBundle> | null = null;
 
+function validateLexiconBundle(data: unknown): LexiconBundle {
+  if (
+    !data ||
+    typeof data !== "object" ||
+    (data as LexiconBundle).v !== 1 ||
+    !Array.isArray((data as LexiconBundle).items)
+  ) {
+    throw new Error("Sözlük verisi beklenen v1 biçiminde değil.");
+  }
+  const bundle = data as LexiconBundle;
+  buildSearchIndex(bundle);
+  return bundle;
+}
+
+async function readLexiconFromCache(): Promise<LexiconBundle | null> {
+  if (typeof caches === "undefined") return null;
+  try {
+    const cache = await caches.open(LEXICON_CACHE_NAME);
+    const exact = await cache.match(LEXICON_BUNDLE_URL);
+    if (exact && exact.ok) {
+      return validateLexiconBundle(await exact.json());
+    }
+    // Çevrimdışıysa daha önceki revizyon önbelleği varsa onu kurtar.
+    const fallback = await cache.match("/data/ingilizce-lexicon.v1.json", {
+      ignoreSearch: true,
+    });
+    if (fallback && fallback.ok) {
+      return validateLexiconBundle(await fallback.json());
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeLexiconToCache(response: Response): Promise<void> {
+  if (typeof caches === "undefined") return;
+  try {
+    const cache = await caches.open(LEXICON_CACHE_NAME);
+    await cache.put(LEXICON_BUNDLE_URL, response.clone());
+  } catch {
+    // Depolama kısıtında bellek içi sürümle devam edilir.
+  }
+}
+
+export async function isLexiconCachedOffline(): Promise<boolean> {
+  if (typeof caches === "undefined") return false;
+  try {
+    const cache = await caches.open(LEXICON_CACHE_NAME);
+    const match = await cache.match("/data/ingilizce-lexicon.v1.json", {
+      ignoreSearch: true,
+    });
+    return Boolean(match && match.ok);
+  } catch {
+    return false;
+  }
+}
+
 /**
- * /data/ingilizce-lexicon.v1.json sözlüğünü tekil önbellekle yükler
+ * /data/ingilizce-lexicon.v1.json sözlüğünü çevrimdışı uyumlu önbellekle yükler
  * ve normalleştirilmiş arama dizinini hazırlar.
  */
 export function loadLexiconBundle(): Promise<LexiconBundle> {
@@ -105,24 +170,40 @@ export function loadLexiconBundle(): Promise<LexiconBundle> {
     return bundlePromise;
   }
 
-  bundlePromise = fetch(LEXICON_BUNDLE_URL, { cache: "force-cache" })
-    .then(async (res) => {
+  bundlePromise = (async () => {
+    // Önce yerel Cache Storage'da güncel revizyon varsa anında aç (0 ms & çevrimdışı).
+    if (typeof caches !== "undefined") {
+      try {
+        const cache = await caches.open(LEXICON_CACHE_NAME);
+        const exact = await cache.match(LEXICON_BUNDLE_URL);
+        if (exact && exact.ok) {
+          return validateLexiconBundle(await exact.json());
+        }
+      } catch {
+        // Ağdan yüklemeye devam et.
+      }
+    }
+
+    try {
+      const res = await fetch(LEXICON_BUNDLE_URL);
       if (!res.ok) {
         throw new Error(
           `Sözlük verisi yüklenemedi (HTTP ${res.status}). Lütfen sayfayı yenileyin.`
         );
       }
-      const data = (await res.json()) as LexiconBundle;
-      if (!data || data.v !== 1 || !Array.isArray(data.items)) {
-        throw new Error("Sözlük verisi beklenen v1 biçiminde değil.");
+      await writeLexiconToCache(res);
+      return validateLexiconBundle(await res.json());
+    } catch (networkErr: unknown) {
+      const cached = await readLexiconFromCache();
+      if (cached) {
+        return cached;
       }
-      buildSearchIndex(data);
-      return data;
-    })
-    .catch((err: unknown) => {
-      bundlePromise = null;
-      throw err;
-    });
+      throw networkErr;
+    }
+  })().catch((err: unknown) => {
+    bundlePromise = null;
+    throw err;
+  });
 
   return bundlePromise;
 }

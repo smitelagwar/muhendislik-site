@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowLeft, Check, Search, X } from "lucide-react";
 import { filterLexicon, TRACK_META } from "@/lib/ingilizce/lexicon-loader";
@@ -15,6 +16,7 @@ import {
 } from "@/lib/ingilizce/types";
 import { cn } from "@/lib/utils";
 import { CardFace } from "./card-face";
+import { useWordLookup } from "./word-lookup-popover";
 
 const numberFmt = new Intl.NumberFormat("tr-TR");
 
@@ -40,6 +42,12 @@ export function WordList({
   const [deck, setDeck] = useState<LexiconTrack | "ALL">("ALL");
   const [status, setStatus] = useState<MasteryStatus | "ALL">("ALL");
   const [selectedItem, setSelectedItem] = useState<LexiconItem | null>(null);
+  const wordLookup = useWordLookup();
+
+  const closeSheet = () => {
+    wordLookup?.closeLookup();
+    setSelectedItem(null);
+  };
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -80,28 +88,28 @@ export function WordList({
   return (
     <div
       data-testid="word-list-screen"
-      className="flex h-full w-full flex-col overflow-hidden bg-background"
+      className="flex h-full w-full flex-col overflow-hidden"
     >
       {/* Üst başlık */}
-      <header className="mx-auto flex h-12 w-full max-w-[680px] shrink-0 items-center justify-between px-1.5 sm:px-4">
-        <div className="flex items-center gap-1">
+      <header className="mx-auto flex h-15 w-full max-w-[680px] shrink-0 items-center justify-between px-3 sm:px-4">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
             data-testid="list-back-btn"
             onClick={onBack}
             aria-label="Destelere dön"
-            className="inline-flex h-12 w-12 min-h-[48px] min-w-[48px] items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="glass-control inline-flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-foreground/85 hover:text-foreground active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           </button>
-          <h1 className="text-base font-semibold tracking-tight text-foreground">
+          <h1 className="text-[17px] font-semibold tracking-tight text-foreground">
             Kelime listesi
           </h1>
         </div>
 
         <span
           data-testid="word-list-count"
-          className="pr-3 font-mono text-xs tabular-nums text-muted-foreground"
+          className="pr-1 font-mono text-xs tabular-nums text-muted-foreground"
         >
           {numberFmt.format(filtered.length)}
         </span>
@@ -121,14 +129,14 @@ export function WordList({
             placeholder="Kelime veya anlam ara..."
             aria-label="Kelime veya anlam ara"
             data-testid="word-list-search"
-            className="h-12 w-full rounded-xl border border-border bg-card pr-10 pl-10 text-sm text-foreground placeholder:text-muted-foreground focus:border-amber-600 focus:outline-none dark:focus:border-amber-500"
+            className="glass-control h-12 w-full rounded-2xl pr-10 pl-10 text-sm text-foreground placeholder:text-muted-foreground focus:border-amber-600 focus:outline-none dark:focus:border-amber-400"
           />
           {query ? (
             <button
               type="button"
               onClick={() => setQuery("")}
               aria-label="Aramayı temizle"
-              className="absolute right-1 inline-flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
+              className="absolute right-1 inline-flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -143,11 +151,17 @@ export function WordList({
             onChange={(event) =>
               setDeck(event.target.value as LexiconTrack | "ALL")
             }
-            className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground focus:border-amber-600 focus:outline-none dark:focus:border-amber-500"
+            className="glass-control h-11 w-full rounded-2xl px-3.5 text-sm text-foreground focus:border-amber-600 focus:outline-none dark:focus:border-amber-400"
           >
-            <option value="ALL">Tüm desteler</option>
+            <option value="ALL" className="bg-background text-foreground">
+              Tüm desteler
+            </option>
             {LEXICON_TRACKS.map((track) => (
-              <option key={track} value={track}>
+              <option
+                key={track}
+                value={track}
+                className="bg-background text-foreground"
+              >
                 {TRACK_META[track].label}
               </option>
             ))}
@@ -160,12 +174,20 @@ export function WordList({
             onChange={(event) =>
               setStatus(event.target.value as MasteryStatus | "ALL")
             }
-            className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground focus:border-amber-600 focus:outline-none dark:focus:border-amber-500"
+            className="glass-control h-11 w-full rounded-2xl px-3.5 text-sm text-foreground focus:border-amber-600 focus:outline-none dark:focus:border-amber-400"
           >
-            <option value="ALL">Tümü</option>
-            <option value="bilmiyorum">Bilmiyorum</option>
-            <option value="biliyorum">Biliyorum</option>
-            <option value="none">Bakılmadı</option>
+            <option value="ALL" className="bg-background text-foreground">
+              Tümü
+            </option>
+            <option value="bilmiyorum" className="bg-background text-foreground">
+              Bilmiyorum
+            </option>
+            <option value="biliyorum" className="bg-background text-foreground">
+              Biliyorum
+            </option>
+            <option value="none" className="bg-background text-foreground">
+              Bakılmadı
+            </option>
           </select>
         </div>
       </div>
@@ -174,7 +196,7 @@ export function WordList({
       <div
         ref={scrollRef}
         data-testid="word-list-scroll"
-        className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+        className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
       >
         <div className="mx-auto w-full max-w-[680px]">
           {filtered.length === 0 ? (
@@ -183,7 +205,7 @@ export function WordList({
             </div>
           ) : (
             <div
-              className="relative w-full overflow-hidden rounded-2xl border border-border bg-card"
+              className="glass-card relative w-full overflow-hidden rounded-[26px]"
               style={{ height: `${virtualizer.getTotalSize()}px` }}
             >
               {virtualizer.getVirtualItems().map((vRow) => {
@@ -238,73 +260,100 @@ export function WordList({
         </div>
       </div>
 
-      {/* Satıra dokununca alttan açılan kart paneli */}
-      {selectedItem ? (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 md:items-center md:p-4"
-          onClick={() => setSelectedItem(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={selectedItem.w}
-            data-testid="word-detail-sheet"
-            onClick={(event) => event.stopPropagation()}
-            className="flex max-h-[82dvh] w-full max-w-[480px] flex-col overflow-hidden rounded-t-2xl border border-border bg-card shadow-lg md:rounded-2xl"
+      {/* Satıra dokununca alttan açılan animasyonlu kart paneli */}
+      <AnimatePresence>
+        {selectedItem ? (
+          <motion.div
+            key="word-sheet-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="fixed inset-0 z-[130] flex items-end justify-center bg-black/40 backdrop-blur-[6px] md:items-center md:p-4"
+            onClick={closeSheet}
           >
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
-              <CardFace
-                key={selectedItem.id}
-                item={selectedItem}
-                revealed={true}
-                accent={settings.accent}
-                rate={settings.rate}
-                compact
+            <motion.div
+              key={selectedItem.id}
+              role="dialog"
+              aria-modal="true"
+              aria-label={selectedItem.w}
+              data-testid="word-detail-sheet"
+              initial={{ opacity: 0, y: 36, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 24, scale: 0.98 }}
+              transition={{ type: "spring", stiffness: 380, damping: 34 }}
+              onClick={(event) => event.stopPropagation()}
+              className="glass-sheet flex max-h-[84dvh] w-full max-w-[480px] flex-col overflow-hidden rounded-t-[30px] md:rounded-[28px]"
+            >
+              {/* Mobil sürükleme tutamacı */}
+              <div
+                aria-hidden="true"
+                className="mx-auto mt-2.5 h-1.5 w-11 shrink-0 rounded-full bg-foreground/20 md:hidden"
               />
-            </div>
 
-            <div className="flex shrink-0 items-center justify-center gap-6 border-t border-border/70 px-6 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-              <button
-                type="button"
-                data-testid="word-sheet-unknown"
-                onClick={() => {
-                  onMarkItem(selectedItem.id, "bilmiyorum");
-                  setSelectedItem(null);
-                }}
-                aria-label="Bilmiyorum"
-                className={cn(
-                  "inline-flex h-12 min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl border text-sm font-medium transition-colors",
-                  selectedStatus === "bilmiyorum"
-                    ? "border-rose-600 bg-rose-600 text-white dark:border-rose-500 dark:bg-rose-600"
-                    : "border-rose-300/80 bg-card text-rose-700 hover:bg-rose-50 dark:border-rose-500/35 dark:text-rose-400 dark:hover:bg-rose-950/40"
-                )}
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-                <span>Bilmiyorum</span>
-              </button>
+              <div className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
+                <CardFace
+                  key={selectedItem.id}
+                  item={selectedItem}
+                  revealed={true}
+                  accent={settings.accent}
+                  rate={settings.rate}
+                  compact
+                  sameDeckItems={
+                    selectedItem.t === "PV" ||
+                    selectedItem.t === "GK" ||
+                    selectedItem.t === "ED"
+                      ? bundle.items.filter((it) => it.t === selectedItem.t)
+                      : undefined
+                  }
+                />
+              </div>
 
-              <button
-                type="button"
-                data-testid="word-sheet-known"
-                onClick={() => {
-                  onMarkItem(selectedItem.id, "biliyorum");
-                  setSelectedItem(null);
-                }}
-                aria-label="Biliyorum"
-                className={cn(
-                  "inline-flex h-12 min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl border text-sm font-medium transition-colors",
-                  selectedStatus === "biliyorum"
-                    ? "border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-600"
-                    : "border-emerald-300/80 bg-card text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500/35 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
-                )}
-              >
-                <Check className="h-4 w-4" aria-hidden="true" />
-                <span>Biliyorum</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+              <div className="flex shrink-0 items-center justify-center gap-4 border-t border-border/70 px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.97 }}
+                  data-testid="word-sheet-unknown"
+                  onClick={() => {
+                    onMarkItem(selectedItem.id, "bilmiyorum");
+                    closeSheet();
+                  }}
+                  aria-label="Bilmiyorum"
+                  className={cn(
+                    "inline-flex h-12 min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl border text-sm font-medium transition-colors",
+                    selectedStatus === "bilmiyorum"
+                      ? "border-rose-600 bg-rose-600 text-white dark:border-rose-500 dark:bg-rose-600"
+                      : "border-rose-300/80 bg-card text-rose-700 hover:bg-rose-50 dark:border-rose-500/35 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                  )}
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                  <span>Bilmiyorum</span>
+                </motion.button>
+
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.97 }}
+                  data-testid="word-sheet-known"
+                  onClick={() => {
+                    onMarkItem(selectedItem.id, "biliyorum");
+                    closeSheet();
+                  }}
+                  aria-label="Biliyorum"
+                  className={cn(
+                    "inline-flex h-12 min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl border text-sm font-medium transition-colors",
+                    selectedStatus === "biliyorum"
+                      ? "border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-600"
+                      : "border-emerald-300/80 bg-card text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500/35 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
+                  )}
+                >
+                  <Check className="h-4 w-4" aria-hidden="true" />
+                  <span>Biliyorum</span>
+                </motion.button>
+              </div>
+            </motion.div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import { useTheme } from "next-themes";
 import { Toaster } from "sonner";
 import { GlobalOverlays } from "@/components/global-overlays";
 import { Navbar } from "@/components/navbar";
@@ -11,6 +12,25 @@ import styles from "@/components/hsyncad/immersive-shell.module.css";
 /** Layouts persist across navigation; the chrome decision must follow the current route. */
 export function SiteShell({ children, footer }: { children: ReactNode; footer: ReactNode }) {
   const pathname = usePathname();
+  const { resolvedTheme } = useTheme();
+  const toasterTheme = resolvedTheme === "light" ? "light" : "dark";
+  const isEnglishStudio =
+    pathname === "/ingilizce" || pathname.startsWith("/ingilizce/");
+  const toaster = (
+    <Toaster
+      position="top-center"
+      richColors
+      theme={toasterTheme}
+      toastOptions={
+        isEnglishStudio
+          ? {
+              className:
+                "rounded-2xl backdrop-blur-xl shadow-lg border border-border/70",
+            }
+          : undefined
+      }
+    />
+  );
 
   useEffect(() => {
     if (pathname !== "/") {
@@ -28,7 +48,7 @@ export function SiteShell({ children, footer }: { children: ReactNode; footer: R
         </a>
         {children}
         <GlobalOverlays />
-        <Toaster position="top-center" richColors />
+        {toaster}
       </>
     );
   }
@@ -43,7 +63,7 @@ export function SiteShell({ children, footer }: { children: ReactNode; footer: R
         <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-cyan-400 focus:px-4 focus:py-2 focus:font-bold focus:text-black">Ana içeriğe atla</a>
         <main id="main-content" tabIndex={-1} data-testid="irregularity-app-shell" className="h-[100dvh] overflow-hidden focus:outline-none">{children}</main>
         <GlobalOverlays />
-        <Toaster position="top-center" richColors />
+        {toaster}
       </>
     );
   }
@@ -58,16 +78,13 @@ export function SiteShell({ children, footer }: { children: ReactNode; footer: R
           {children}
         </main>
         <GlobalOverlays />
-        <Toaster position="top-center" richColors />
+        {toaster}
       </>
     );
   }
 
   // Dokümantasyon ve İngilizce çalışma alanları: sayfa dıştan kaydırılmaz.
   // Yükseklik viewport'a sabitlenir; kaydırma yalnızca iç panellerde olur.
-  const isEnglishStudio =
-    pathname === "/ingilizce" || pathname.startsWith("/ingilizce/");
-
   if (pathname === "/dokumantasyon" || isEnglishStudio) {
     return (
       <>
@@ -87,7 +104,7 @@ export function SiteShell({ children, footer }: { children: ReactNode; footer: R
           </main>
         </div>
         <GlobalOverlays />
-        <Toaster position="top-center" richColors />
+        {toaster}
       </>
     );
   }
@@ -103,7 +120,7 @@ export function SiteShell({ children, footer }: { children: ReactNode; footer: R
         {footer}
       </div>
       <GlobalOverlays />
-      <Toaster position="top-center" richColors />
+      {toaster}
     </>
   );
   return pathname.startsWith("/belgeler") ? <BelgeAccountProvider>{shell}</BelgeAccountProvider> : shell;
