@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { Check } from "lucide-react";
 import { EASE_OUT_EXPO, EASE_RUNMO } from "@/lib/ingilizce/motion-presets";
@@ -39,9 +39,11 @@ export function FreshStartLoader({
     ready && (prefersReduced || isAutostartRequested()) ? "done" : "loading"
   );
   const notifyComplete = useEffectEvent(() => onComplete?.());
+  const sequenceStartedRef = useRef(phase === "done");
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || sequenceStartedRef.current) return;
+    sequenceStartedRef.current = true;
     if (prefersReduced || isAutostartRequested()) {
       const finish = window.setTimeout(() => {
         setPhase("done");

@@ -2037,6 +2037,10 @@ function buildContextIndex(bundle: LexiconBundle): WordContextIndex {
 
 const pendingContextIndex = new WeakMap<LexiconBundle, Promise<void>>();
 
+export function isWordNetworkReady(bundle: LexiconBundle): boolean {
+  return contextIndexCache.has(bundle);
+}
+
 export async function prepareWordNetwork(bundle: LexiconBundle): Promise<void> {
   if (contextIndexCache.has(bundle)) return;
   const pending = pendingContextIndex.get(bundle);

@@ -30,11 +30,7 @@ export interface SpeakButtonProps {
 
 type SpeakVisualState = "idle" | "loading" | "speaking";
 
-export function SpeakButton(props: SpeakButtonProps) {
-  return <SpeechPlaybackButton key={props.text} {...props} />;
-}
-
-function SpeechPlaybackButton({
+export function SpeakButton({
   text,
   accent,
   partOfSpeech,
@@ -49,11 +45,22 @@ function SpeechPlaybackButton({
 }: SpeakButtonProps) {
   const [visualState, setVisualState] = useState<SpeakVisualState>("idle");
   const [lastMode, setLastMode] = useState<SpeakSpeedMode | null>(null);
+  const [trackedText, setTrackedText] = useState(text);
   const lastModeRef = useRef<SpeakSpeedMode | null>(null);
   const mountedRef = useRef(true);
   const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Yeni kelimeye veya cümleye geçilince ilk tıklama her zaman normal hızdan başlasın.
+  // Yeni kelimeye veya cümleye geçilince ilk tıklama her zaman normal hızdan başlasın (unmount etmeden).
+  if (trackedText !== text) {
+    setTrackedText(text);
+    setLastMode(null);
+    setVisualState("idle");
+  }
+
+  useEffect(() => {
+    lastModeRef.current = null;
+  }, [text]);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {

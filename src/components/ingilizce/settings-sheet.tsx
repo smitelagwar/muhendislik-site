@@ -175,8 +175,14 @@ function SettingsSheetContent({
     const mq = window.matchMedia("(max-width: 767px)");
     const onChange = (event: MediaQueryListEvent) =>
       setIsMobileViewport(event.matches);
+    const syncTimer = window.setTimeout(() => {
+      setIsMobileViewport(mq.matches);
+    }, 0);
     mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
+    return () => {
+      window.clearTimeout(syncTimer);
+      mq.removeEventListener("change", onChange);
+    };
   }, []);
 
   const handleSheetDragEnd = (

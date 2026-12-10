@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, ChevronRight, GitBranch, X } from "lucide-react";
 import { isPhraseTrack } from "@/lib/ingilizce/phrase-drill";
 import type {
@@ -13,6 +13,7 @@ import type {
 import {
   formatShortGloss,
   getWordNetwork,
+  isWordNetworkReady,
   prepareWordNetwork,
   type WordNetworkResult,
   type NetworkJumpReason,
@@ -192,18 +193,32 @@ export const WordNetworkPanel = memo(function WordNetworkPanel({
     bundle: LexiconBundle;
     network?: WordNetworkResult;
   } | null>(null);
-  const result = loaded?.item === item && loaded.bundle === bundle ? loaded : null;
-  const network = result?.network ?? EMPTY_NETWORK;
+  const indexReady = isWordNetworkReady(bundle);
+  const syncNetwork = useMemo(
+    () => (indexReady ? getWordNetwork(item, bundle, { maxContext: 16 }) : null),
+    [indexReady, item, bundle]
+  );
+  const asyncResult = loaded?.item === item && loaded.bundle === bundle ? loaded : null;
+  const resolvedNetwork = syncNetwork ?? asyncResult?.network ?? null;
+  const network = resolvedNetwork ?? EMPTY_NETWORK;
+  const hasSettled = syncNetwork !== null || asyncResult !== null;
 
   useEffect(() => {
+    if (indexReady) return;
     let active = true;
     void prepareWordNetwork(bundle).then(() => {
-      if (active) setLoaded({ item, bundle, network: getWordNetwork(item, bundle) });
+      if (active) {
+        setLoaded({
+          item,
+          bundle,
+          network: getWordNetwork(item, bundle, { maxContext: 16 }),
+        });
+      }
     }).catch(() => {
       if (active) setLoaded({ item, bundle });
     });
     return () => { active = false; };
-  }, [item, bundle]);
+  }, [indexReady, item, bundle]);
 
   const isPhrase = isPhraseTrack(item.t);
   const visibleContexts = showAllContext
@@ -292,12 +307,12 @@ export const WordNetworkPanel = memo(function WordNetworkPanel({
             "app-scroll min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-y-contain pr-0.5 pb-1"
         )}
       >
-        {!result || !result.network ? (
+        {!resolvedNetwork ? (
           <p className="py-6 text-center text-[13px] text-muted-foreground" role="status">
-            {!result ? "Kelime bağlantıları aranıyor…" : "Kelime bağlantıları yüklenemedi."}
+            {!hasSettled ? "Kelime bağlantıları aranıyor…" : "Kelime bağlantıları yüklenemedi."}
           </p>
         ) : null}
-        {result?.network && isEmpty ? (
+        {resolvedNetwork && isEmpty ? (
           <p
             data-testid="network-empty-state"
             className="py-6 text-center text-[13px] text-muted-foreground"

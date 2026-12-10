@@ -5,6 +5,12 @@ body:has([data-english-studio]) {
   height: 100%;
   overflow: hidden;
   overscroll-behavior: none;
+  background-color: #f3f2ec;
+}
+
+html.dark:has([data-english-studio]),
+html.dark body:has([data-english-studio]) {
+  background-color: #0a0a09;
 }
 
 .ingilizce-scope {
