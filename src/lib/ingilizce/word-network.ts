@@ -1976,10 +1976,7 @@ function buildCoreIndex(bundle: LexiconBundle): WordNetworkCoreIndex {
   return built;
 }
 
-function buildContextIndex(bundle: LexiconBundle): WordContextIndex {
-  const cached = contextIndexCache.get(bundle);
-  if (cached) return cached;
-
+function* indexContextSentences(bundle: LexiconBundle): Generator<void, WordContextIndex> {
   const sentenceRefs: IndexedSentenceRef[] = [];
   const tokenToSentences = new Map<string, number[]>();
   const reusableSeen = new Set<string>();
@@ -2023,14 +2020,57 @@ function buildContextIndex(bundle: LexiconBundle): WordContextIndex {
         addSentence(item, ex.en, ex.tr, ex.k, e);
       }
     }
+    yield;
   }
+  return { sentenceRefs, tokenToSentences };
+}
 
-  const built: WordContextIndex = {
-    sentenceRefs,
-    tokenToSentences,
-  };
-  contextIndexCache.set(bundle, built);
-  return built;
+function buildContextIndex(bundle: LexiconBundle): WordContextIndex {
+  const cached = contextIndexCache.get(bundle);
+  if (cached) return cached;
+  const work = indexContextSentences(bundle);
+  let step = work.next();
+  while (!step.done) step = work.next();
+  contextIndexCache.set(bundle, step.value);
+  return step.value;
+}
+
+const pendingContextIndex = new WeakMap<LexiconBundle, Promise<void>>();
+
+export async function prepareWordNetwork(bundle: LexiconBundle): Promise<void> {
+  if (contextIndexCache.has(bundle)) return;
+  const pending = pendingContextIndex.get(bundle);
+  if (pending) return pending;
+
+  const work = indexContextSentences(bundle);
+  const channel = new MessageChannel();
+  const scheduler = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
+  const yieldToBrowser = () => scheduler?.yield?.() ?? new Promise<void>((resolve) => {
+    channel.port1.onmessage = () => resolve();
+    channel.port2.postMessage(null);
+  });
+  const prepare = (async () => {
+    // Let React render the opened panel before starting the first slice.
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    for (;;) {
+      if (contextIndexCache.has(bundle)) return;
+      const until = performance.now() + 6;
+      do {
+        const step = work.next();
+        if (step.done) {
+          contextIndexCache.set(bundle, step.value);
+          return;
+        }
+      } while (performance.now() < until);
+      await yieldToBrowser();
+    }
+  })().finally(() => {
+    channel.port1.close();
+    channel.port2.close();
+    pendingContextIndex.delete(bundle);
+  });
+  pendingContextIndex.set(bundle, prepare);
+  return prepare;
 }
 
 function getCandidateSentenceIndices(

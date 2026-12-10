@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, m, useReducedMotion } from "framer-motion";
+import { AnimatePresence, m, useIsPresent, useReducedMotion } from "framer-motion";
 import {
   ArrowLeft,
   ArrowRight,
@@ -113,6 +113,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
   const [savedWeakIds, setSavedWeakIds] = useState<Record<string, boolean>>({});
 
   const lastSpeedModeRef = useRef<SpeakSpeedMode | null>(null);
+  const isPresent = useIsPresent();
   const mountedRef = useRef(true);
   const autoPlayedKeyRef = useRef<string | null>(null);
 
@@ -138,9 +139,12 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      stopSpeech();
     };
   }, []);
+
+  useEffect(() => {
+    if (!isPresent) stopSpeech();
+  }, [isPresent]);
 
   const speakTarget = useCallback(
     (mode: SpeakSpeedMode) => {
@@ -178,10 +182,9 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
   // Her yeni soruda hedef kelimeyi otomatik olarak normal öğretmen hızında seslendir
   // ve bir sonraki soruyu arka planda önbelleğe al.
   useEffect(() => {
-    if (!currentItem || finished || settingsOpen) return;
+    if (!isPresent || !currentItem || finished || settingsOpen) return;
     const playKey = `${seed}:${index}:${currentItem.id}`;
     if (autoPlayedKeyRef.current === playKey) return;
-    autoPlayedKeyRef.current = playKey;
 
     lastSpeedModeRef.current = null;
     setLastSpeedMode(null);
@@ -189,16 +192,22 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
 
     const timer = setTimeout(() => {
       if (mountedRef.current) {
+        autoPlayedKeyRef.current = playKey;
         speakTarget("normal");
       }
     }, 140);
 
-    if (nextItem) {
-      prefetchSpeech(nextItem.w, settings.accent, nextItem.p);
-    }
+    const controller = new AbortController();
+    const prefetchTimer = setTimeout(() => {
+      if (nextItem) prefetchSpeech(nextItem.w, settings.accent, nextItem.p, controller.signal);
+    }, 350);
 
-    return () => clearTimeout(timer);
-  }, [currentItem, finished, index, nextItem, seed, settings.accent, settingsOpen, speakTarget]);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(prefetchTimer);
+      controller.abort();
+    };
+  }, [currentItem, finished, index, isPresent, nextItem, seed, settings.accent, settingsOpen, speakTarget]);
 
   const handlePlayToggle = useCallback(() => {
     const nextMode = getNextAlternatingSpeakMode(lastSpeedModeRef.current);

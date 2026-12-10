@@ -134,6 +134,7 @@ import {
   getActiveTrailItem,
   getWordNetwork,
   getWordNetworkPreviewCount,
+  prepareWordNetwork,
   jumpToNetworkTrailIndex,
   MAX_NETWORK_TRAIL_DEPTH,
   popNetworkTrail,
@@ -5111,4 +5112,16 @@ test("Stage 3 sentence-blocks (Blok Röntgeni): B2–C2 anlam blokları, EN→TR
     alignedBlocks / totalBlocks >= 0.95,
     `Türkçe blok eşleşme oranı %95 üstünde olmalı (${((alignedBlocks / totalBlocks) * 100).toFixed(1)}%)`
   );
+});
+
+test("cooperative context indexing preserves the synchronous word network", async () => {
+  const file = path.join(process.cwd(), "public/data/ingilizce-lexicon.v1.json");
+  const full = JSON.parse(fs.readFileSync(file, "utf8")) as LexiconBundle;
+  const item = full.items.find((entry) => entry.w === "retirement");
+  assert.ok(item);
+  const first = { ...full, items: [item, ...full.items.slice(0, 400)] };
+  const second = { ...first };
+  const expected = getWordNetwork(item, first);
+  await Promise.all([prepareWordNetwork(second), prepareWordNetwork(second)]);
+  assert.deepEqual(getWordNetwork(item, second), expected);
 });

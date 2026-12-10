@@ -1,8 +1,9 @@
+import { createPiperQueue } from "./piper-queue";
+import { synthesizePiper } from "./piper-worker-client";
 import {
   isLocalNeuralSupported,
   listStoredLocalNeuralEnglishVoices,
   listStoredLocalNeuralTurkishVoices,
-  synthesizeWithLocalNeural,
   type LocalNeuralDownloadProgress,
 } from "./local-neural-tts";
 import {
@@ -155,7 +156,7 @@ const speechProgressSubscribers = new Set<
 
 const memoryAudioCache = new Map<string, Blob>();
 const sampleMemoryCache = new Map<string, Blob>();
-const prefetchInFlight = new Set<string>();
+const queuePiper = createPiperQueue<Blob>();
 
 function cancelTrackingRaf(): void {
   if (
@@ -920,15 +921,19 @@ async function produceLocalNeuralBlob(
     text: string;
     rate?: number;
     partOfSpeech?: string;
-    allowAutoDownload?: boolean;
-  },
-  onProgress?: (progress: LocalNeuralDownloadProgress) => void
+    signal?: AbortSignal;
+    prefetch?: boolean;
+  }
 ): Promise<{ blob: Blob; cacheKey: string; fromCache: boolean }> {
   const requestedRate = params.rate ?? 1;
   const storedForLang =
     params.accent === "tr-TR"
       ? await listStoredLocalNeuralTurkishVoices()
       : await listStoredLocalNeuralEnglishVoices();
+
+  if (params.prefetch && (storedForLang.length === 0 || document.visibilityState === "hidden")) {
+    throw new DOMException("Speech prefetch cancelled.", "AbortError");
+  }
 
   const resolvedVoice =
     params.accent === "tr-TR"
@@ -938,7 +943,6 @@ async function produceLocalNeuralBlob(
   // Kullanıcı belirli bir ses seçmişse ama henüz indirmediyse ve başka bir ses indirilmişse,
   // akışı bozmamak için aynı dilde indirilmiş bir sesi kullan.
   const effectiveVoice =
-    !params.allowAutoDownload &&
     storedForLang.length > 0 &&
     !storedForLang.includes(resolvedVoice)
       ? storedForLang[0]
@@ -964,23 +968,23 @@ async function produceLocalNeuralBlob(
     return { blob: persistentBlob, cacheKey, fromCache: true };
   }
 
-  const { blob: rawBlob } = await synthesizeWithLocalNeural(
-    params.text,
-    effectiveVoice,
-    params.accent,
-    onProgress,
-    params.allowAutoDownload ?? false,
-    requestedRate,
-    params.partOfSpeech
-  );
-
-  const validated = await normalizeValidatedAudioBlob(rawBlob);
-  if (!validated) {
-    throw new Error("Yerel yapay zekâ ses verisi doğrulanamadı.");
-  }
-
-  rememberMemoryBlob(cacheKey, validated);
-  void writePersistentAudioBlob(cacheKey, validated);
+  const validated = await queuePiper(cacheKey, params.prefetch ? "prefetch" : "foreground", async () => {
+    if (params.prefetch && document.visibilityState === "hidden") {
+      throw new DOMException("Speech prefetch cancelled.", "AbortError");
+    }
+    const { blob } = await synthesizePiper({
+      text: params.text,
+      voice: effectiveVoice,
+      accent: params.accent,
+      rate: requestedRate,
+      partOfSpeech: params.partOfSpeech,
+    });
+    const audio = await normalizeValidatedAudioBlob(blob);
+    if (!audio) throw new Error("Piper returned invalid audio.");
+    rememberMemoryBlob(cacheKey, audio);
+    void writePersistentAudioBlob(cacheKey, audio);
+    return audio;
+  }, params.signal);
   return { blob: validated, cacheKey, fromCache: false };
 }
 
@@ -1499,53 +1503,23 @@ async function tryAutomaticFallback(
 export function prefetchSpeech(
   text: string,
   accent: TtsSpeechLang,
-  partOfSpeech?: string
+  partOfSpeech?: string,
+  signal?: AbortSignal,
 ): void {
   const cleanText = text.replace(/\s+/g, " ").trim();
-  if (!cleanText || typeof window === "undefined") return;
+  if (!cleanText || signal?.aborted || document.visibilityState === "hidden") return;
 
-  const { engine, voice, turkishVoice } = activePrefs;
-  if (engine !== "local-neural" || !isLocalNeuralSupported()) return;
+  const prefs = activePrefs;
+  if (prefs.engine !== "local-neural" || !isLocalNeuralSupported()) return;
 
-  void (async () => {
-    const stored =
-      accent === "tr-TR"
-        ? await listStoredLocalNeuralTurkishVoices()
-        : await listStoredLocalNeuralEnglishVoices();
-    if (stored.length === 0) return;
-
-    const resolvedVoice =
-      accent === "tr-TR"
-        ? resolveLocalNeuralTurkishVoiceId(turkishVoice, stored)
-        : resolveLocalNeuralVoiceId(voice, accent, stored);
-    const effectiveVoice = stored.includes(resolvedVoice)
-      ? resolvedVoice
-      : stored[0];
-
-    const key = buildClientCacheKey(
-      effectiveVoice,
-      accent,
-      1,
-      cleanText,
-      partOfSpeech
-    );
-    if (memoryAudioCache.has(key) || prefetchInFlight.has(key)) return;
-    prefetchInFlight.add(key);
-    try {
-      await produceLocalNeuralBlob({
-        voice: effectiveVoice,
-        accent,
-        text: cleanText,
-        rate: 1,
-        partOfSpeech,
-        allowAutoDownload: false,
-      });
-    } catch {
-      // Arka plan ön-yükleme hatası sessiz geçilir.
-    } finally {
-      prefetchInFlight.delete(key);
-    }
-  })();
+  void produceLocalNeuralBlob({
+    voice: accent === "tr-TR" ? prefs.turkishVoice : prefs.voice,
+    accent,
+    text: cleanText,
+    partOfSpeech,
+    prefetch: true,
+    signal,
+  }).catch(() => {});
 }
 
 export function speakText(text: string, opts: SpeakOptions): boolean {
@@ -1625,9 +1599,8 @@ function speakTextInternal(
           text: cleanText,
           rate: opts.rate,
           partOfSpeech: opts.partOfSpeech,
-          allowAutoDownload: false,
-        },
-        opts.onDownloadProgress
+          signal: controller.signal,
+        }
       );
 
       if (sessionId !== activeSessionId || controller.signal.aborted) {
@@ -1655,9 +1628,8 @@ function speakTextInternal(
               text: cleanText,
               rate: opts.rate,
               partOfSpeech: opts.partOfSpeech,
-              allowAutoDownload: false,
-            },
-            opts.onDownloadProgress
+              signal: controller.signal,
+            }
           );
           if (sessionId !== activeSessionId || controller.signal.aborted) {
             return;
@@ -1743,9 +1715,11 @@ export function speakBlocksSequentially(
   const startIdx = Math.max(0, Math.min(cleaned.length - 1, opts.startIndex ?? 0));
 
   let finished = false;
+  const prefetchController = new AbortController();
   const notifyFinish = () => {
     if (finished) return;
     finished = true;
+    prefetchController.abort();
     if (activeBlockSequenceCleanup === notifyFinish) {
       activeBlockSequenceCleanup = null;
     }
@@ -1807,12 +1781,12 @@ export function speakBlocksSequentially(
 
       opts.onBlockStart?.(i);
 
-      // Sonraki bloğu yerel nöral önbellekte önceden hazırla (0 ms geçiş için)
-      if (i + 1 < cleaned.length && cleaned[i + 1]) {
-        prefetchSpeech(cleaned[i + 1], opts.accent);
-      }
-
-      const ok = await playOneBlock(text, i);
+      const playing = playOneBlock(text, i);
+      const next = cleaned[i + 1];
+      const timer = next ? setTimeout(() => {
+        prefetchSpeech(next, opts.accent, undefined, prefetchController.signal);
+      }, 350) : undefined;
+      const ok = await playing.finally(() => clearTimeout(timer));
       if (!ok || seqId !== activeBlockSequenceId) break;
 
       if (i < cleaned.length - 1) {

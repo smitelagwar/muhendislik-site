@@ -74,6 +74,9 @@ type CreatePiperPhonemizeFn = (opts: {
   print: (data: string) => void;
   printErr: (message: string) => void;
   locateFile: (url: string) => string;
+  getPreloadedPackage: () => ArrayBuffer;
+  noInitialRun: true;
+  wasmBinary: Uint8Array;
 }) => Promise<{ callMain: (args: string[]) => void }>;
 
 type OrtModule = typeof import("onnxruntime-web/wasm");
@@ -93,6 +96,7 @@ type PiperMetaModule = typeof import("@mintplex-labs/piper-tts-web");
 
 let piperMetaPromise: Promise<PiperMetaModule> | null = null;
 let phonemizerLoaderPromise: Promise<CreatePiperPhonemizeFn> | null = null;
+let phonemizerData: Promise<[ArrayBuffer, Uint8Array]> | null = null;
 let ortLoaderPromise: Promise<OrtModule> | null = null;
 
 const MAX_CACHED_SESSIONS = 2;
@@ -120,7 +124,6 @@ export function subscribeLocalNeuralStorage(listener: () => void): () => void {
 
 export function isLocalNeuralSupported(): boolean {
   return (
-    typeof window !== "undefined" &&
     typeof WebAssembly !== "undefined" &&
     typeof navigator !== "undefined" &&
     typeof navigator.storage?.getDirectory === "function"
@@ -134,13 +137,42 @@ async function loadPiperMetaModule(): Promise<PiperMetaModule> {
   return piperMetaPromise;
 }
 
+export async function prepareLocalNeuralSynthesis(voiceId?: string): Promise<void> {
+  await Promise.all([loadPhonemizerFactory(), loadOrtModule()]);
+  if (voiceId && await isLocalNeuralVoiceStored(voiceId)) {
+    const warm = () => createAndCacheSession(voiceId);
+    const warmed = inferenceChain.then(warm, warm);
+    inferenceChain = warmed.catch(() => {});
+    await warmed;
+  }
+}
+
+async function loadPiperAsset(url: string): Promise<Response> {
+  const cache = typeof caches === "undefined" ? null
+    : await caches.open(PIPER_RUNTIME_CACHE_NAME).catch(() => null);
+  const cached = await cache?.match(url).catch(() => undefined);
+  if (cached) return cached;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Piper asset unavailable: ${url}`);
+  return response;
+}
+
+async function piperAssetUrl(path: string): Promise<string> {
+  return URL.createObjectURL(await (await loadPiperAsset(path)).blob());
+}
+
 async function loadPhonemizerFactory(): Promise<CreatePiperPhonemizeFn> {
   if (!phonemizerLoaderPromise) {
-    phonemizerLoaderPromise = (
-      import(/* webpackIgnore: true */ PIPER_WASM_PATHS.piperModule) as Promise<{
-        createPiperPhonemize?: CreatePiperPhonemizeFn;
-      }>
-    )
+    phonemizerLoaderPromise = piperAssetUrl(PIPER_WASM_PATHS.piperModule)
+      .then(async (url) => {
+        try {
+          return await import(/* webpackIgnore: true */ /* @vite-ignore */ url) as {
+            createPiperPhonemize?: CreatePiperPhonemizeFn;
+          };
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      })
       .then((mod) => {
         if (typeof mod.createPiperPhonemize !== "function") {
           throw new Error("Yerel fonemleştirici modülü başlatılamadı.");
@@ -158,7 +190,7 @@ async function loadPhonemizerFactory(): Promise<CreatePiperPhonemizeFn> {
 async function loadOrtModule(): Promise<OrtModule> {
   if (!ortLoaderPromise) {
     ortLoaderPromise = import("onnxruntime-web/wasm")
-      .then((raw) => {
+      .then(async (raw) => {
         const ort = (
           "default" in raw && raw.default ? raw.default : raw
         ) as OrtModule;
@@ -172,7 +204,11 @@ async function loadOrtModule(): Promise<OrtModule> {
             ort.env.wasm.numThreads = canUseThreads
               ? Math.max(1, Math.min(4, navigator.hardwareConcurrency || 2))
               : 1;
-            ort.env.wasm.wasmPaths = PIPER_WASM_PATHS.onnxWasm;
+            const [mjs, wasm] = await Promise.all([
+              piperAssetUrl(PIPER_RUNTIME_ASSETS[0]),
+              piperAssetUrl(PIPER_RUNTIME_ASSETS[1]),
+            ]);
+            ort.env.wasm.wasmPaths = { mjs, wasm };
           }
         }
         return ort;
@@ -391,7 +427,9 @@ async function createAndCacheSession(voiceId: string): Promise<NativePiperSessio
   while (sessionCache.size >= MAX_CACHED_SESSIONS) {
     const oldestKey = sessionCache.keys().next().value;
     if (oldestKey === undefined) break;
+    const evicted = sessionCache.get(oldestKey);
     sessionCache.delete(oldestKey);
+    await releaseSession(evicted);
   }
 
   const sessionPromise = (async (): Promise<NativePiperSession> => {
@@ -426,15 +464,35 @@ async function createAndCacheSession(voiceId: string): Promise<NativePiperSessio
   return sessionPromise;
 }
 
+async function releaseSession(session: Promise<NativePiperSession> | undefined): Promise<void> {
+  if (!session) return;
+  await session.then((value) => value.ortSession.release()).catch(() => {});
+}
+
+function loadPhonemizerData(): Promise<[ArrayBuffer, Uint8Array]> {
+  phonemizerData ??= Promise.all([
+    loadPiperAsset(PIPER_WASM_PATHS.piperData).then((response) => response.arrayBuffer()),
+    loadPiperAsset(PIPER_WASM_PATHS.piperWasm).then(async (response) => new Uint8Array(await response.arrayBuffer())),
+  ]).catch((error: unknown) => {
+    phonemizerData = null;
+    throw error;
+  });
+  return phonemizerData;
+}
+
 async function phonemizeChunk(
   session: NativePiperSession,
   text: string
 ): Promise<PhonemizeOutput> {
+  const [data, wasmBinary] = await loadPhonemizerData();
   const input = JSON.stringify([{ text: text.trim() }]);
   return new Promise<PhonemizeOutput>((resolve, reject) => {
     let settled = false;
     void session
       .createPiperPhonemize({
+        noInitialRun: true,
+        wasmBinary,
+        getPreloadedPackage: () => data,
         print: (data) => {
           if (settled) return;
           try {
@@ -467,6 +525,10 @@ async function phonemizeChunk(
           "--espeak_data",
           "/espeak-ng-data",
         ]);
+        if (!settled) {
+          settled = true;
+          reject(new Error("Piper did not return phonemes."));
+        }
       })
       .catch((err) => {
         if (!settled) {
@@ -560,17 +622,21 @@ async function inferChunkPcm(
     feeds.sid = new ort.Tensor("int64", BigInt64Array.from([BigInt(0)]), [1]);
   }
 
-  const outputs = await session.ortSession.run(feeds);
-  const outputTensor = outputs.output;
-  if (!outputTensor || !outputTensor.data) {
-    throw new Error("Yerel yapay zekâ ses üretimi boş döndü.");
+  try {
+    const outputs = await session.ortSession.run(feeds);
+    try {
+      const outputTensor = outputs.output;
+      if (!outputTensor?.data) {
+        throw new Error("Piper returned no audio samples.");
+      }
+      const pcm = Float32Array.from(outputTensor.data as ArrayLike<number>);
+      return { pcm, lengthScale: scales.lengthScale };
+    } finally {
+      for (const tensor of Object.values(outputs)) tensor.dispose();
+    }
+  } finally {
+    for (const tensor of Object.values(feeds)) tensor.dispose();
   }
-  const pcm =
-    outputTensor.data instanceof Float32Array
-      ? outputTensor.data
-      : Float32Array.from(outputTensor.data as ArrayLike<number>);
-
-  return { pcm, lengthScale: scales.lengthScale };
 }
 
 export async function downloadLocalNeuralVoice(
@@ -644,22 +710,6 @@ export async function downloadLocalNeuralVoice(
       await writeOpfsFile(`${voiceId}.onnx`, onnxBlob);
     }
 
-    // 2) Oturumu çevrimiçiyken bir kez ısındır ki eSpeak + ONNX parçaları
-    // çevrimdışı kullanımda anında hazır olsun.
-    onProgress?.({
-      voiceId,
-      stage: "runtime",
-      loaded: 96,
-      total: 100,
-      percent: 96,
-    });
-    const warmup = inferenceChain.then(
-      () => createAndCacheSession(voiceId),
-      () => createAndCacheSession(voiceId)
-    );
-    inferenceChain = warmup.catch(() => {});
-    await warmup;
-
     onProgress?.({
       voiceId,
       stage: "ready",
@@ -690,7 +740,14 @@ export async function removeLocalNeuralVoice(voiceId: string): Promise<void> {
     // Dosya zaten yoksa sessiz geçilir.
   }
 
-  sessionCache.delete(voiceId);
+  const release = async () => {
+    const session = sessionCache.get(voiceId);
+    sessionCache.delete(voiceId);
+    await releaseSession(session);
+  };
+  const released = inferenceChain.then(release, release);
+  inferenceChain = released.catch(() => {});
+  await released;
   notifyStorageListeners();
 }
 
@@ -710,8 +767,6 @@ async function getOrCreateSession(
       );
     }
     await downloadLocalNeuralVoice(voiceId, onProgress);
-  } else {
-    void warmPiperRuntimeCache();
   }
 
   return createAndCacheSession(voiceId);

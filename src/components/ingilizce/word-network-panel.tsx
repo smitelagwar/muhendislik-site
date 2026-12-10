@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useMemo, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { ArrowUpRight, ChevronRight, GitBranch, X } from "lucide-react";
 import { isPhraseTrack } from "@/lib/ingilizce/phrase-drill";
 import type {
@@ -13,6 +13,8 @@ import type {
 import {
   formatShortGloss,
   getWordNetwork,
+  prepareWordNetwork,
+  type WordNetworkResult,
   type NetworkJumpReason,
   type WordContextExample,
 } from "@/lib/ingilizce/word-network";
@@ -27,6 +29,15 @@ import {
 
 const numberFmt = new Intl.NumberFormat("tr-TR");
 const INITIAL_CONTEXT_COUNT = 5;
+const EMPTY_NETWORK: WordNetworkResult = {
+  family: [],
+  relatedPhrases: [],
+  phraseSiblings: [],
+  contextExamples: [],
+  totalContextCount: 0,
+  totalRelatedPhraseCount: 0,
+  totalLinks: 0,
+};
 
 function StatusDot({ status }: { status: MasteryStatus | undefined }) {
   if (!status || status === "none") return null;
@@ -176,10 +187,23 @@ export const WordNetworkPanel = memo(function WordNetworkPanel({
   const [expandedContextFor, setExpandedContextFor] = useState<string | null>(null);
   const showAllContext = expandedContextFor === item.id;
 
-  const network = useMemo(
-    () => getWordNetwork(item, bundle, { maxContext: 16 }),
-    [item, bundle]
-  );
+  const [loaded, setLoaded] = useState<{
+    item: LexiconItem;
+    bundle: LexiconBundle;
+    network?: WordNetworkResult;
+  } | null>(null);
+  const result = loaded?.item === item && loaded.bundle === bundle ? loaded : null;
+  const network = result?.network ?? EMPTY_NETWORK;
+
+  useEffect(() => {
+    let active = true;
+    void prepareWordNetwork(bundle).then(() => {
+      if (active) setLoaded({ item, bundle, network: getWordNetwork(item, bundle) });
+    }).catch(() => {
+      if (active) setLoaded({ item, bundle });
+    });
+    return () => { active = false; };
+  }, [item, bundle]);
 
   const isPhrase = isPhraseTrack(item.t);
   const visibleContexts = showAllContext
@@ -268,7 +292,12 @@ export const WordNetworkPanel = memo(function WordNetworkPanel({
             "app-scroll min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-y-contain pr-0.5 pb-1"
         )}
       >
-        {isEmpty ? (
+        {!result || !result.network ? (
+          <p className="py-6 text-center text-[13px] text-muted-foreground" role="status">
+            {!result ? "Kelime bağlantıları aranıyor…" : "Kelime bağlantıları yüklenemedi."}
+          </p>
+        ) : null}
+        {result?.network && isEmpty ? (
           <p
             data-testid="network-empty-state"
             className="py-6 text-center text-[13px] text-muted-foreground"

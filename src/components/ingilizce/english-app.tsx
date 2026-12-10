@@ -20,7 +20,9 @@ import {
   SCREEN_TRANSITION,
   SCREEN_VARIANTS,
 } from "@/lib/ingilizce/motion-presets";
-import { configureSpeechPreferences } from "@/lib/ingilizce/speech";
+import { listStoredLocalNeuralVoices } from "@/lib/ingilizce/local-neural-tts";
+import { discardPiperWorker, preparePiperWorker } from "@/lib/ingilizce/piper-worker-client";
+import { configureSpeechPreferences, stopSpeech } from "@/lib/ingilizce/speech";
 import { useEnglishStore } from "@/lib/ingilizce/storage";
 import {
   applyThemeToDocument,
@@ -97,6 +99,31 @@ export function EnglishApp() {
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const store = useEnglishStore();
+
+  useEffect(() => () => {
+    stopSpeech();
+    discardPiperWorker();
+  }, []);
+  // Cache the worker's code for users who downloaded voices on an older release.
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    let active = true;
+    const prepareOfflineAudio = () => {
+      if (!navigator.onLine || !navigator.serviceWorker.controller) return;
+      void listStoredLocalNeuralVoices().then((voices) => {
+        if (active && voices.length > 0) void preparePiperWorker();
+      });
+    };
+    navigator.serviceWorker.addEventListener("controllerchange", prepareOfflineAudio);
+    window.addEventListener("online", prepareOfflineAudio);
+    prepareOfflineAudio();
+    return () => {
+      active = false;
+      navigator.serviceWorker.removeEventListener("controllerchange", prepareOfflineAudio);
+      window.removeEventListener("online", prepareOfflineAudio);
+    };
+  }, []);
+
 
   const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(true);
   const { resolvedTheme: nextResolvedTheme, setTheme: setNextTheme } = useTheme();

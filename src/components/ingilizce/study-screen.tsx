@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, m } from "framer-motion";
+import { AnimatePresence, m, useIsPresent } from "framer-motion";
 import {
   ArrowLeft,
   Check,
@@ -23,7 +23,6 @@ import {
 import {
   buildListeningPlan,
   estimateSpeechDurationMs,
-  formatTurkishMeaningForSpeech,
   getSpeechSafetyTimeoutMs,
 } from "@/lib/ingilizce/listening";
 import {
@@ -145,6 +144,7 @@ export function StudyScreen({
   onMarkNetworkStatus,
   onUndo,
 }: StudyScreenProps) {
+  const isPresent = useIsPresent();
   const wordLookup = useWordLookup();
   const closeWordLookup = wordLookup?.closeLookup;
   useEffect(() => {
@@ -297,6 +297,7 @@ export function StudyScreen({
 
   const isReverse = settings.direction === "tr-en";
   const listeningActive =
+    isPresent &&
     isListening &&
     settings.listeningMode &&
     !settingsOpen &&
@@ -476,17 +477,6 @@ export function StudyScreen({
       speakExample: settings.listeningSpeakExample,
     });
 
-    // Geçişlerde sıfır bekleme için bu kartın Türkçe anlamı ve örnek cümlesini hemen önbelleğe al.
-    if (settings.listeningSpeakTurkish) {
-      const trSpeech = formatTurkishMeaningForSpeech(currentEntry.item.tr);
-      if (trSpeech) {
-        prefetchSpeech(trSpeech, "tr-TR");
-      }
-    }
-    if (settings.listeningSpeakExample && currentEntry.item.ex) {
-      prefetchSpeech(currentEntry.item.ex, settings.accent);
-    }
-
     const runStep = (stepIndex: number) => {
       if (cancelled) return;
 
@@ -585,7 +575,7 @@ export function StudyScreen({
   // - EN → TR: yeni kart gelince kelimeyi okur.
   // - TR → EN: cevabı açık etmemek için yalnızca kart açıldığında (revealed) okur.
   useEffect(() => {
-    if (listeningActive || isExploring || !currentEntry) return;
+    if (!isPresent || listeningActive || isExploring || !currentEntry) return;
     if (settings.direction === "tr-en" && !revealed) {
       stopSpeech();
       return;
@@ -604,6 +594,7 @@ export function StudyScreen({
   }, [
     currentEntry,
     isExploring,
+    isPresent,
     listeningActive,
     queueIndex,
     revealed,
@@ -615,44 +606,46 @@ export function StudyScreen({
 
   // Keşif modunda yeni bir akraba/bağlam kartına zıplandığında otomatik seslendir.
   useEffect(() => {
-    if (!exploredItem || !settings.autoSpeak || settingsOpen) return;
+    if (!isPresent || !exploredItem || !settings.autoSpeak || settingsOpen) return;
     speakText(exploredItem.w, {
       accent: settings.accent,
       rate: settings.rate,
       partOfSpeech: exploredItem.p,
     });
-  }, [exploredItem, settings.accent, settings.autoSpeak, settings.rate, settingsOpen]);
+  }, [exploredItem, isPresent, settings.accent, settings.autoSpeak, settings.rate, settingsOpen]);
 
-  // Sıradaki kartın telaffuzunu arka planda önbelleğe al (0 ms geçiş gecikmesi).
+  // Only prepare a card that the current audio mode will actually read.
   useEffect(() => {
-    if (!nextEntry || settingsOpen) return;
+    if (!isPresent || !nextEntry || settingsOpen || isExploring || !(
+      listeningActive || (settings.autoSpeak && settings.direction === "en-tr")
+    )) return;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      prefetchSpeech(nextEntry.item.w, settings.accent, nextEntry.item.p);
-      if (settings.listeningMode && settings.listeningSpeakTurkish) {
-        const nextTr = formatTurkishMeaningForSpeech(nextEntry.item.tr);
-        if (nextTr) {
-          prefetchSpeech(nextTr, "tr-TR");
-        }
+      const nextStep = listeningActive
+        ? buildListeningPlan(nextEntry.item, {
+            direction: settings.direction,
+            revealImmediate: settings.revealImmediate,
+            pauseSec: settings.listeningPauseSec,
+            speakTurkish: settings.listeningSpeakTurkish,
+            speakExample: settings.listeningSpeakExample,
+          }).find((step) => step.type === "speak")
+        : null;
+      if (nextStep?.type === "speak") {
+        const accent = nextStep.lang === "tr" ? "tr-TR" : settings.accent;
+        prefetchSpeech(nextStep.text, accent, nextStep.phase === "word" ? nextEntry.item.p : undefined, controller.signal);
+      } else if (!listeningActive) {
+        prefetchSpeech(nextEntry.item.w, settings.accent, nextEntry.item.p, controller.signal);
       }
     }, 350);
-    return () => clearTimeout(timer);
-  }, [
-    nextEntry,
-    settings.accent,
-    settings.listeningMode,
-    settings.listeningSpeakTurkish,
-    settings.ttsEngine,
-    settings.ttsTurkishVoice,
-    settings.ttsVoice,
-    settingsOpen,
-  ]);
-
-  // Ekrandan çıkarken aktif seslendirmeyi durdur.
-  useEffect(() => {
     return () => {
-      stopSpeech();
+      clearTimeout(timer);
+      controller.abort();
     };
-  }, []);
+  }, [isExploring, isPresent, listeningActive, nextEntry, settings, settingsOpen]);
+
+  useEffect(() => {
+    if (!isPresent) stopSpeech();
+  }, [isPresent]);
 
   const handleToggleListening = useCallback(() => {
     if (isFinished || !settings.listeningMode) return;
