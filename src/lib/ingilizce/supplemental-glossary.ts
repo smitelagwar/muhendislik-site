@@ -546,6 +546,7 @@ export const SUPPLEMENTAL_GLOSSARY: Record<string, SupplementalEntry> = {
   d: { tr: "would / had kısaltması ('d)", pos: "yardımcı fiil" },
   m: { tr: "am kısaltması ('m — olmak)", pos: "yardımcı fiil" },
   re: { tr: "are kısaltması ('re — olmak)", pos: "yardımcı fiil" },
+  erase: { tr: "silmek, yok etmek", pos: "fiil" },
 };
 
 /**
@@ -679,6 +680,7 @@ export const EXTRA_SENSES: Record<string, ExtraSenseEntry[]> = {
   rate: [{ tr: "değerlendirmek, puanlamak", pos: "fiil", track: "B1" }],
   tape: [{ tr: "bantlamak, kasete kaydetmek", pos: "fiil", track: "B1" }],
   bare: [{ tr: "açığa çıkarmak, çıplak bırakmak", pos: "fiil", track: "B2" }],
+  tie: [{ tr: "bağlamak, düğümlemek, berabere kalmak", pos: "fiil", track: "A2" }],
   // Eksik isim anlamları
   shift: [{ tr: "vardiya, nöbet; değişim, kayma", pos: "isim", track: "B1" }],
   leave: [{ tr: "izin (yıllık/hastalık izni)", pos: "isim", track: "B1" }],

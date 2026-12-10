@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { useEffect, useEffectEvent, useState } from "react";
+import { AnimatePresence, m, useReducedMotion } from "framer-motion";
 import { Check } from "lucide-react";
 import { EASE_OUT_EXPO, EASE_RUNMO } from "@/lib/ingilizce/motion-presets";
 
@@ -35,24 +35,19 @@ export function FreshStartLoader({
   onComplete,
 }: FreshStartLoaderProps) {
   const prefersReduced = useReducedMotion();
-  const [phase, setPhase] = useState<LoaderPhase>("loading");
-  const onCompleteRef = useRef(onComplete);
-  const sequenceStartedRef = useRef(false);
+  const [phase, setPhase] = useState<LoaderPhase>(() =>
+    ready && (prefersReduced || isAutostartRequested()) ? "done" : "loading"
+  );
+  const notifyComplete = useEffectEvent(() => onComplete?.());
 
   useEffect(() => {
-    onCompleteRef.current = onComplete;
-  }, [onComplete]);
-
-  useEffect(() => {
-    if (!ready || sequenceStartedRef.current) return;
-    sequenceStartedRef.current = true;
-
+    if (!ready) return;
     if (prefersReduced || isAutostartRequested()) {
-      const immediate = window.setTimeout(() => {
+      const finish = window.setTimeout(() => {
         setPhase("done");
-        onCompleteRef.current?.();
+        notifyComplete();
       }, 0);
-      return () => window.clearTimeout(immediate);
+      return () => window.clearTimeout(finish);
     }
 
     const toReady = window.setTimeout(() => {
@@ -61,7 +56,7 @@ export function FreshStartLoader({
 
     const toDone = window.setTimeout(() => {
       setPhase("done");
-      onCompleteRef.current?.();
+      notifyComplete();
     }, 760);
 
     return () => {
@@ -73,7 +68,7 @@ export function FreshStartLoader({
   return (
     <AnimatePresence>
       {phase !== "done" ? (
-        <motion.div
+        <m.div
           key="fresh-start-loader"
           data-testid="english-loading"
           initial={{ opacity: 1 }}
@@ -85,17 +80,23 @@ export function FreshStartLoader({
           className="fixed inset-0 z-[120] flex flex-col items-center justify-center overflow-hidden bg-background px-6 select-none"
         >
           {/* Ambient Runmo perimeter radial halo */}
-          <motion.div
+          <m.div
             aria-hidden="true"
-            initial={{ opacity: 0.72, scale: 0.98 }}
-            animate={{
-              opacity: phase === "ready" ? 1 : [0.72, 0.96, 0.78],
-              scale: phase === "ready" ? 1.04 : [0.98, 1.02, 0.99],
-            }}
+            initial={prefersReduced ? false : { opacity: 0.72, scale: 0.98 }}
+            animate={
+              prefersReduced
+                ? { opacity: 0.86, scale: 1 }
+                : {
+                    opacity: phase === "ready" ? 1 : [0.72, 0.96, 0.78],
+                    scale: phase === "ready" ? 1.04 : [0.98, 1.02, 0.99],
+                  }
+            }
             transition={
-              phase === "ready"
-                ? { duration: 0.36, ease: EASE_OUT_EXPO }
-                : { duration: 2.6, repeat: Infinity, ease: "easeInOut" }
+              prefersReduced
+                ? { duration: 0 }
+                : phase === "ready"
+                  ? { duration: 0.36, ease: EASE_OUT_EXPO }
+                  : { duration: 2.6, repeat: Infinity, ease: "easeInOut" }
             }
             className="pointer-events-none absolute inset-0"
             style={{
@@ -109,7 +110,7 @@ export function FreshStartLoader({
             <div className="relative flex h-10 w-full items-center justify-center">
               <AnimatePresence mode="wait" initial={false}>
                 {phase === "loading" ? (
-                  <motion.p
+                  <m.p
                     key="loader-preparing"
                     initial={{ opacity: 0, y: 5 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -118,9 +119,9 @@ export function FreshStartLoader({
                     className="text-[17px] font-medium tracking-tight text-foreground"
                   >
                     Sözlük hazırlanıyor
-                  </motion.p>
+                  </m.p>
                 ) : (
-                  <motion.div
+                  <m.div
                     key="loader-ready"
                     initial={{ opacity: 0, y: 6, scale: 0.96 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -132,13 +133,13 @@ export function FreshStartLoader({
                       <Check className="h-3.5 w-3.5" strokeWidth={2.6} />
                     </span>
                     <span>Hazır.</span>
-                  </motion.div>
+                  </m.div>
                 )}
               </AnimatePresence>
             </div>
 
             {/* Frosted horizontal filling progress capsule */}
-            <motion.div
+            <m.div
               animate={{
                 opacity: phase === "ready" ? 0.55 : 1,
                 scaleX: phase === "ready" ? 0.94 : 1,
@@ -146,7 +147,7 @@ export function FreshStartLoader({
               transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
               className="glass-track relative mt-3 h-2 w-44 overflow-hidden rounded-full"
             >
-              <motion.div
+              <m.div
                 initial={{ scaleX: 0.16 }}
                 animate={{ scaleX: ready ? 1 : 0.78 }}
                 transition={{
@@ -156,10 +157,10 @@ export function FreshStartLoader({
                 style={{ transformOrigin: "0% 50%" }}
                 className="h-full w-full rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-300 shadow-[0_0_16px_var(--dial-glow)]"
               />
-            </motion.div>
+            </m.div>
 
             {/* Subtle word count caption */}
-            <motion.p
+            <m.p
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ delay: 0.06, duration: 0.22 }}
@@ -168,9 +169,9 @@ export function FreshStartLoader({
               {totalWords
                 ? `${totalWords.toLocaleString("tr-TR")} kelime · CEFR A1–C2`
                 : "CEFR A1–C2 · Kalıplar"}
-            </motion.p>
+            </m.p>
           </div>
-        </motion.div>
+        </m.div>
       ) : null}
     </AnimatePresence>
   );

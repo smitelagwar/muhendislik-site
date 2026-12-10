@@ -339,6 +339,7 @@ const BUILTIN_GLOSSARY: Record<string, { tr: string; pos?: string }> = {
   own: { tr: "kendi; sahip olmak", pos: "sıfat / fiil" },
   same: { tr: "aynı", pos: "sıfat" },
   one: { tr: "bir; kişi, biri", pos: "sayı / zamir" },
+  ones: { tr: "olanlar, biriler, taneler (one'ın çoğulu)", pos: "zamir" },
   two: { tr: "iki", pos: "sayı" },
   three: { tr: "üç", pos: "sayı" },
   four: { tr: "dört", pos: "sayı" },
@@ -1395,6 +1396,8 @@ function generateMorphologicalLemmas(
   // 4. -ied / -ed fiil çekimleri (CVC + sessiz -e korumalı!)
   if (base.endsWith("ied") && base.length > 4) {
     push(`${base.slice(0, -3)}y`, "geçmiş zaman", "verb", 14);
+  } else if (base === "tied" || base === "died" || base === "lied") {
+    push(base.slice(0, -1), "geçmiş zaman", "verb", 14);
   } else if (base.endsWith("ed") && base.length > 3) {
     const stem = base.slice(0, -2);
     // panicked -> panic, frolicked -> frolic
@@ -1427,7 +1430,15 @@ function generateMorphologicalLemmas(
     push(`${base.slice(0, -3)}fe`, "çoğul", "noun", 10);
   }
   if (base.endsWith("es") && base.length > 3) {
-    push(base.slice(0, -2), "çoğul / 3. tekil", undefined, 10);
+    const esStem = base.slice(0, -2);
+    const takesEsSuffix =
+      (esStem.length >= 3 && /(?:s|x|z|ch|sh|o)$/.test(esStem)) ||
+      esStem === "do" ||
+      esStem === "go" ||
+      esStem === "ax";
+    if (takesEsSuffix) {
+      push(esStem, "çoğul / 3. tekil", undefined, 10);
+    }
     push(base.slice(0, -1), "çoğul / 3. tekil", undefined, 10);
   } else if (base.endsWith("s") && !base.endsWith("ss") && base.length > 3) {
     push(base.slice(0, -1), "çoğul / 3. tekil", undefined, 10);
@@ -1537,7 +1548,11 @@ function resolveDerivedOrCompound(
   if (folded.endsWith("ies") && folded.length > 5) {
     singulars.push(`${folded.slice(0, -3)}y`);
   } else if (folded.endsWith("es") && folded.length > 4) {
-    singulars.push(folded.slice(0, -2));
+    const esStem = folded.slice(0, -2);
+    if (esStem.length >= 3 && /(?:s|x|z|ch|sh|o)$/.test(esStem)) {
+      singulars.push(esStem);
+    }
+    singulars.push(folded.slice(0, -1));
   } else if (folded.endsWith("s") && !folded.endsWith("ss") && folded.length > 4) {
     singulars.push(folded.slice(0, -1));
   }
@@ -1629,10 +1644,34 @@ function resolveDerivedOrCompound(
     }
 
     // 3. Bitişik bileşik sözcük ayrıştırma (örn. waterfront -> water + front, storybook -> story + book)
+    // -ing/-ed ile biten çekimli fiilleri "era + sing" gibi sahte bileşiklere bölme!
     if (cand.length >= 6 && !cand.includes("-") && !cand.includes("'")) {
+      const FAKE_ING_ED_RIGHT = new Set([
+        "sing",
+        "ring",
+        "king",
+        "wing",
+        "ting",
+        "bing",
+        "ding",
+        "ling",
+        "ping",
+        "red",
+        "bed",
+        "fed",
+        "led",
+        "wed",
+        "ted",
+      ]);
       for (let cut = 3; cut <= cand.length - 3; cut += 1) {
         const left = cand.slice(0, cut);
         const right = cand.slice(cut);
+        if (
+          (cand.endsWith("ing") || cand.endsWith("ed")) &&
+          FAKE_ING_ED_RIGHT.has(right)
+        ) {
+          continue;
+        }
         const leftHit = quickLookup(left);
         const rightHit = quickLookup(right);
         if (leftHit && rightHit) {
@@ -2241,4 +2280,3 @@ export function getNounBaseCandidates(rawWord: string): string[] {
   }
   return out;
 }
-

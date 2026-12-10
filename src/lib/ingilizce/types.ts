@@ -33,6 +33,8 @@ export type ListeningPauseSec = 2 | 3 | 4;
 
 export type ExampleLayoutMode = "carousel" | "list";
 
+export type SentenceReadingMode = "color-sync" | "sync-only" | "off";
+
 export interface EnglishSettings {
   theme: ThemeMode;
   accent: "en-US" | "en-GB";
@@ -50,6 +52,7 @@ export interface EnglishSettings {
   listeningSpeakTurkish: boolean;
   listeningSpeakExample: boolean;
   exampleLayout: ExampleLayoutMode;
+  sentenceReadingMode: SentenceReadingMode;
 }
 
 export type DeckCursorMap = Record<DeckId, number>;

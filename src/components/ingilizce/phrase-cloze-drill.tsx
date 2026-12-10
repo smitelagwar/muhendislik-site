@@ -1,8 +1,13 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
-import { AnimatePresence, motion, type PanInfo } from "framer-motion";
+import { memo, useCallback, useRef, useState } from "react";
+import { AnimatePresence, m, type PanInfo } from "framer-motion";
 import { Check, RefreshCw, X } from "lucide-react";
+import {
+  CAROUSEL_SLIDE_TRANSITION,
+  SPRING_BUTTON,
+  SPRING_TAB,
+} from "@/lib/ingilizce/motion-presets";
 import type { ClozeDrillQuestion } from "@/lib/ingilizce/phrase-drill";
 import { clampSlideIndex } from "@/lib/ingilizce/sentence-slides";
 import type { LexiconItem } from "@/lib/ingilizce/types";
@@ -20,18 +25,14 @@ const DRILL_SLIDE_VARIANTS = {
     x: 0,
     opacity: 1,
     scale: 1,
+    pointerEvents: "auto" as const,
   },
   exit: (direction: number) => ({
     x: direction >= 0 ? -44 : 44,
     opacity: 0,
     scale: 0.985,
+    pointerEvents: "none" as const,
   }),
-};
-
-const DRILL_SLIDE_SPRING = {
-  x: { type: "spring" as const, stiffness: 460, damping: 36, mass: 0.72 },
-  opacity: { duration: 0.14, ease: "easeOut" as const },
-  scale: { duration: 0.16, ease: "easeOut" as const },
 };
 
 export interface PhraseClozeDrillProps {
@@ -42,7 +43,7 @@ export interface PhraseClozeDrillProps {
   onManualSpeak?: () => void;
 }
 
-export function PhraseClozeDrill({
+export const PhraseClozeDrill = memo(function PhraseClozeDrill({
   item,
   drills,
   accent,
@@ -167,16 +168,17 @@ export function PhraseClozeDrill({
           Alıştırma {activeIndex + 1} / {total} · {drill.kindLabel}
         </span>
         {total > 1 ? (
-          <motion.button
+          <m.button
             type="button"
             whileTap={{ scale: 0.96 }}
+            transition={SPRING_BUTTON}
             data-testid="cloze-next-btn"
             onClick={handleNextDrill}
             className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Başka cümle</span>
-          </motion.button>
+          </m.button>
         ) : null}
       </div>
 
@@ -187,7 +189,7 @@ export function PhraseClozeDrill({
           initial={false}
           custom={navState.direction}
         >
-          <motion.div
+          <m.div
             key={drill.id}
             data-testid="cloze-drill-slide"
             custom={navState.direction}
@@ -195,7 +197,7 @@ export function PhraseClozeDrill({
             initial="enter"
             animate="center"
             exit="exit"
-            transition={DRILL_SLIDE_SPRING}
+            transition={CAROUSEL_SLIDE_TRANSITION}
             drag={total > 1 ? "x" : false}
             dragConstraints={{ left: 0, right: 0 }}
             dragElastic={0.26}
@@ -223,14 +225,14 @@ export function PhraseClozeDrill({
                     scopeKey={`${drill.id}-before`}
                   />
                   {isSolved ? (
-                    <motion.strong
+                    <m.strong
                       initial={{ opacity: 0, scale: 0.92 }}
                       animate={{ opacity: 1, scale: 1 }}
                       transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                       className="inline-block rounded bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300"
                     >
                       {drill.answer}
-                    </motion.strong>
+                    </m.strong>
                   ) : (
                     <span
                       aria-label="boşluk"
@@ -282,7 +284,7 @@ export function PhraseClozeDrill({
                 const shouldShake = shakeKey === `${drill.id}-${option}`;
 
                 return (
-                  <motion.button
+                  <m.button
                     key={`${drill.id}-opt-${idx}`}
                     type="button"
                     data-testid={`cloze-option-${idx}`}
@@ -315,7 +317,7 @@ export function PhraseClozeDrill({
                     ) : isPickedWrong ? (
                       <X className="h-4 w-4 shrink-0" aria-hidden="true" />
                     ) : null}
-                  </motion.button>
+                  </m.button>
                 );
               })}
             </div>
@@ -323,7 +325,7 @@ export function PhraseClozeDrill({
             {/* Açık metinli geri bildirim */}
             <AnimatePresence mode="wait">
               {isSolved ? (
-                <motion.div
+                <m.div
                   key="solved-feedback"
                   data-testid="cloze-feedback"
                   initial={{ opacity: 0, y: 4 }}
@@ -336,18 +338,18 @@ export function PhraseClozeDrill({
                     Doğru! Kalıp cümleye tam oturdu.
                   </span>
                   {total > 1 ? (
-                    <motion.button
+                    <m.button
                       type="button"
                       whileTap={{ scale: 0.96 }}
                       onClick={handleNextDrill}
                       className="min-h-[36px] shrink-0 rounded-lg border border-border bg-card px-3 font-medium whitespace-nowrap text-foreground transition-colors hover:bg-muted/70"
                     >
                       Sıradaki cümle
-                    </motion.button>
+                    </m.button>
                   ) : null}
-                </motion.div>
+                </m.div>
               ) : wrongAttempts.length > 0 ? (
-                <motion.p
+                <m.p
                   key="wrong-feedback"
                   data-testid="cloze-feedback"
                   initial={{ opacity: 0, y: 4 }}
@@ -357,10 +359,10 @@ export function PhraseClozeDrill({
                   className="text-xs font-medium text-rose-700 dark:text-rose-400"
                 >
                   Olmadı — anlam ipucuna bakıp başka bir seçenek dene.
-                </motion.p>
+                </m.p>
               ) : null}
             </AnimatePresence>
-          </motion.div>
+          </m.div>
         </AnimatePresence>
       </div>
 
@@ -386,16 +388,23 @@ export function PhraseClozeDrill({
                   event.stopPropagation();
                   goToDrill(idx);
                 }}
-                className="group inline-flex min-h-[36px] items-center justify-center rounded-full px-2 touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                className="group relative inline-flex min-h-[36px] w-7 items-center justify-center rounded-full touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
               >
                 <span
+                  aria-hidden="true"
                   className={cn(
-                    "block h-[6px] rounded-full transition-[width,background-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]",
-                    isCurrent
-                      ? "w-5 bg-amber-600 dark:bg-amber-400"
-                      : "w-[6px] bg-foreground/22 group-hover:bg-foreground/45"
+                    "block h-[6px] w-[6px] rounded-full bg-foreground/22 transition-opacity duration-150 group-hover:bg-foreground/45",
+                    isCurrent && "opacity-0"
                   )}
                 />
+                {isCurrent ? (
+                  <m.span
+                    layoutId={`cloze-dot-active-${item?.id ?? "drill"}`}
+                    transition={SPRING_TAB}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute h-[6px] w-5 rounded-full bg-amber-600 dark:bg-amber-400"
+                  />
+                ) : null}
               </button>
             );
           })}
@@ -403,5 +412,4 @@ export function PhraseClozeDrill({
       ) : null}
     </div>
   );
-}
-
+});

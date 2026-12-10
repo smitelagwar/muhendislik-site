@@ -27,26 +27,47 @@ export interface ListeningPlanOptions {
 
 /**
  * Sözlükteki Türkçe anlam metnini sesli okuma için doğal ve akıcı hale getirir:
- * - Parantez içi teknik kısaltmaları/etiketleri temizler (ör. "(mec.)", "(huk.)")
+ * - Parantez içi tüm teknik kısaltmaları, alan etiketlerini ve İngilizce örnek
+ *   notlarını temizler (ör. "(mec.)", "(after lunch: öğle yemeğinden sonra)")
+ * - Türkçe kısaltmaları ("vb.", "vs.", "ör.", "İng.") okunabilir tam biçimine açar
+ * - Üç nokta ("…"), ok ("→") ve ek tirelerini temizler
  * - "/" ve ";" ayırıcılarını doğal virgül duraklarına dönüştürür
  * - Çok uzun eşanlamlı listelerini ilk 3 temel anlamla sınırlar
  */
 export function formatTurkishMeaningForSpeech(rawTr: string | undefined): string {
   if (!rawTr) return "";
-  const cleaned = rawTr
-    // Kısa parantez içi dilbilgisi/alan kısaltmalarını temizle
-    .replace(/\([^()]{1,28}\)/g, " ")
+
+  let withoutParens = rawTr;
+  while (/\([^()]*\)/.test(withoutParens)) {
+    withoutParens = withoutParens.replace(/\([^()]*\)/g, " ");
+  }
+
+  // Tüm anlam parantez içindeyse boş dönmemek için parantez işaretlerini aç.
+  const base = withoutParens.replace(/[.,;:/\s-]+/g, "").trim()
+    ? withoutParens
+    : rawTr.replace(/[()]/g, " ");
+
+  const cleaned = base
+    .replace(/\.\s*Yaygın\s+[^:]+:\s*/gi, ", ")
+    .replace(/(^|[\s,(])vb\./gi, "$1ve benzeri")
+    .replace(/(^|[\s,(])vs\./gi, "$1vesaire")
+    .replace(/(^|[\s,(])ör(?:n)?\./gi, "$1örneğin")
+    .replace(/(^|[\s,(])(?:İng|ing)\./g, "$1İngilizce")
+    .replace(/\.{3}|…/g, " ")
+    .replace(/[→←=]+/g, ", ")
+    .replace(/(^|[\s,;])-(?=[a-zA-ZçğıöşüÇĞİÖŞÜ])/g, "$1")
     .replace(/[;/]+/g, ", ")
     .replace(/\s*,\s*/g, ", ")
+    .replace(/(?:,\s*){2,}/g, ", ")
     .replace(/\s+/g, " ")
-    .replace(/^,\s*|\s*,\s*$/g, "")
+    .replace(/^[,.\s]+|[,.\s]+$/g, "")
     .trim();
 
   if (!cleaned) return "";
 
   const parts = cleaned
     .split(",")
-    .map((part) => part.trim())
+    .map((part) => part.replace(/^[-.\s]+|[-.\s]+$/g, "").trim())
     .filter(Boolean);
 
   if (parts.length === 0) return "";

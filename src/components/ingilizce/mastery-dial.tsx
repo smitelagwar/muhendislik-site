@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import {
   animate,
-  motion,
+  m,
   useMotionValue,
   useReducedMotion,
 } from "framer-motion";
@@ -25,15 +25,29 @@ const STROKE_WIDTH = 10;
 const RADIUS = (DIAL_SIZE - STROKE_WIDTH * 2) / 2;
 const CENTER = DIAL_SIZE / 2;
 const TICK_COUNT = 36;
+const DIAL_TICKS = Array.from({ length: TICK_COUNT }, (_, i) => {
+  const angle = (i / TICK_COUNT) * Math.PI * 2;
+  const isQuarter = i % 9 === 0;
+  const r1 = RADIUS + 9;
+  const r2 = RADIUS + (isQuarter ? 14 : 12);
+  return {
+    i,
+    isQuarter,
+    x1: Number((CENTER + Math.cos(angle) * r1).toFixed(2)),
+    y1: Number((CENTER + Math.sin(angle) * r1).toFixed(2)),
+    x2: Number((CENTER + Math.cos(angle) * r2).toFixed(2)),
+    y2: Number((CENTER + Math.sin(angle) * r2).toFixed(2)),
+  };
+});
 
 /**
  * Runmo-inspired illuminated circular progress dial:
- * - Sculpted perimeter tick marks + frosted circular track
+ * - Precomputed perimeter tick marks + frosted circular track
  * - Glowing warm-amber SVG arc drawing smoothly via pathLength
- * - Animated central tabular count-up metric
+ * - Zero-re-render imperative tabular count-up metric
  * - Translucent 3-column summary capsule underneath
  */
-export function MasteryDial({
+export const MasteryDial = memo(function MasteryDial({
   knownCount,
   unknownCount,
   totalCount,
@@ -49,29 +63,45 @@ export function MasteryDial({
     totalCount > 0 ? Math.round((knownCount / totalCount) * 1000) / 10 : 0;
 
   const countValue = useMotionValue(prefersReduced ? knownCount : 0);
-  const [animatedKnown, setAnimatedKnown] = useState(() =>
-    prefersReduced ? knownCount : 0
+  const countSpanRef = useRef<HTMLSpanElement | null>(null);
+  const [initialCountText] = useState(() =>
+    (prefersReduced ? knownCount : 0).toLocaleString("tr-TR")
   );
-  const displayKnown = prefersReduced ? knownCount : animatedKnown;
 
   useEffect(() => {
+    const node = countSpanRef.current;
     if (prefersReduced) {
       countValue.set(knownCount);
+      if (node) {
+        node.textContent = knownCount.toLocaleString("tr-TR");
+      }
       return;
     }
 
+    let lastRendered = Math.round(countValue.get());
     const controls = animate(countValue, knownCount, {
       duration: 0.95,
       ease: EASE_OUT_EXPO,
       onUpdate: (latest) => {
-        setAnimatedKnown(Math.round(latest));
+        const rounded = Math.round(latest);
+        if (rounded !== lastRendered) {
+          lastRendered = rounded;
+          if (countSpanRef.current) {
+            countSpanRef.current.textContent = rounded.toLocaleString("tr-TR");
+          }
+        }
+      },
+      onComplete: () => {
+        if (countSpanRef.current) {
+          countSpanRef.current.textContent = knownCount.toLocaleString("tr-TR");
+        }
       },
     });
     return () => controls.stop();
   }, [countValue, knownCount, prefersReduced]);
 
   return (
-    <motion.section
+    <m.section
       initial={prefersReduced ? false : { opacity: 0, y: 10, scale: 0.985 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.42, ease: EASE_OUT_EXPO }}
@@ -127,34 +157,24 @@ export function MasteryDial({
               </filter>
             </defs>
 
-            {/* Outer subtle perimeter tick marks */}
-            {Array.from({ length: TICK_COUNT }).map((_, i) => {
-              const angle = (i / TICK_COUNT) * Math.PI * 2;
-              const isQuarter = i % 9 === 0;
-              const r1 = RADIUS + 9;
-              const r2 = RADIUS + (isQuarter ? 14 : 12);
-              const x1 = CENTER + Math.cos(angle) * r1;
-              const y1 = CENTER + Math.sin(angle) * r1;
-              const x2 = CENTER + Math.cos(angle) * r2;
-              const y2 = CENTER + Math.sin(angle) * r2;
-              return (
-                <line
-                  key={i}
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
-                  stroke="currentColor"
-                  strokeWidth={isQuarter ? 1.5 : 1}
-                  strokeLinecap="round"
-                  className={
-                    isQuarter
-                      ? "text-foreground/25"
-                      : "text-foreground/12"
-                  }
-                />
-              );
-            })}
+            {/* Outer subtle perimeter tick marks (module-level precomputed) */}
+            {DIAL_TICKS.map((tick) => (
+              <line
+                key={tick.i}
+                x1={tick.x1}
+                y1={tick.y1}
+                x2={tick.x2}
+                y2={tick.y2}
+                stroke="currentColor"
+                strokeWidth={tick.isQuarter ? 1.5 : 1}
+                strokeLinecap="round"
+                className={
+                  tick.isQuarter
+                    ? "text-foreground/25"
+                    : "text-foreground/12"
+                }
+              />
+            ))}
 
             {/* Base circular track */}
             <circle
@@ -169,7 +189,7 @@ export function MasteryDial({
 
             {/* Illuminated animated amber progress arc (or luminous 12-o'clock starter spark) */}
             {visualRatio > 0 ? (
-              <motion.circle
+              <m.circle
                 cx={CENTER}
                 cy={CENTER}
                 r={RADIUS}
@@ -183,7 +203,7 @@ export function MasteryDial({
                 transition={SPRING_DIAL_DRAW}
               />
             ) : (
-              <motion.circle
+              <m.circle
                 cx={CENTER + RADIUS}
                 cy={CENTER}
                 r={4.2}
@@ -202,10 +222,11 @@ export function MasteryDial({
               Öğrenilen
             </span>
             <span
+              ref={countSpanRef}
               data-testid="mastery-dial-count"
               className="mt-0.5 text-[34px] leading-none font-bold tracking-tight text-foreground tabular-nums"
             >
-              {displayKnown.toLocaleString("tr-TR")}
+              {initialCountText}
             </span>
             <span className="mt-1.5 font-mono text-[11px] font-medium text-amber-700 dark:text-amber-300 tabular-nums">
               {knownCount > 0
@@ -228,7 +249,7 @@ export function MasteryDial({
         </div>
 
         {unknownCount > 0 && onOpenWeak ? (
-          <motion.button
+          <m.button
             type="button"
             whileTap={{ scale: 0.96 }}
             transition={SPRING_BUTTON}
@@ -241,7 +262,7 @@ export function MasteryDial({
             <div className="mt-0.5 text-[11px] text-rose-600/80 dark:text-rose-300/80">
               Tekrar et
             </div>
-          </motion.button>
+          </m.button>
         ) : (
           <div className="px-2">
             <div className="font-mono text-[14px] font-semibold text-foreground/80 tabular-nums">
@@ -262,6 +283,6 @@ export function MasteryDial({
           </div>
         </div>
       </div>
-    </motion.section>
+    </m.section>
   );
-}
+});

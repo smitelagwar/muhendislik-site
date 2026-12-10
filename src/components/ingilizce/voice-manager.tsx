@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
+import { memo, useEffect, useRef, useState } from "react";
+import { m } from "framer-motion";
 import {
   Check,
   Download,
@@ -50,7 +50,7 @@ export interface VoiceManagerProps {
   isSupported: boolean;
 }
 
-export function VoiceManager({
+export const VoiceManager = memo(function VoiceManager({
   activeTab,
   onTabChange,
   activeEnglishVoice,
@@ -283,7 +283,7 @@ export function VoiceManager({
               )}
             >
               {selected ? (
-                <motion.span
+                <m.span
                   layoutId="voice-manager-tab-bg"
                   transition={SPRING_TAB}
                   className="absolute inset-0 -z-10 rounded-xl bg-background/95 shadow-xs ring-1 ring-border/90 dark:bg-white/12 dark:ring-white/14"
@@ -478,12 +478,14 @@ export function VoiceManager({
                 </div>
               </div>
 
-              {/* İndirme ilerleme çubuğu (yalnızca aktif indirme sırasında) */}
+              {/* İndirme ilerleme çubuğu (GPU scaleX, sıfır layout reflow) */}
               {isDownloading && downloadProgress ? (
                 <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-foreground/10">
                   <div
-                    className="h-full rounded-full bg-amber-500 transition-[width] duration-200"
-                    style={{ width: `${Math.max(4, downloadProgress.percent)}%` }}
+                    className="h-full w-full origin-left rounded-full bg-amber-500 transition-transform duration-200 ease-out"
+                    style={{
+                      transform: `scaleX(${Math.max(0.04, Math.min(1, downloadProgress.percent / 100))})`,
+                    }}
                   />
                 </div>
               ) : null}
@@ -502,4 +504,4 @@ export function VoiceManager({
       ) : null}
     </div>
   );
-}
+});

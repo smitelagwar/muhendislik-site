@@ -1,15 +1,30 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { AnimatePresence, motion, type PanInfo } from "framer-motion";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { AnimatePresence, m, type PanInfo } from "framer-motion";
+import {
+  CAROUSEL_SLIDE_TRANSITION,
+  SPRING_TAB,
+} from "@/lib/ingilizce/motion-presets";
 import {
   clampSlideIndex,
   type SentenceSlide,
 } from "@/lib/ingilizce/sentence-slides";
-import type { ExampleKind, LexiconItem } from "@/lib/ingilizce/types";
+import { computeDialogueTurnWordOffsets } from "@/lib/ingilizce/sentence-tracker";
+import type { TtsDialogueTurn } from "@/lib/ingilizce/tts-catalog";
+import type {
+  ExampleKind,
+  LexiconItem,
+  SentenceReadingMode,
+} from "@/lib/ingilizce/types";
 import { cn } from "@/lib/utils";
 import { SpeakButton } from "./speak-button";
-import { InteractiveSentence, useWordLookup } from "./word-lookup-popover";
+import { useSentenceSpeechProgress } from "./use-speech-progress";
+import {
+  AlignedTurkishSentence,
+  InteractiveSentence,
+  useWordLookup,
+} from "./word-lookup-popover";
 
 const SLIDE_KIND_COLOR: Record<ExampleKind, string> = {
   ex: "text-muted-foreground",
@@ -37,32 +52,36 @@ const SLIDE_VARIANTS = {
   }),
 };
 
-const SLIDE_SPRING = {
-  x: { type: "spring" as const, stiffness: 460, damping: 36, mass: 0.72 },
-  opacity: { duration: 0.14, ease: "easeOut" as const },
-  scale: { duration: 0.16, ease: "easeOut" as const },
-};
+export interface ActiveExampleTarget {
+  text: string;
+  trackingId: string;
+  dialogue?: readonly TtsDialogueTurn[];
+}
 
 export interface SentenceCarouselProps {
   item: LexiconItem;
   slides: readonly SentenceSlide[];
   accent: "en-US" | "en-GB";
   rate: 0.75 | 1;
+  readingMode?: SentenceReadingMode;
   onManualSpeak?: () => void;
-  onActiveSpeakTextChange?: (text: string | undefined) => void;
+  onActiveSpeakTextChange?: (target: ActiveExampleTarget | undefined) => void;
+  onActiveSlideChange?: (slide: SentenceSlide | undefined) => void;
 }
 
 /**
  * Mobil öncelikli, 60fps GPU-kompozit yatay cümle slayt görünümü.
  * Yalnızca yatay kaydırma ve alt nokta göstergesi ile slaytlar arası geçiş yapar.
  */
-export function SentenceCarousel({
+export const SentenceCarousel = memo(function SentenceCarousel({
   item,
   slides,
   accent,
   rate,
+  readingMode = "color-sync",
   onManualSpeak,
   onActiveSpeakTextChange,
+  onActiveSlideChange,
 }: SentenceCarouselProps) {
   const [navState, setNavState] = useState<{ index: number; direction: number }>({
     index: 0,
@@ -74,9 +93,35 @@ export function SentenceCarousel({
   const activeIndex = clampSlideIndex(navState.index, total);
   const activeSlide = slides[activeIndex];
 
+  const speechProgress = useSentenceSpeechProgress({
+    trackingId: activeSlide?.id,
+    text: activeSlide?.speakText ?? "",
+    enabled: Boolean(activeSlide) && readingMode !== "off",
+  });
+
+  const dialogueTurnRanges = useMemo(
+    () =>
+      activeSlide?.kind === "dial" && activeSlide.dialogueTurns
+        ? computeDialogueTurnWordOffsets(activeSlide.dialogueTurns)
+        : [],
+    [activeSlide]
+  );
+
   useEffect(() => {
-    onActiveSpeakTextChange?.(activeSlide?.speakText);
-  }, [activeSlide?.speakText, onActiveSpeakTextChange]);
+    onActiveSlideChange?.(activeSlide);
+    if (!activeSlide) {
+      onActiveSpeakTextChange?.(undefined);
+      return;
+    }
+    onActiveSpeakTextChange?.({
+      text: activeSlide.speakText,
+      trackingId: activeSlide.id,
+      dialogue: activeSlide.dialogueTurns?.map((t) => ({
+        speaker: t.speaker,
+        text: t.en,
+      })),
+    });
+  }, [activeSlide, onActiveSlideChange, onActiveSpeakTextChange]);
 
   const goTo = useCallback(
     (targetIndex: number) => {
@@ -152,7 +197,7 @@ export function SentenceCarousel({
           initial={false}
           custom={navState.direction}
         >
-          <motion.div
+          <m.div
             key={activeSlide.id}
             data-testid="sentence-carousel-slide"
             custom={navState.direction}
@@ -160,7 +205,7 @@ export function SentenceCarousel({
             initial="enter"
             animate="center"
             exit="exit"
-            transition={SLIDE_SPRING}
+            transition={CAROUSEL_SLIDE_TRANSITION}
             drag={total > 1 ? "x" : false}
             dragConstraints={{ left: 0, right: 0 }}
             dragElastic={0.28}
@@ -186,7 +231,27 @@ export function SentenceCarousel({
                     SLIDE_KIND_COLOR[activeSlide.kind]
                   )}
                 >
-                  {heading}
+                  <span>{heading}</span>
+                  {speechProgress.isReading &&
+                  speechProgress.activeWordIndex !== null &&
+                  speechProgress.totalWords > 0 ? (
+                    <span
+                      data-testid="sentence-reading-position"
+                      className={cn(
+                        "ml-1.5 inline-block font-semibold tabular-nums",
+                        speechProgress.speedMode === "slow"
+                          ? "text-sky-600 dark:text-sky-300"
+                          : "text-amber-600 dark:text-amber-300"
+                      )}
+                    >
+                      ·{" "}
+                      {Math.min(
+                        speechProgress.totalWords,
+                        speechProgress.activeWordIndex + 1
+                      )}
+                      /{speechProgress.totalWords}
+                    </span>
+                  ) : null}
                 </p>
               </div>
               <SpeakButton
@@ -195,6 +260,7 @@ export function SentenceCarousel({
                   speaker: t.speaker,
                   text: t.en,
                 }))}
+                trackingId={activeSlide.id}
                 accent={accent}
                 rate={rate}
                 size="sm"
@@ -226,31 +292,86 @@ export function SentenceCarousel({
                   data-testid="study-card-extra-dial"
                   className="w-full space-y-2.5"
                 >
-                  {activeSlide.dialogueTurns.map((turn) => (
-                    <div key={turn.speaker} className="flex items-start gap-2">
-                      <span
-                        aria-hidden="true"
-                        className="mt-0.5 w-4 shrink-0 font-mono text-[11px] font-semibold text-muted-foreground"
+                  {activeSlide.dialogueTurns.map((turn, turnIdx) => {
+                    const range = dialogueTurnRanges[turnIdx];
+                    const activeIdx = speechProgress.activeWordIndex;
+                    const isTurnActive = Boolean(
+                      speechProgress.isReading &&
+                        range &&
+                        activeIdx !== null &&
+                        activeIdx >= range.startWordIndex &&
+                        activeIdx <= range.endWordIndex
+                    );
+                    const isTurnSpoken = Boolean(
+                      speechProgress.isReading &&
+                        range &&
+                        activeIdx !== null &&
+                        activeIdx > range.endWordIndex
+                    );
+
+                    return (
+                      <div
+                        key={turn.speaker}
+                        data-dialogue-turn-state={
+                          isTurnActive
+                            ? "active"
+                            : isTurnSpoken
+                              ? "spoken"
+                              : "idle"
+                        }
+                        className={cn(
+                          "flex items-start gap-2 rounded-xl px-2 py-1 -mx-2 transition-[background-color,opacity,box-shadow] duration-150",
+                          isTurnActive &&
+                            (speechProgress.speedMode === "slow"
+                              ? "bg-sky-500/[0.08] ring-1 ring-sky-500/25"
+                              : "bg-amber-500/[0.08] ring-1 ring-amber-500/25"),
+                          isTurnSpoken && "opacity-60"
+                        )}
                       >
-                        {turn.speaker}:
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[14.5px] leading-relaxed text-foreground/92 sm:text-[15px]">
-                          <InteractiveSentence
-                            sentence={turn.en}
-                            targetWord={item.w}
-                            contextItem={item}
-                            accent={accent}
-                            rate={rate}
-                            scopeKey={`${activeSlide.id}-${turn.speaker}`}
-                          />
-                        </p>
-                        <p className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">
-                          {turn.tr}
-                        </p>
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "mt-0.5 w-4 shrink-0 font-mono text-[11px] font-semibold transition-colors",
+                            isTurnActive
+                              ? speechProgress.speedMode === "slow"
+                                ? "text-sky-600 dark:text-sky-300"
+                                : "text-amber-600 dark:text-amber-300"
+                              : "text-muted-foreground"
+                          )}
+                        >
+                          {turn.speaker}:
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[14.5px] leading-relaxed text-foreground/92 sm:text-[15px]">
+                            <InteractiveSentence
+                              sentence={turn.en}
+                              targetWord={item.w}
+                              contextItem={item}
+                              accent={accent}
+                              rate={rate}
+                              scopeKey={`${activeSlide.id}-${turn.speaker}`}
+                              readingMode={readingMode}
+                              activeWordIndex={speechProgress.activeWordIndex}
+                              wordIndexOffset={range?.startWordIndex ?? 0}
+                              readingSpeedMode={speechProgress.speedMode}
+                            />
+                          </p>
+                          <p className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">
+                            <AlignedTurkishSentence
+                              text={turn.tr}
+                              scopeKey={`${activeSlide.id}-${turn.speaker}`}
+                              englishSentence={turn.en}
+                              targetWord={item.w}
+                              contextItem={item}
+                              accent={accent}
+                              rate={rate}
+                              readingMode={readingMode}
+                            />
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <div
@@ -295,13 +416,28 @@ export function SentenceCarousel({
                       accent={accent}
                       rate={rate}
                       scopeKey={activeSlide.id}
+                      readingMode={readingMode}
+                      activeWordIndex={speechProgress.activeWordIndex}
+                      readingSpeedMode={speechProgress.speedMode}
                     />
                     {activeSlide.isPrimary ? <>&rdquo;</> : null}
                   </p>
 
                   {activeSlide.tr ? (
-                    <p className="text-[13.5px] leading-relaxed text-muted-foreground sm:text-sm">
-                      {activeSlide.tr}
+                    <p
+                      data-testid="study-card-example-tr"
+                      className="text-[13.5px] leading-relaxed text-muted-foreground sm:text-sm"
+                    >
+                      <AlignedTurkishSentence
+                        text={activeSlide.tr}
+                        scopeKey={activeSlide.id}
+                        englishSentence={activeSlide.en}
+                        targetWord={item.w}
+                        contextItem={item}
+                        accent={accent}
+                        rate={rate}
+                        readingMode={readingMode}
+                      />
                     </p>
                   ) : null}
 
@@ -316,13 +452,36 @@ export function SentenceCarousel({
                       data-testid="word-tap-hint"
                       className="pt-1 text-[11px] text-muted-foreground/70"
                     >
-                      Anlamı için cümledeki kelimelere dokun
+                      İngilizce veya Türkçe kelimelere dokun
                     </p>
                   ) : null}
                 </div>
               )}
             </div>
-          </motion.div>
+
+            {/* Sesli okuma ilerleme çizgisi (sabit 2px yer ayırır, kayma yaratmaz) */}
+            <div
+              aria-hidden="true"
+              data-testid="sentence-reading-progress"
+              data-active={speechProgress.isReading ? "true" : "false"}
+              className={cn(
+                "mt-1 h-[2px] w-full shrink-0 overflow-hidden rounded-full bg-foreground/[0.08] transition-opacity duration-200",
+                speechProgress.isReading ? "opacity-100" : "opacity-0"
+              )}
+            >
+              <div
+                style={{
+                  transform: `scaleX(${Math.max(0.03, Math.min(1, speechProgress.progress))})`,
+                }}
+                className={cn(
+                  "h-full w-full origin-left rounded-full transition-transform duration-100 ease-out",
+                  speechProgress.speedMode === "slow"
+                    ? "bg-sky-500 dark:bg-sky-400"
+                    : "bg-amber-500 dark:bg-amber-400"
+                )}
+              />
+            </div>
+          </m.div>
         </AnimatePresence>
       </div>
 
@@ -365,18 +524,28 @@ export function SentenceCarousel({
                     }
                   }}
                   className={cn(
-                    "group inline-flex min-h-[44px] items-center justify-center rounded-full touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
-                    total > 7 ? "px-1.5" : "px-2"
+                    "group relative inline-flex min-h-[44px] items-center justify-center rounded-full touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
+                    total > 7 ? "w-5" : "w-7"
                   )}
                 >
                   <span
+                    aria-hidden="true"
                     className={cn(
-                      "block h-[6px] rounded-full transition-[width,background-color,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]",
-                      isCurrent
-                        ? "w-5 bg-amber-500 shadow-[0_0_8px_var(--dial-glow)] dark:bg-amber-400"
-                        : "w-[6px] bg-foreground/22 group-hover:bg-foreground/45"
+                      "block h-[6px] w-[6px] rounded-full bg-foreground/22 transition-opacity duration-150 group-hover:bg-foreground/45",
+                      isCurrent && "opacity-0"
                     )}
                   />
+                  {isCurrent ? (
+                    <m.span
+                      layoutId={`carousel-dot-active-${item.id}`}
+                      transition={SPRING_TAB}
+                      aria-hidden="true"
+                      className={cn(
+                        "pointer-events-none absolute h-[6px] rounded-full bg-amber-500 shadow-[0_0_8px_var(--dial-glow)] dark:bg-amber-400",
+                        total > 7 ? "w-3.5" : "w-5"
+                      )}
+                    />
+                  ) : null}
                 </button>
               );
             })}
@@ -391,4 +560,4 @@ export function SentenceCarousel({
       ) : null}
     </div>
   );
-}
+});

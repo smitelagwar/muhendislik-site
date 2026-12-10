@@ -6,6 +6,14 @@ import {
   type LocalNeuralDownloadProgress,
 } from "./local-neural-tts";
 import {
+  buildSentenceWordTimeline,
+  estimateSentenceDurationMs,
+  findActiveWordAtTime,
+  findWordIndexByCharOffset,
+  type SentenceWordTimeline,
+} from "./sentence-tracker";
+import { prepareBrowserSpeech } from "./speech-pronunciation";
+import {
   DEFAULT_LOCAL_NEURAL_TR_VOICE,
   DEFAULT_TTS_ENGINE,
   DEFAULT_TTS_VOICE,
@@ -39,12 +47,30 @@ export function getRateForSpeakMode(mode: SpeakSpeedMode): number {
   return mode === "slow" ? SLOW_SPEAK_RATE : NORMAL_SPEAK_RATE;
 }
 
+export interface SpeechProgressSnapshot {
+  sessionId: number;
+  text: string;
+  trackingId?: string;
+  status: "loading" | "playing";
+  speedMode: SpeakSpeedMode;
+  activeWordIndex: number;
+  totalWords: number;
+  progress: number;
+  timingSource: "boundary" | "audio" | "estimated";
+}
+
 export interface SpeakOptions {
   accent: TtsSpeechLang;
   rate: number;
   engine?: TtsEngineId;
   voice?: string;
+  partOfSpeech?: string;
   dialogue?: readonly TtsDialogueTurn[];
+  /**
+   * Aktif okunan cümleyi/diyaloğu ekrandaki birebir doğru bileşenle eşleştirmek
+   * için isteğe bağlı kapsam kimliği.
+   */
+  trackingId?: string;
   /**
    * true iken seçili motor başarısız olursa yedek motora geçmek yerine
    * hatayı doğrudan bildirir.
@@ -88,8 +114,12 @@ interface SpeechPreferences {
   turkishVoice: string;
 }
 
-const CLIENT_CACHE_NAME = "ingilizce-tts-audio-v2";
-const LEGACY_CACHE_NAME = "ingilizce-hd-tts-v1";
+const CLIENT_CACHE_NAME = "ingilizce-tts-audio-v4";
+const LEGACY_CACHE_NAMES = [
+  "ingilizce-hd-tts-v1",
+  "ingilizce-tts-audio-v2",
+  "ingilizce-tts-audio-v3",
+] as const;
 const MAX_OBJECT_URL_CACHE = 160;
 const MAX_PERSISTENT_CACHE_ENTRIES = 600;
 
@@ -109,11 +139,184 @@ let sharedAudioContext: AudioContext | null = null;
 let activeBufferSource: AudioBufferSourceNode | null = null;
 let activeAbortController: AbortController | null = null;
 let activeSessionId = 0;
+let activeBlockSequenceId = 0;
+let activeBlockPauseTimer: ReturnType<typeof setTimeout> | null = null;
+let activeBlockSequenceCleanup: (() => void) | null = null;
 let legacyCacheCleaned = false;
+
+const LOCAL_NEURAL_LEAD_SILENCE_MS = 95;
+const LOCAL_NEURAL_TAIL_SILENCE_MS = 175;
+
+let activeSpeechProgress: SpeechProgressSnapshot | null = null;
+let activeTrackingRafId: number | null = null;
+const speechProgressSubscribers = new Set<
+  (snapshot: SpeechProgressSnapshot | null) => void
+>();
 
 const memoryAudioCache = new Map<string, Blob>();
 const sampleMemoryCache = new Map<string, Blob>();
 const prefetchInFlight = new Set<string>();
+
+function cancelTrackingRaf(): void {
+  if (
+    activeTrackingRafId !== null &&
+    typeof window !== "undefined" &&
+    typeof window.cancelAnimationFrame === "function"
+  ) {
+    window.cancelAnimationFrame(activeTrackingRafId);
+  }
+  activeTrackingRafId = null;
+}
+
+function publishSpeechProgress(next: SpeechProgressSnapshot | null): void {
+  if (
+    next === activeSpeechProgress ||
+    (next &&
+      activeSpeechProgress &&
+      next.sessionId === activeSpeechProgress.sessionId &&
+      next.status === activeSpeechProgress.status &&
+      next.activeWordIndex === activeSpeechProgress.activeWordIndex &&
+      next.timingSource === activeSpeechProgress.timingSource &&
+      Math.abs(next.progress - activeSpeechProgress.progress) < 0.015)
+  ) {
+    return;
+  }
+
+  activeSpeechProgress = next;
+  for (const listener of speechProgressSubscribers) {
+    try {
+      listener(activeSpeechProgress);
+    } catch {
+      // Abone hatası diğerlerini etkilemesin.
+    }
+  }
+}
+
+export function getSpeechProgressSnapshot(): SpeechProgressSnapshot | null {
+  return activeSpeechProgress;
+}
+
+export function subscribeSpeechProgress(
+  listener: (snapshot: SpeechProgressSnapshot | null) => void
+): () => void {
+  speechProgressSubscribers.add(listener);
+  return () => {
+    speechProgressSubscribers.delete(listener);
+  };
+}
+
+interface SpeechWordTrackContext {
+  sessionId: number;
+  text: string;
+  trackingId?: string;
+  speedMode: SpeakSpeedMode;
+  rate: number;
+  leadSilenceMs: number;
+  tailSilenceMs: number;
+}
+
+function shouldTrackSentence(
+  cleanText: string,
+  opts: SpeakOptions
+): boolean {
+  if (opts.accent === "tr-TR") return false;
+  if (opts.trackingId) return true;
+  // Başlık tekil kelimelerinde gereksiz cümle takibi açma; 2+ kelimeli ifadelerde aç.
+  return cleanText.split(/\s+/).filter(Boolean).length >= 2;
+}
+
+function createTrackContext(
+  cleanText: string,
+  opts: SpeakOptions,
+  sessionId: number,
+  isLocalNeural: boolean
+): SpeechWordTrackContext | null {
+  if (!shouldTrackSentence(cleanText, opts)) return null;
+  const speedMode: SpeakSpeedMode =
+    opts.rate < 0.85 ? "slow" : "normal";
+  return {
+    sessionId,
+    text: cleanText,
+    trackingId: opts.trackingId,
+    speedMode,
+    rate: opts.rate,
+    leadSilenceMs: isLocalNeural ? LOCAL_NEURAL_LEAD_SILENCE_MS : 0,
+    tailSilenceMs: isLocalNeural ? LOCAL_NEURAL_TAIL_SILENCE_MS : 0,
+  };
+}
+
+function startClockWordTracker(
+  ctx: SpeechWordTrackContext,
+  getClock: () => {
+    elapsedMs: number;
+    durationMs?: number;
+    timingSource: "audio" | "estimated";
+  }
+): () => void {
+  cancelTrackingRaf();
+
+  let timeline: SentenceWordTimeline = buildSentenceWordTimeline(ctx.text, {
+    totalDurationMs: estimateSentenceDurationMs(ctx.text, ctx.rate),
+    leadSilenceMs: ctx.leadSilenceMs,
+    tailSilenceMs: ctx.tailSilenceMs,
+  });
+
+  if (timeline.words.length === 0) {
+    return () => {};
+  }
+
+  let knownDurationMs = 0;
+  let stopped = false;
+
+  const tick = () => {
+    if (stopped || ctx.sessionId !== activeSessionId) {
+      cancelTrackingRaf();
+      return;
+    }
+
+    const sample = getClock();
+    if (
+      sample.durationMs &&
+      Number.isFinite(sample.durationMs) &&
+      sample.durationMs > 120 &&
+      Math.abs(sample.durationMs - knownDurationMs) > 25
+    ) {
+      knownDurationMs = sample.durationMs;
+      timeline = buildSentenceWordTimeline(ctx.text, {
+        totalDurationMs: sample.durationMs,
+        leadSilenceMs: ctx.leadSilenceMs,
+        tailSilenceMs: ctx.tailSilenceMs,
+      });
+    }
+
+    const pos = findActiveWordAtTime(timeline, sample.elapsedMs);
+    publishSpeechProgress({
+      sessionId: ctx.sessionId,
+      text: ctx.text,
+      trackingId: ctx.trackingId,
+      status: "playing",
+      speedMode: ctx.speedMode,
+      activeWordIndex: pos.activeWordIndex,
+      totalWords: timeline.words.length,
+      progress: pos.progress,
+      timingSource: sample.timingSource,
+    });
+
+    if (
+      typeof window !== "undefined" &&
+      typeof window.requestAnimationFrame === "function"
+    ) {
+      activeTrackingRafId = window.requestAnimationFrame(tick);
+    }
+  };
+
+  tick();
+
+  return () => {
+    stopped = true;
+    cancelTrackingRaf();
+  };
+}
 
 /**
  * Bayt imzasından geçerli ses biçimini tespit eder; HTML hata sayfalarını veya
@@ -478,7 +681,9 @@ export function unlockAudioPlayback(): void {
 function cleanupLegacyCacheOnce(): void {
   if (legacyCacheCleaned || typeof caches === "undefined") return;
   legacyCacheCleaned = true;
-  void caches.delete(LEGACY_CACHE_NAME).catch(() => {});
+  for (const name of LEGACY_CACHE_NAMES) {
+    void caches.delete(name).catch(() => {});
+  }
 }
 
 function stopHtmlAudioElement(): void {
@@ -518,8 +723,28 @@ function stopBufferAudioSource(): void {
   }
 }
 
-export function stopSpeech(): void {
+function cancelActiveBlockSequence(): void {
+  activeBlockSequenceId += 1;
+  if (activeBlockPauseTimer !== null) {
+    clearTimeout(activeBlockPauseTimer);
+    activeBlockPauseTimer = null;
+  }
+  const cleanup = activeBlockSequenceCleanup;
+  activeBlockSequenceCleanup = null;
+  if (cleanup) {
+    try {
+      cleanup();
+    } catch {
+      // Abone temizleme hatası akışı kesmesin.
+    }
+  }
+}
+
+function stopPlaybackPrimitives(): void {
   activeSessionId += 1;
+  cancelTrackingRaf();
+  publishSpeechProgress(null);
+
   if (activeAbortController) {
     activeAbortController.abort();
     activeAbortController = null;
@@ -537,12 +762,25 @@ export function stopSpeech(): void {
   }
 }
 
+export function stopSpeech(): void {
+  cancelActiveBlockSequence();
+  stopPlaybackPrimitives();
+}
+
+function normalizeRateBucket(rate: number): number {
+  const safe = Number.isFinite(rate) ? Math.max(0.55, Math.min(1.35, rate)) : 1;
+  return Math.round(safe * 100);
+}
+
 function buildClientCacheKey(
   voice: string,
   accent: TtsSpeechLang,
-  text: string
+  rate: number,
+  text: string,
+  partOfSpeech?: string
 ): string {
-  return `local-neural::${voice}::${accent}::${text}`;
+  const posTag = partOfSpeech ? partOfSpeech.trim().toLowerCase() : "";
+  return `local-neural-v4::${voice}::${accent}::r${normalizeRateBucket(rate)}::p${posTag}::${text}`;
 }
 
 function rememberMemoryBlob(key: string, blob: Blob): void {
@@ -668,7 +906,7 @@ export async function clearCachedAudio(): Promise<void> {
   try {
     await Promise.allSettled([
       caches.delete(CLIENT_CACHE_NAME),
-      caches.delete(LEGACY_CACHE_NAME),
+      ...LEGACY_CACHE_NAMES.map((name) => caches.delete(name)),
     ]);
   } catch {
     // Sessiz geçilir.
@@ -680,10 +918,13 @@ async function produceLocalNeuralBlob(
     voice: string;
     accent: TtsSpeechLang;
     text: string;
+    rate?: number;
+    partOfSpeech?: string;
     allowAutoDownload?: boolean;
   },
   onProgress?: (progress: LocalNeuralDownloadProgress) => void
 ): Promise<{ blob: Blob; cacheKey: string; fromCache: boolean }> {
+  const requestedRate = params.rate ?? 1;
   const storedForLang =
     params.accent === "tr-TR"
       ? await listStoredLocalNeuralTurkishVoices()
@@ -706,7 +947,9 @@ async function produceLocalNeuralBlob(
   const cacheKey = buildClientCacheKey(
     effectiveVoice,
     params.accent,
-    params.text
+    requestedRate,
+    params.text,
+    params.partOfSpeech
   );
 
   const memHit = memoryAudioCache.get(cacheKey);
@@ -726,7 +969,9 @@ async function produceLocalNeuralBlob(
     effectiveVoice,
     params.accent,
     onProgress,
-    params.allowAutoDownload ?? false
+    params.allowAutoDownload ?? false,
+    requestedRate,
+    params.partOfSpeech
   );
 
   const validated = await normalizeValidatedAudioBlob(rawBlob);
@@ -748,7 +993,8 @@ async function playWithWebAudio(
   rate: number,
   sessionId: number,
   onStart?: () => void,
-  onEnd?: () => void
+  onEnd?: () => void,
+  trackContext?: SpeechWordTrackContext | null
 ): Promise<void> {
   const ctx = getOrCreateAudioContext();
   if (!ctx) {
@@ -766,24 +1012,38 @@ async function playWithWebAudio(
 
   stopBufferAudioSource();
   const source = ctx.createBufferSource();
+  const safeRate = Math.max(0.5, Math.min(1.5, rate));
   source.buffer = audioBuffer;
-  source.playbackRate.value = Math.max(0.5, Math.min(1.5, rate));
+  source.playbackRate.value = safeRate;
   source.connect(ctx.destination);
   activeBufferSource = source;
 
+  let stopTracker: (() => void) | null = null;
   let settled = false;
   const finish = () => {
     if (settled) return;
     settled = true;
+    stopTracker?.();
+    stopTracker = null;
     if (activeBufferSource === source) {
       activeBufferSource = null;
     }
     if (sessionId === activeSessionId) {
+      publishSpeechProgress(null);
       onEnd?.();
     }
   };
 
   source.onended = finish;
+  const startedAtCtxTime = ctx.currentTime;
+  const totalDurationMs = Math.round((audioBuffer.duration / safeRate) * 1000);
+  if (trackContext) {
+    stopTracker = startClockWordTracker(trackContext, () => ({
+      elapsedMs: Math.max(0, (ctx.currentTime - startedAtCtxTime) * 1000),
+      durationMs: totalDurationMs,
+      timingSource: "audio",
+    }));
+  }
   onStart?.();
   source.start(0);
 }
@@ -800,6 +1060,7 @@ async function playValidatedBlob(
   callbacks: {
     onStart?: () => void;
     onEnd?: () => void;
+    trackContext?: SpeechWordTrackContext | null;
   }
 ): Promise<void> {
   if (sessionId !== activeSessionId) return;
@@ -818,8 +1079,11 @@ async function playValidatedBlob(
 
         let started = false;
         let finished = false;
+        let stopTracker: (() => void) | null = null;
 
         const revokeAndClean = () => {
+          stopTracker?.();
+          stopTracker = null;
           audio.onplaying = null;
           audio.onended = null;
           audio.onerror = null;
@@ -838,8 +1102,35 @@ async function playValidatedBlob(
           finished = true;
           revokeAndClean();
           if (sessionId === activeSessionId) {
+            publishSpeechProgress(null);
             callbacks.onEnd?.();
           }
+        };
+
+        const beginTracking = () => {
+          if (stopTracker || !callbacks.trackContext) return;
+          const fallbackStartPerf =
+            typeof performance !== "undefined" ? performance.now() : Date.now();
+          stopTracker = startClockWordTracker(callbacks.trackContext, () => {
+            const hasRealDuration =
+              Number.isFinite(audio.duration) && audio.duration > 0;
+            const elapsedMs =
+              audio.currentTime > 0
+                ? audio.currentTime * 1000
+                : Math.max(
+                    0,
+                    (typeof performance !== "undefined"
+                      ? performance.now()
+                      : Date.now()) - fallbackStartPerf
+                  );
+            return {
+              elapsedMs,
+              durationMs: hasRealDuration
+                ? (audio.duration / safeRate) * 1000
+                : undefined,
+              timingSource: hasRealDuration ? "audio" : "estimated",
+            };
+          });
         };
 
         audio.onplaying = () => {
@@ -849,6 +1140,7 @@ async function playValidatedBlob(
           }
           if (!started) {
             started = true;
+            beginTracking();
             callbacks.onStart?.();
             resolve();
           }
@@ -890,6 +1182,7 @@ async function playValidatedBlob(
             .then(() => {
               if (!started && sessionId === activeSessionId) {
                 started = true;
+                beginTracking();
                 callbacks.onStart?.();
                 resolve();
               }
@@ -913,7 +1206,8 @@ async function playValidatedBlob(
         safeRate,
         sessionId,
         callbacks.onStart,
-        callbacks.onEnd
+        callbacks.onEnd,
+        callbacks.trackContext
       );
       return;
     }
@@ -924,7 +1218,8 @@ async function playValidatedBlob(
     safeRate,
     sessionId,
     callbacks.onStart,
-    callbacks.onEnd
+    callbacks.onEnd,
+    callbacks.trackContext
   );
 }
 
@@ -1012,7 +1307,8 @@ function speakWithBrowser(
 
   try {
     const synth = window.speechSynthesis;
-    const utterance = new SpeechSynthesisUtterance(cleanText);
+    const plan = prepareBrowserSpeech(cleanText, opts.accent, opts.rate);
+    const utterance = new SpeechSynthesisUtterance(plan.text);
     const voices = readVoicesSafe();
     const bestVoice = selectBestVoice(voices, opts.accent, voiceName);
 
@@ -1020,24 +1316,113 @@ function speakWithBrowser(
     if (bestVoice) {
       utterance.voice = bestVoice;
     }
-    utterance.rate = Math.max(0.5, Math.min(1.5, opts.rate));
+    const effectiveRate = Math.max(0.5, Math.min(1.5, plan.rate));
+    utterance.rate = effectiveRate;
     utterance.pitch = 1;
     utterance.volume = 1;
 
+    const trackContext = createTrackContext(cleanText, opts, sessionId, false);
+    const boundaryTimeline = trackContext
+      ? buildSentenceWordTimeline(plan.text, {
+          totalDurationMs: estimateSentenceDurationMs(plan.text, effectiveRate),
+        })
+      : null;
+
+    let hasNativeBoundary = false;
+    let hasStarted = false;
+    let stopFallbackTracker: (() => void) | null = null;
+    let noStartTimer: ReturnType<typeof setTimeout> | null = null;
+    let silentFinishTimer: ReturnType<typeof setTimeout> | null = null;
     let finished = false;
+    const estDuration = estimateSentenceDurationMs(plan.text, effectiveRate);
+
+    const clearSafetyTimers = () => {
+      if (noStartTimer !== null) {
+        clearTimeout(noStartTimer);
+        noStartTimer = null;
+      }
+      if (silentFinishTimer !== null) {
+        clearTimeout(silentFinishTimer);
+        silentFinishTimer = null;
+      }
+    };
+
     const finish = () => {
       if (finished) return;
       finished = true;
+      clearSafetyTimers();
+      stopFallbackTracker?.();
+      stopFallbackTracker = null;
       if (activeUtterance === utterance) {
         activeUtterance = null;
       }
       if (sessionId === activeSessionId) {
+        publishSpeechProgress(null);
         opts.onEnd?.();
       }
     };
 
+    const startFallbackClock = () => {
+      if (!trackContext || hasNativeBoundary || stopFallbackTracker) return;
+      const startedAt =
+        typeof performance !== "undefined" ? performance.now() : Date.now();
+      stopFallbackTracker = startClockWordTracker(
+        { ...trackContext, rate: effectiveRate },
+        () => ({
+          elapsedMs: Math.max(
+            0,
+            (typeof performance !== "undefined"
+              ? performance.now()
+              : Date.now()) - startedAt
+          ),
+          durationMs: estDuration,
+          timingSource: "estimated",
+        })
+      );
+    };
+
+    utterance.onboundary = (event: SpeechSynthesisEvent) => {
+      if (
+        finished ||
+        sessionId !== activeSessionId ||
+        !trackContext ||
+        !boundaryTimeline ||
+        boundaryTimeline.words.length === 0
+      ) {
+        return;
+      }
+      if (event.name && event.name !== "word") {
+        return;
+      }
+      if (typeof event.charIndex !== "number") {
+        return;
+      }
+      hasStarted = true;
+      clearSafetyTimers();
+      if (!hasNativeBoundary) {
+        hasNativeBoundary = true;
+        stopFallbackTracker?.();
+        stopFallbackTracker = null;
+      }
+      const mapped = findWordIndexByCharOffset(boundaryTimeline, event.charIndex);
+      publishSpeechProgress({
+        sessionId,
+        text: trackContext.text,
+        trackingId: trackContext.trackingId,
+        status: "playing",
+        speedMode: trackContext.speedMode,
+        activeWordIndex: mapped.activeWordIndex,
+        totalWords: boundaryTimeline.words.length,
+        progress: mapped.progress,
+        timingSource: "boundary",
+      });
+    };
+
     utterance.onstart = () => {
+      hasStarted = true;
+      clearSafetyTimers();
       if (sessionId === activeSessionId) {
+        startFallbackClock();
         opts.onStart?.();
       }
     };
@@ -1049,9 +1434,37 @@ function speakWithBrowser(
     if (synth.paused) {
       synth.resume();
     }
+    // Bazı tarayıcılarda (özellikle başsız/mobil WebView) onstart geç tetiklenebilir;
+    // takip kapsamı varsa anında ilk kelimeye hazırlan ve onstart hiç gelmezse saati başlat.
+    if (trackContext && boundaryTimeline && boundaryTimeline.words.length > 0) {
+      publishSpeechProgress({
+        sessionId,
+        text: trackContext.text,
+        trackingId: trackContext.trackingId,
+        status: "playing",
+        speedMode: trackContext.speedMode,
+        activeWordIndex: 0,
+        totalWords: boundaryTimeline.words.length,
+        progress: 0.02,
+        timingSource: "estimated",
+      });
+
+      noStartTimer = setTimeout(() => {
+        noStartTimer = null;
+        if (finished || hasStarted || sessionId !== activeSessionId) return;
+        startFallbackClock();
+        silentFinishTimer = setTimeout(() => {
+          silentFinishTimer = null;
+          if (!finished && !hasStarted && sessionId === activeSessionId) {
+            finish();
+          }
+        }, estDuration + 250);
+      }, 240);
+    }
     return true;
   } catch {
     activeUtterance = null;
+    publishSpeechProgress(null);
     opts.onError?.("Cihaz sesi başlatılamadı.");
     opts.onEnd?.();
     return false;
@@ -1083,7 +1496,11 @@ async function tryAutomaticFallback(
  * Bir sonraki kartın kelimesini veya Türkçe anlamını yalnızca ilgili yerel AI
  * ses paketi cihazda indiriliyse arka planda önbelleğe alır; 0 ms geçiş sağlar.
  */
-export function prefetchSpeech(text: string, accent: TtsSpeechLang): void {
+export function prefetchSpeech(
+  text: string,
+  accent: TtsSpeechLang,
+  partOfSpeech?: string
+): void {
   const cleanText = text.replace(/\s+/g, " ").trim();
   if (!cleanText || typeof window === "undefined") return;
 
@@ -1105,7 +1522,13 @@ export function prefetchSpeech(text: string, accent: TtsSpeechLang): void {
       ? resolvedVoice
       : stored[0];
 
-    const key = buildClientCacheKey(effectiveVoice, accent, cleanText);
+    const key = buildClientCacheKey(
+      effectiveVoice,
+      accent,
+      1,
+      cleanText,
+      partOfSpeech
+    );
     if (memoryAudioCache.has(key) || prefetchInFlight.has(key)) return;
     prefetchInFlight.add(key);
     try {
@@ -1113,6 +1536,8 @@ export function prefetchSpeech(text: string, accent: TtsSpeechLang): void {
         voice: effectiveVoice,
         accent,
         text: cleanText,
+        rate: 1,
+        partOfSpeech,
         allowAutoDownload: false,
       });
     } catch {
@@ -1124,6 +1549,14 @@ export function prefetchSpeech(text: string, accent: TtsSpeechLang): void {
 }
 
 export function speakText(text: string, opts: SpeakOptions): boolean {
+  return speakTextInternal(text, opts, true);
+}
+
+function speakTextInternal(
+  text: string,
+  opts: SpeakOptions,
+  cancelBlockSeq: boolean
+): boolean {
   const cleanText = text.replace(/\s+/g, " ").trim();
   if (!cleanText) {
     return false;
@@ -1139,7 +1572,11 @@ export function speakText(text: string, opts: SpeakOptions): boolean {
           opts.voice ?? (opts.engine ? undefined : activePrefs.voice)
         );
 
-  stopSpeech();
+  if (cancelBlockSeq) {
+    stopSpeech();
+  } else {
+    stopPlaybackPrimitives();
+  }
   const sessionId = activeSessionId;
 
   if (engine === "browser") {
@@ -1153,6 +1590,30 @@ export function speakText(text: string, opts: SpeakOptions): boolean {
 
   const controller = new AbortController();
   activeAbortController = controller;
+  const localNeuralTrackContext = createTrackContext(
+    cleanText,
+    opts,
+    sessionId,
+    true
+  );
+  if (localNeuralTrackContext) {
+    const preTimeline = buildSentenceWordTimeline(cleanText, {
+      totalDurationMs: estimateSentenceDurationMs(cleanText, opts.rate),
+    });
+    if (preTimeline.words.length > 0) {
+      publishSpeechProgress({
+        sessionId,
+        text: localNeuralTrackContext.text,
+        trackingId: localNeuralTrackContext.trackingId,
+        status: "loading",
+        speedMode: localNeuralTrackContext.speedMode,
+        activeWordIndex: -1,
+        totalWords: preTimeline.words.length,
+        progress: 0,
+        timingSource: "audio",
+      });
+    }
+  }
   opts.onLoading?.();
 
   void (async () => {
@@ -1162,6 +1623,8 @@ export function speakText(text: string, opts: SpeakOptions): boolean {
           voice,
           accent: opts.accent,
           text: cleanText,
+          rate: opts.rate,
+          partOfSpeech: opts.partOfSpeech,
           allowAutoDownload: false,
         },
         opts.onDownloadProgress
@@ -1171,10 +1634,13 @@ export function speakText(text: string, opts: SpeakOptions): boolean {
         return;
       }
 
+      // Yerel VITS modeli hız ve öğretmen süresini doğrudan sinir ağı içinden
+      // doğal olarak ürettiği için oynatma hızı 1.0'da (bozulmasız) kalır.
       try {
-        await playValidatedBlob(result.blob, opts.rate, sessionId, {
+        await playValidatedBlob(result.blob, 1, sessionId, {
           onStart: opts.onStart,
           onEnd: opts.onEnd,
+          trackContext: localNeuralTrackContext,
         });
       } catch (playErr: unknown) {
         if (sessionId !== activeSessionId || controller.signal.aborted) {
@@ -1187,6 +1653,8 @@ export function speakText(text: string, opts: SpeakOptions): boolean {
               voice,
               accent: opts.accent,
               text: cleanText,
+              rate: opts.rate,
+              partOfSpeech: opts.partOfSpeech,
               allowAutoDownload: false,
             },
             opts.onDownloadProgress
@@ -1194,9 +1662,10 @@ export function speakText(text: string, opts: SpeakOptions): boolean {
           if (sessionId !== activeSessionId || controller.signal.aborted) {
             return;
           }
-          await playValidatedBlob(fresh.blob, opts.rate, sessionId, {
+          await playValidatedBlob(fresh.blob, 1, sessionId, {
             onStart: opts.onStart,
             onEnd: opts.onEnd,
+            trackContext: localNeuralTrackContext,
           });
           return;
         }
@@ -1229,9 +1698,129 @@ export function speakText(text: string, opts: SpeakOptions): boolean {
         }
       }
 
+      publishSpeechProgress(null);
       opts.onError?.(message);
       opts.onEnd?.();
     }
+  })();
+
+  return true;
+}
+
+export interface SpeakBlocksOptions {
+  accent: TtsAccent;
+  rate: number;
+  pauseMs?: number;
+  startIndex?: number;
+  onBlockStart?: (index: number) => void;
+  onBlockEnd?: (index: number) => void;
+  onFinish?: () => void;
+}
+
+/**
+ * Blok Röntgeni duraksamalı okuma için konuşma hızına göre doğal nefes boşluğu (ms).
+ */
+export function computeBlockPauseMs(rate: number): number {
+  return rate < 0.85 ? 520 : 380;
+}
+
+/**
+ * Cümle anlam bloklarını aralarında doğal nefes boşluğuyla sırayla seslendirir.
+ * Herhangi bir `stopSpeech()` çağrısı (kart değiştirme, kapatma, başka hoparlör) akışı anında keser.
+ */
+export function speakBlocksSequentially(
+  blocks: readonly string[],
+  opts: SpeakBlocksOptions
+): boolean {
+  const cleaned = blocks.map((b) => b.replace(/\s+/g, " ").trim());
+  if (cleaned.length === 0 || cleaned.every((b) => !b)) {
+    return false;
+  }
+
+  stopSpeech();
+  const seqId = activeBlockSequenceId;
+  const pauseMs = opts.pauseMs ?? computeBlockPauseMs(opts.rate);
+  const startIdx = Math.max(0, Math.min(cleaned.length - 1, opts.startIndex ?? 0));
+
+  let finished = false;
+  const notifyFinish = () => {
+    if (finished) return;
+    finished = true;
+    if (activeBlockSequenceCleanup === notifyFinish) {
+      activeBlockSequenceCleanup = null;
+    }
+    opts.onFinish?.();
+  };
+  activeBlockSequenceCleanup = notifyFinish;
+
+  const waitPause = (ms: number): Promise<boolean> =>
+    new Promise((resolve) => {
+      if (seqId !== activeBlockSequenceId) {
+        resolve(false);
+        return;
+      }
+      activeBlockPauseTimer = setTimeout(() => {
+        activeBlockPauseTimer = null;
+        resolve(seqId === activeBlockSequenceId);
+      }, ms);
+    });
+
+  const playOneBlock = (text: string, blockIdx: number): Promise<boolean> =>
+    new Promise((resolve) => {
+      if (seqId !== activeBlockSequenceId) {
+        resolve(false);
+        return;
+      }
+      if (!text) {
+        resolve(true);
+        return;
+      }
+
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        opts.onBlockEnd?.(blockIdx);
+        resolve(seqId === activeBlockSequenceId);
+      };
+
+      const started = speakTextInternal(
+        text,
+        {
+          accent: opts.accent,
+          rate: opts.rate,
+          onEnd: done,
+          onError: done,
+        },
+        false
+      );
+      if (!started) {
+        done();
+      }
+    });
+
+  void (async () => {
+    for (let i = startIdx; i < cleaned.length; i += 1) {
+      if (seqId !== activeBlockSequenceId) break;
+      const text = cleaned[i];
+      if (!text) continue;
+
+      opts.onBlockStart?.(i);
+
+      // Sonraki bloğu yerel nöral önbellekte önceden hazırla (0 ms geçiş için)
+      if (i + 1 < cleaned.length && cleaned[i + 1]) {
+        prefetchSpeech(cleaned[i + 1], opts.accent);
+      }
+
+      const ok = await playOneBlock(text, i);
+      if (!ok || seqId !== activeBlockSequenceId) break;
+
+      if (i < cleaned.length - 1) {
+        const cont = await waitPause(pauseMs);
+        if (!cont) break;
+      }
+    }
+    notifyFinish();
   })();
 
   return true;

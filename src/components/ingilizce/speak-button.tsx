@@ -17,7 +17,9 @@ export interface SpeakButtonProps {
   text: string;
   accent: "en-US" | "en-GB";
   rate: number;
+  partOfSpeech?: string;
   dialogue?: readonly TtsDialogueTurn[];
+  trackingId?: string;
   size?: "md" | "sm";
   className?: string;
   ariaLabel?: string;
@@ -28,10 +30,16 @@ export interface SpeakButtonProps {
 
 type SpeakVisualState = "idle" | "loading" | "speaking";
 
-export function SpeakButton({
+export function SpeakButton(props: SpeakButtonProps) {
+  return <SpeechPlaybackButton key={props.text} {...props} />;
+}
+
+function SpeechPlaybackButton({
   text,
   accent,
+  partOfSpeech,
   dialogue,
+  trackingId,
   size = "md",
   className,
   ariaLabel,
@@ -39,24 +47,13 @@ export function SpeakButton({
   testId = "speak-btn",
   onBeforeSpeak,
 }: SpeakButtonProps) {
-  const [speakState, setSpeakState] = useState<{
-    text: string;
-    visualState: SpeakVisualState;
-    lastMode: SpeakSpeedMode | null;
-  }>({ text, visualState: "idle", lastMode: null });
-  const lastModeRef = useRef<{ text: string; mode: SpeakSpeedMode | null }>({
-    text,
-    mode: null,
-  });
+  const [visualState, setVisualState] = useState<SpeakVisualState>("idle");
+  const [lastMode, setLastMode] = useState<SpeakSpeedMode | null>(null);
+  const lastModeRef = useRef<SpeakSpeedMode | null>(null);
   const mountedRef = useRef(true);
   const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Yeni kelimeye veya cümleye geçilince ilk tıklama her zaman normal hızdan başlasın.
-  const visualState: SpeakVisualState =
-    speakState.text === text ? speakState.visualState : "idle";
-  const lastMode: SpeakSpeedMode | null =
-    speakState.text === text ? speakState.lastMode : null;
-
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -67,25 +64,13 @@ export function SpeakButton({
     };
   }, []);
 
-  const setVisualForCurrentText = (
-    updater: SpeakVisualState | ((prev: SpeakVisualState) => SpeakVisualState)
-  ) => {
-    setSpeakState((prev) => {
-      const currentVisual = prev.text === text ? prev.visualState : "idle";
-      const currentMode = prev.text === text ? prev.lastMode : null;
-      const nextVisual =
-        typeof updater === "function" ? updater(currentVisual) : updater;
-      return { text, visualState: nextVisual, lastMode: currentMode };
-    });
-  };
-
   const clearSpeaking = () => {
     if (fallbackTimerRef.current !== null) {
       clearTimeout(fallbackTimerRef.current);
       fallbackTimerRef.current = null;
     }
     if (mountedRef.current) {
-      setVisualForCurrentText("idle");
+      setVisualState("idle");
     }
   };
 
@@ -100,29 +85,25 @@ export function SpeakButton({
     }
 
     // Her dokunuşta Normal (1×) ↔ Yavaş ve anlaşılır (0.68×) arasında geçiş yap.
-    const previousMode =
-      lastModeRef.current.text === text ? lastModeRef.current.mode : null;
-    const nextMode = getNextAlternatingSpeakMode(previousMode);
+    const nextMode = getNextAlternatingSpeakMode(lastModeRef.current);
     const effectiveRate = getRateForSpeakMode(nextMode);
-    lastModeRef.current = { text, mode: nextMode };
-    setSpeakState((prev) => ({
-      text,
-      visualState: prev.text === text ? prev.visualState : "idle",
-      lastMode: nextMode,
-    }));
+    lastModeRef.current = nextMode;
+    setLastMode(nextMode);
 
     const started = speakText(text, {
       accent,
       rate: effectiveRate,
+      partOfSpeech,
       dialogue,
+      trackingId,
       onLoading: () => {
         if (mountedRef.current) {
-          setVisualForCurrentText("loading");
+          setVisualState("loading");
         }
       },
       onStart: () => {
         if (mountedRef.current) {
-          setVisualForCurrentText("speaking");
+          setVisualState("speaking");
         }
       },
       onEnd: () => {
@@ -135,12 +116,12 @@ export function SpeakButton({
     });
 
     if (started) {
-      setVisualForCurrentText((prev) => (prev === "idle" ? "speaking" : prev));
+      setVisualState((prev) => (prev === "idle" ? "speaking" : prev));
       fallbackTimerRef.current = setTimeout(() => {
         clearSpeaking();
       }, 28000);
     } else {
-      setVisualForCurrentText("idle");
+      setVisualState("idle");
     }
   };
 

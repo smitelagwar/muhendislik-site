@@ -1381,6 +1381,25 @@ function categoryForItem(item: LexiconItem): PhraseCategory {
  * (kartın kendi hedef kalıbı, deyimsel fiiller, deyimler, eşdizimler, bağlaçlar,
  * miktar kalıpları ve ayrılabilir phrasal verb'ler) ortak seçilebilir bloklara ayırır.
  */
+const MAX_SENTENCE_CHUNK_CACHE = 128;
+const sentenceChunkCacheByBundle = new WeakMap<
+  LexiconBundle,
+  Map<string, AnalyzedSentence>
+>();
+const sentenceChunkCacheNullBundle = new Map<string, AnalyzedSentence>();
+
+function getSentenceChunkCache(
+  bundle: LexiconBundle | null
+): Map<string, AnalyzedSentence> {
+  if (!bundle) return sentenceChunkCacheNullBundle;
+  let cache = sentenceChunkCacheByBundle.get(bundle);
+  if (!cache) {
+    cache = new Map<string, AnalyzedSentence>();
+    sentenceChunkCacheByBundle.set(bundle, cache);
+  }
+  return cache;
+}
+
 export function analyzeSentenceChunks(
   sentence: string,
   bundle: LexiconBundle | null,
@@ -1391,6 +1410,16 @@ export function analyzeSentenceChunks(
 ): AnalyzedSentence {
   const targetWord = options?.targetWord;
   const contextItem = options?.contextItem;
+
+  const cache = getSentenceChunkCache(bundle);
+  const cacheKey = `${sentence}\u0000${targetWord ?? ""}\u0000${contextItem?.id ?? ""}\u0000${contextItem?.w ?? ""}`;
+  const cached = cache.get(cacheKey);
+  if (cached) {
+    // LRU tazeleme
+    cache.delete(cacheKey);
+    cache.set(cacheKey, cached);
+    return cached;
+  }
 
   const highlighted = targetWord
     ? splitHighlightedExample(sentence, targetWord)
@@ -1812,7 +1841,15 @@ export function analyzeSentenceChunks(
     }
   }
 
-  return { tokens, chunks, wordToChunkId };
+  const result: AnalyzedSentence = { tokens, chunks, wordToChunkId };
+  if (cache.size >= MAX_SENTENCE_CHUNK_CACHE) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) {
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(cacheKey, result);
+  return result;
 }
 
 /**

@@ -72,29 +72,57 @@ export function normalizeSearchText(input: string): string {
     .trim();
 }
 
-const searchIndexCache = new WeakMap<LexiconBundle, string[]>();
+interface SearchIndexState {
+  entries: string[];
+  nextIndex: number;
+  done: boolean;
+  scheduled: boolean;
+}
+
+const searchIndexStateCache = new WeakMap<LexiconBundle, SearchIndexState>();
+
+function indexLexiconItem(it: LexiconItem): string {
+  const extraText = it.exs
+    ? it.exs
+        .map(
+          (e) =>
+            `${e.en} ${e.tr} ${e.l ?? ""} ${e.n ?? ""} ${e.bad ?? ""} ${e.good ?? ""}`
+        )
+        .join(" ")
+    : "";
+  const combined = `${it.id} ${it.c} ${it.w} ${it.tr} ${it.p ?? ""} ${it.s} ${it.ex ?? ""} ${it.ext ?? ""} ${it.tip ?? ""} ${extraText}`;
+  return normalizeSearchText(combined);
+}
+
+function getOrCreateIndexState(bundle: LexiconBundle): SearchIndexState {
+  const existing = searchIndexStateCache.get(bundle);
+  if (existing && existing.entries.length === bundle.items.length) {
+    return existing;
+  }
+  const fresh: SearchIndexState = {
+    entries: new Array<string>(bundle.items.length),
+    nextIndex: 0,
+    done: false,
+    scheduled: false,
+  };
+  searchIndexStateCache.set(bundle, fresh);
+  return fresh;
+}
 
 export function buildSearchIndex(bundle: LexiconBundle): string[] {
-  const cached = searchIndexCache.get(bundle);
-  if (cached && cached.length === bundle.items.length) {
-    return cached;
+  const state = getOrCreateIndexState(bundle);
+  if (state.done) {
+    return state.entries;
   }
 
   const items = bundle.items;
-  const index = new Array<string>(items.length);
-  for (let i = 0; i < items.length; i += 1) {
-    const it = items[i];
-    const extraText = it.exs
-      ? it.exs
-          .map((e) => `${e.en} ${e.tr} ${e.l ?? ""} ${e.n ?? ""} ${e.bad ?? ""} ${e.good ?? ""}`)
-          .join(" ")
-      : "";
-    const combined = `${it.id} ${it.c} ${it.w} ${it.tr} ${it.p ?? ""} ${it.s} ${it.ex ?? ""} ${it.ext ?? ""} ${it.tip ?? ""} ${extraText}`;
-    index[i] = normalizeSearchText(combined);
+  for (let i = state.nextIndex; i < items.length; i += 1) {
+    state.entries[i] = indexLexiconItem(items[i]);
   }
-
-  searchIndexCache.set(bundle, index);
-  return index;
+  state.nextIndex = items.length;
+  state.done = true;
+  state.scheduled = false;
+  return state.entries;
 }
 
 export const LEXICON_DATA_REV = "2026-12-08-phrases-v1";
@@ -102,6 +130,81 @@ const LEXICON_BUNDLE_URL = `/data/ingilizce-lexicon.v1.json?rev=${LEXICON_DATA_R
 const LEXICON_CACHE_NAME = "ingilizce-lexicon-v1";
 
 let bundlePromise: Promise<LexiconBundle> | null = null;
+
+interface IdleDeadlineLike {
+  timeRemaining: () => number;
+}
+
+/**
+ * 9.452 kayıtlık NFD arama dizinini <=5 ms'lik zaman dilimlerine bölerek
+ * yalnızca tarayıcı gerçekten boştayken hazırlar; kart/ekran animasyonlarını
+ * hiçbir zaman bloklamaz.
+ */
+function scheduleSearchIndexWarmup(bundle: LexiconBundle): void {
+  if (typeof window === "undefined") return;
+  const state = getOrCreateIndexState(bundle);
+  if (state.done || state.scheduled) return;
+  state.scheduled = true;
+
+  const items = bundle.items;
+  const w = window as unknown as {
+    requestIdleCallback?: (
+      cb: (deadline: IdleDeadlineLike) => void
+    ) => number;
+  };
+
+  const SLICE_BUDGET_MS = 5;
+  const BATCH_SIZE = 48;
+
+  const scheduleNext = () => {
+    if (state.done) {
+      state.scheduled = false;
+      return;
+    }
+    if (typeof w.requestIdleCallback === "function") {
+      w.requestIdleCallback(runSlice);
+    } else {
+      window.setTimeout(() => runSlice(undefined), 80);
+    }
+  };
+
+  const runSlice = (deadline?: IdleDeadlineLike) => {
+    if (state.done) {
+      state.scheduled = false;
+      return;
+    }
+    const start =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
+
+    while (state.nextIndex < items.length) {
+      const end = Math.min(items.length, state.nextIndex + BATCH_SIZE);
+      for (let i = state.nextIndex; i < end; i += 1) {
+        state.entries[i] = indexLexiconItem(items[i]);
+      }
+      state.nextIndex = end;
+
+      const elapsed =
+        (typeof performance !== "undefined" ? performance.now() : Date.now()) -
+        start;
+      const remaining = deadline
+        ? deadline.timeRemaining()
+        : SLICE_BUDGET_MS - elapsed;
+      if (elapsed >= SLICE_BUDGET_MS || remaining <= 2) {
+        break;
+      }
+    }
+
+    if (state.nextIndex >= items.length) {
+      state.done = true;
+      state.scheduled = false;
+    } else {
+      scheduleNext();
+    }
+  };
+
+  // İlk açılış geçişinin tamamen bitmesini bekle, ardından sessizce dilimlere başla.
+  window.setTimeout(scheduleNext, 1200);
+}
 
 function validateLexiconBundle(data: unknown): LexiconBundle {
   if (
@@ -113,7 +216,9 @@ function validateLexiconBundle(data: unknown): LexiconBundle {
     throw new Error("Sözlük verisi beklenen v1 biçiminde değil.");
   }
   const bundle = data as LexiconBundle;
-  buildSearchIndex(bundle);
+  // Açılış animasyonunu ve aktif etkileşimleri bloklamadan 9.452 kayıtlık NFD arama
+  // dizinini küçük boşta (idle) dilimlerle hazırla; erken aramada filterLexicon kalanı anında tamamlar.
+  scheduleSearchIndexWarmup(bundle);
   return bundle;
 }
 

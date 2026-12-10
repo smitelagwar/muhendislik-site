@@ -1,4 +1,12 @@
 import {
+  classifyUtterance,
+  encodePhonemesToIds,
+  masterPcmToWav,
+  planVitsScales,
+  prepareTextForPhonemizer,
+  refinePhonemesForTeaching,
+} from "./speech-pronunciation";
+import {
   ALL_DOWNLOADABLE_LOCAL_NEURAL_VOICES,
   DOWNLOADABLE_LOCAL_NEURAL_VOICES,
   LOCAL_NEURAL_TR_VOICES,
@@ -15,8 +23,17 @@ export interface LocalNeuralDownloadProgress {
   percent: number;
 }
 
+export interface LocalNeuralSynthesisResult {
+  blob: Blob;
+  resolvedVoiceId: string;
+  lengthScale: number;
+  durationMs: number;
+  voicedDurationMs: number;
+}
+
 export const PIPER_WASM_PATHS = {
   onnxWasm: "/piper-wasm/",
+  piperModule: "/piper-wasm/piper_phonemize.mjs",
   piperWasm: "/piper-wasm/piper_phonemize.wasm",
   piperData: "/piper-wasm/piper_phonemize.data",
 } as const;
@@ -25,18 +42,61 @@ const PIPER_RUNTIME_CACHE_NAME = "piper-wasm-runtime-v1";
 const PIPER_RUNTIME_ASSETS = [
   "/piper-wasm/ort-wasm-simd-threaded.mjs",
   "/piper-wasm/ort-wasm-simd-threaded.wasm",
+  "/piper-wasm/piper_phonemize.mjs",
   "/piper-wasm/piper_phonemize.wasm",
   "/piper-wasm/piper_phonemize.data",
 ] as const;
 
-type PiperModule = typeof import("@mintplex-labs/piper-tts-web");
+const MAX_CHUNK_LENGTH = 400;
 
-let piperModulePromise: Promise<PiperModule> | null = null;
+interface PiperModelConfig {
+  audio: {
+    sample_rate: number;
+  };
+  espeak: {
+    voice: string;
+  };
+  inference: {
+    noise_scale: number;
+    length_scale: number;
+    noise_w: number;
+  };
+  phoneme_id_map: Record<string, number[]>;
+  speaker_id_map?: Record<string, number>;
+}
+
+interface PhonemizeOutput {
+  phonemes?: string[];
+  phoneme_ids?: number[];
+}
+
+type CreatePiperPhonemizeFn = (opts: {
+  print: (data: string) => void;
+  printErr: (message: string) => void;
+  locateFile: (url: string) => string;
+}) => Promise<{ callMain: (args: string[]) => void }>;
+
+type OrtModule = typeof import("onnxruntime-web/wasm");
+type OrtInferenceSession = Awaited<
+  ReturnType<OrtModule["InferenceSession"]["create"]>
+>;
+
+interface NativePiperSession {
+  voiceId: string;
+  ort: OrtModule;
+  ortSession: OrtInferenceSession;
+  modelConfig: PiperModelConfig;
+  createPiperPhonemize: CreatePiperPhonemizeFn;
+}
+
+type PiperMetaModule = typeof import("@mintplex-labs/piper-tts-web");
+
+let piperMetaPromise: Promise<PiperMetaModule> | null = null;
+let phonemizerLoaderPromise: Promise<CreatePiperPhonemizeFn> | null = null;
+let ortLoaderPromise: Promise<OrtModule> | null = null;
+
 const MAX_CACHED_SESSIONS = 2;
-const sessionCache = new Map<
-  string,
-  Promise<InstanceType<PiperModule["TtsSession"]>>
->();
+const sessionCache = new Map<string, Promise<NativePiperSession>>();
 let inferenceChain: Promise<unknown> = Promise.resolve();
 const activeDownloads = new Map<string, Promise<void>>();
 const storageListeners = new Set<() => void>();
@@ -67,11 +127,62 @@ export function isLocalNeuralSupported(): boolean {
   );
 }
 
-async function loadPiperModule(): Promise<PiperModule> {
-  if (!piperModulePromise) {
-    piperModulePromise = import("@mintplex-labs/piper-tts-web");
+async function loadPiperMetaModule(): Promise<PiperMetaModule> {
+  if (!piperMetaPromise) {
+    piperMetaPromise = import("@mintplex-labs/piper-tts-web");
   }
-  return piperModulePromise;
+  return piperMetaPromise;
+}
+
+async function loadPhonemizerFactory(): Promise<CreatePiperPhonemizeFn> {
+  if (!phonemizerLoaderPromise) {
+    phonemizerLoaderPromise = (
+      import(/* webpackIgnore: true */ PIPER_WASM_PATHS.piperModule) as Promise<{
+        createPiperPhonemize?: CreatePiperPhonemizeFn;
+      }>
+    )
+      .then((mod) => {
+        if (typeof mod.createPiperPhonemize !== "function") {
+          throw new Error("Yerel fonemleştirici modülü başlatılamadı.");
+        }
+        return mod.createPiperPhonemize;
+      })
+      .catch((err: unknown) => {
+        phonemizerLoaderPromise = null;
+        throw err;
+      });
+  }
+  return phonemizerLoaderPromise;
+}
+
+async function loadOrtModule(): Promise<OrtModule> {
+  if (!ortLoaderPromise) {
+    ortLoaderPromise = import("onnxruntime-web/wasm")
+      .then((raw) => {
+        const ort = (
+          "default" in raw && raw.default ? raw.default : raw
+        ) as OrtModule;
+        if (ort.env) {
+          if ("allowLocalModels" in ort.env) {
+            (ort.env as { allowLocalModels?: boolean }).allowLocalModels = false;
+          }
+          if (ort.env.wasm) {
+            const canUseThreads =
+              typeof self !== "undefined" && Boolean(self.crossOriginIsolated);
+            ort.env.wasm.numThreads = canUseThreads
+              ? Math.max(1, Math.min(4, navigator.hardwareConcurrency || 2))
+              : 1;
+            ort.env.wasm.wasmPaths = PIPER_WASM_PATHS.onnxWasm;
+          }
+        }
+        return ort;
+      })
+      .catch((err: unknown) => {
+        ortLoaderPromise = null;
+        throw err;
+      });
+  }
+  return ortLoaderPromise;
 }
 
 /**
@@ -88,9 +199,47 @@ export function sanitizeTextForLocalNeural(raw: string): string {
     .trim();
 }
 
+function splitIntoChunks(text: string, maxLength = MAX_CHUNK_LENGTH): string[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  if (trimmed.length <= maxLength) return [trimmed];
+
+  const sentences = trimmed.match(/[^.!?…\n]+[.!?…]*\s*/g) ?? [trimmed];
+  const chunks: string[] = [];
+  let current = "";
+  const pushCurrent = () => {
+    const c = current.trim();
+    if (c) chunks.push(c);
+    current = "";
+  };
+
+  for (const sentence of sentences) {
+    if ((current + sentence).length > maxLength) pushCurrent();
+    if (sentence.length > maxLength) {
+      let piece = "";
+      for (const word of sentence.split(/\s+/)) {
+        if ((piece + " " + word).trim().length > maxLength) {
+          const p = piece.trim();
+          if (p) chunks.push(p);
+          piece = word;
+        } else {
+          piece = piece ? `${piece} ${word}` : word;
+        }
+      }
+      current = piece;
+    } else {
+      current += sentence;
+    }
+  }
+  pushCurrent();
+  return chunks;
+}
+
 async function getOpfsPiperDir(): Promise<FileSystemDirectoryHandle> {
   if (!isLocalNeuralSupported()) {
-    throw new Error("Bu tarayıcı yerel çevrimdışı ses depolamayı (OPFS) desteklemiyor.");
+    throw new Error(
+      "Bu tarayıcı yerel çevrimdışı ses depolamayı (OPFS) desteklemiyor."
+    );
   }
   const root = await navigator.storage.getDirectory();
   return root.getDirectoryHandle("piper", { create: true });
@@ -107,11 +256,15 @@ async function writeOpfsFile(filename: string, blob: Blob): Promise<void> {
   }
 }
 
+async function readOpfsFile(filename: string): Promise<File> {
+  const dir = await getOpfsPiperDir();
+  const fileHandle = await dir.getFileHandle(filename);
+  return fileHandle.getFile();
+}
+
 async function readOpfsFileSize(filename: string): Promise<number | null> {
   try {
-    const dir = await getOpfsPiperDir();
-    const fileHandle = await dir.getFileHandle(filename);
-    const file = await fileHandle.getFile();
+    const file = await readOpfsFile(filename);
     return file.size;
   } catch {
     return null;
@@ -186,10 +339,8 @@ export async function listStoredLocalNeuralVoices(): Promise<string[]> {
   try {
     const dir = await getOpfsPiperDir();
     const files = new Map<string, number>();
-    const dirWithEntries = dir as FileSystemDirectoryHandle & {
-      entries: () => AsyncIterable<[string, FileSystemHandle]>;
-    };
-    const iter = dirWithEntries.entries();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const iter = (dir as any).entries() as AsyncIterable<[string, FileSystemHandle]>;
     for await (const [name, handle] of iter) {
       if (handle.kind === "file") {
         const file = await (handle as FileSystemFileHandle).getFile();
@@ -201,7 +352,6 @@ export async function listStoredLocalNeuralVoices(): Promise<string[]> {
     for (const voice of ALL_DOWNLOADABLE_LOCAL_NEURAL_VOICES) {
       const onnxSize = files.get(`${voice.id}.onnx`) ?? 0;
       const jsonSize = files.get(`${voice.id}.onnx.json`) ?? 0;
-      // Yarım kalmış indirmeleri hazır sayma (geçerli model > 5 MB + json > 100 B)
       if (onnxSize > 5 * 1024 * 1024 && jsonSize > 100) {
         storedIds.push(voice.id);
       }
@@ -230,9 +380,7 @@ export async function isLocalNeuralVoiceStored(voiceId: string): Promise<boolean
   return onnxSize > 5 * 1024 * 1024 && jsonSize > 100;
 }
 
-async function createAndCacheSession(
-  voiceId: string
-): Promise<InstanceType<PiperModule["TtsSession"]>> {
+async function createAndCacheSession(voiceId: string): Promise<NativePiperSession> {
   const existing = sessionCache.get(voiceId);
   if (existing) {
     sessionCache.delete(voiceId);
@@ -246,29 +394,183 @@ async function createAndCacheSession(
     sessionCache.delete(oldestKey);
   }
 
-  const mod = await loadPiperModule();
-  // Upstream singleton alanını sıfırlayarak aynı anda hem EN hem TR oturumu
-  // (en fazla 2 oturum) bellekten yeniden yüklemesiz çalıştır.
-  mod.TtsSession._instance = null;
+  const sessionPromise = (async (): Promise<NativePiperSession> => {
+    const [createPiperPhonemize, ort, configFile, modelFile] = await Promise.all([
+      loadPhonemizerFactory(),
+      loadOrtModule(),
+      readOpfsFile(`${voiceId}.onnx.json`),
+      readOpfsFile(`${voiceId}.onnx`),
+    ]);
 
-  const sessionPromise = mod.TtsSession.create({
-    voiceId: voiceId as Parameters<typeof mod.TtsSession.create>[0]["voiceId"],
-    wasmPaths: { ...PIPER_WASM_PATHS },
-  })
-    .then((session) => {
-      mod.TtsSession._instance = null;
-      return session;
-    })
-    .catch((err: unknown) => {
-      if (sessionCache.get(voiceId) === sessionPromise) {
-        sessionCache.delete(voiceId);
-      }
-      mod.TtsSession._instance = null;
-      throw err;
+    const modelConfig = JSON.parse(await configFile.text()) as PiperModelConfig;
+    const modelBuffer = await modelFile.arrayBuffer();
+    const ortSession = await ort.InferenceSession.create(modelBuffer, {
+      executionProviders: ["wasm"],
     });
+
+    return {
+      voiceId,
+      ort,
+      ortSession,
+      modelConfig,
+      createPiperPhonemize,
+    };
+  })().catch((err: unknown) => {
+    if (sessionCache.get(voiceId) === sessionPromise) {
+      sessionCache.delete(voiceId);
+    }
+    throw err;
+  });
 
   sessionCache.set(voiceId, sessionPromise);
   return sessionPromise;
+}
+
+async function phonemizeChunk(
+  session: NativePiperSession,
+  text: string
+): Promise<PhonemizeOutput> {
+  const input = JSON.stringify([{ text: text.trim() }]);
+  return new Promise<PhonemizeOutput>((resolve, reject) => {
+    let settled = false;
+    void session
+      .createPiperPhonemize({
+        print: (data) => {
+          if (settled) return;
+          try {
+            const parsed = JSON.parse(data) as PhonemizeOutput;
+            settled = true;
+            resolve(parsed);
+          } catch (err) {
+            settled = true;
+            reject(err);
+          }
+        },
+        printErr: (message) => {
+          if (!settled && message && message.trim()) {
+            settled = true;
+            reject(new Error(message));
+          }
+        },
+        locateFile: (url) => {
+          if (url.endsWith(".wasm")) return PIPER_WASM_PATHS.piperWasm;
+          if (url.endsWith(".data")) return PIPER_WASM_PATHS.piperData;
+          return url;
+        },
+      })
+      .then((mod) => {
+        mod.callMain([
+          "-l",
+          session.modelConfig.espeak.voice,
+          "--input",
+          input,
+          "--espeak_data",
+          "/espeak-ng-data",
+        ]);
+      })
+      .catch((err) => {
+        if (!settled) {
+          settled = true;
+          reject(err);
+        }
+      });
+  });
+}
+
+async function inferChunkPcm(
+  session: NativePiperSession,
+  chunkText: string,
+  lang: TtsSpeechLang,
+  requestedRate: number,
+  partOfSpeech?: string
+): Promise<{ pcm: Float32Array; lengthScale: number }> {
+  const initialKind = classifyUtterance(chunkText);
+  const phonemizerInput = prepareTextForPhonemizer(
+    chunkText,
+    initialKind,
+    lang
+  );
+  const utteranceKind = classifyUtterance(phonemizerInput);
+  const rawResult = await phonemizeChunk(session, phonemizerInput);
+
+  const rawPhonemes = Array.isArray(rawResult.phonemes) ? rawResult.phonemes : [];
+  const refinedPhonemes = refinePhonemesForTeaching(
+    phonemizerInput,
+    lang,
+    rawPhonemes,
+    utteranceKind,
+    partOfSpeech
+  );
+
+  let phonemeIds: number[] = [];
+  if (
+    refinedPhonemes.length > 0 &&
+    session.modelConfig.phoneme_id_map &&
+    Object.keys(session.modelConfig.phoneme_id_map).length > 0
+  ) {
+    phonemeIds = encodePhonemesToIds(
+      refinedPhonemes,
+      session.modelConfig.phoneme_id_map
+    );
+  }
+  if (phonemeIds.length < 3 && Array.isArray(rawResult.phoneme_ids)) {
+    phonemeIds = rawResult.phoneme_ids;
+  }
+  if (phonemeIds.length === 0) {
+    throw new Error("Seslendirilecek metin için fonem üretilemedi.");
+  }
+
+  const scales = planVitsScales({
+    baseNoiseScale: session.modelConfig.inference?.noise_scale ?? 0.667,
+    baseLengthScale: session.modelConfig.inference?.length_scale ?? 1,
+    baseNoiseW: session.modelConfig.inference?.noise_w ?? 0.8,
+    utteranceKind,
+    phonemeCount: refinedPhonemes.length || Math.max(1, Math.floor(phonemeIds.length / 2)),
+    requestedRate,
+    lang,
+  });
+
+  const ort = session.ort;
+  const inputTensor = new ort.Tensor(
+    "int64",
+    BigInt64Array.from(phonemeIds, (id) => BigInt(id)),
+    [1, phonemeIds.length]
+  );
+  const lengthsTensor = new ort.Tensor(
+    "int64",
+    BigInt64Array.from([BigInt(phonemeIds.length)]),
+    [1]
+  );
+  const scalesTensor = new ort.Tensor(
+    "float32",
+    new Float32Array([scales.noiseScale, scales.lengthScale, scales.noiseW]),
+    [3]
+  );
+
+  const feeds: Record<string, InstanceType<OrtModule["Tensor"]>> = {
+    input: inputTensor,
+    input_lengths: lengthsTensor,
+    scales: scalesTensor,
+  };
+
+  if (
+    session.modelConfig.speaker_id_map &&
+    Object.keys(session.modelConfig.speaker_id_map).length > 0
+  ) {
+    feeds.sid = new ort.Tensor("int64", BigInt64Array.from([BigInt(0)]), [1]);
+  }
+
+  const outputs = await session.ortSession.run(feeds);
+  const outputTensor = outputs.output;
+  if (!outputTensor || !outputTensor.data) {
+    throw new Error("Yerel yapay zekâ ses üretimi boş döndü.");
+  }
+  const pcm =
+    outputTensor.data instanceof Float32Array
+      ? outputTensor.data
+      : Float32Array.from(outputTensor.data as ArrayLike<number>);
+
+  return { pcm, lengthScale: scales.lengthScale };
 }
 
 export async function downloadLocalNeuralVoice(
@@ -276,7 +578,9 @@ export async function downloadLocalNeuralVoice(
   onProgress?: (progress: LocalNeuralDownloadProgress) => void
 ): Promise<void> {
   if (!isLocalNeuralSupported()) {
-    throw new Error("Bu tarayıcı yerel çevrimdışı yapay zekâ seslerini desteklemiyor.");
+    throw new Error(
+      "Bu tarayıcı yerel çevrimdışı yapay zekâ seslerini desteklemiyor."
+    );
   }
 
   const existingDownload = activeDownloads.get(voiceId);
@@ -285,7 +589,7 @@ export async function downloadLocalNeuralVoice(
   }
 
   const task = (async () => {
-    const mod = await loadPiperModule();
+    const mod = await loadPiperMetaModule();
     const modelPath = mod.PATH_MAP[voiceId as keyof typeof mod.PATH_MAP];
     if (!modelPath) {
       throw new Error(`Desteklenmeyen yerel ses modeli: ${voiceId}`);
@@ -293,7 +597,7 @@ export async function downloadLocalNeuralVoice(
 
     const alreadyStored = await isLocalNeuralVoiceStored(voiceId);
 
-    // 1) Yerel WASM çalışma zamanını çevrimdışı için önbelleğe al (0..15%)
+    // 1) Yerel WASM + phonemizer çalışma zamanını çevrimdışı için önbelleğe al (0..15%)
     onProgress?.({
       voiceId,
       stage: "runtime",
@@ -332,14 +636,16 @@ export async function downloadLocalNeuralVoice(
       });
 
       if (onnxBlob.size < 5 * 1024 * 1024) {
-        throw new Error("İndirilen ses modeli eksik görünüyor. Lütfen tekrar dene.");
+        throw new Error(
+          "İndirilen ses modeli eksik görünüyor. Lütfen tekrar dene."
+        );
       }
 
       await writeOpfsFile(`${voiceId}.onnx`, onnxBlob);
     }
 
-    // 2) Oturumu çevrimiçiyken bir kez ısındır ki lazy-loaded eSpeak/ONNX JS
-    // parçaları da tarayıcı ve Service Worker önbelleğine kesin olarak yerleşsin.
+    // 2) Oturumu çevrimiçiyken bir kez ısındır ki eSpeak + ONNX parçaları
+    // çevrimdışı kullanımda anında hazır olsun.
     onProgress?.({
       voiceId,
       stage: "runtime",
@@ -384,14 +690,7 @@ export async function removeLocalNeuralVoice(voiceId: string): Promise<void> {
     // Dosya zaten yoksa sessiz geçilir.
   }
 
-  if (sessionCache.delete(voiceId)) {
-    try {
-      const mod = await loadPiperModule();
-      mod.TtsSession._instance = null;
-    } catch {
-      // Sessiz geçilir.
-    }
-  }
+  sessionCache.delete(voiceId);
   notifyStorageListeners();
 }
 
@@ -399,13 +698,11 @@ async function getOrCreateSession(
   voiceId: string,
   onProgress?: (progress: LocalNeuralDownloadProgress) => void,
   allowAutoDownload = true
-): Promise<InstanceType<PiperModule["TtsSession"]>> {
+): Promise<NativePiperSession> {
   const ready = await isLocalNeuralVoiceStored(voiceId);
   if (!ready) {
     if (!allowAutoDownload) {
-      throw new Error(
-        "Seçili çevrimdışı ses paketi cihazda yüklü değil."
-      );
+      throw new Error("Seçili çevrimdışı ses paketi cihazda yüklü değil.");
     }
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       throw new Error(
@@ -414,7 +711,6 @@ async function getOrCreateSession(
     }
     await downloadLocalNeuralVoice(voiceId, onProgress);
   } else {
-    // Model cihazda hazır; WASM çalışma zamanı önbelleğini arka planda garantile.
     void warmPiperRuntimeCache();
   }
 
@@ -422,16 +718,18 @@ async function getOrCreateSession(
 }
 
 /**
- * Verilen İngilizce veya Türkçe metni tarayıcı içi Piper ONNX/WASM ile %100 yerel
- * WAV sesine dönüştürür. Eşzamanlı ONNX çağrılarını sıraya alarak kararlılık sağlar.
+ * Verilen İngilizce veya Türkçe metni tarayıcı içi Piper VITS ONNX/WASM ile
+ * %100 yerel, öğretmen tonlamalı ve stüdyo mastering'li WAV sesine dönüştürür.
  */
 export async function synthesizeWithLocalNeural(
   text: string,
   voicePreference: string,
   lang: TtsSpeechLang,
   onProgress?: (progress: LocalNeuralDownloadProgress) => void,
-  allowAutoDownload = true
-): Promise<{ blob: Blob; resolvedVoiceId: string }> {
+  allowAutoDownload = true,
+  requestedRate = 1,
+  partOfSpeech?: string
+): Promise<LocalNeuralSynthesisResult> {
   const clean = sanitizeTextForLocalNeural(text);
   if (!clean) {
     throw new Error("Seslendirilecek metin boş.");
@@ -449,20 +747,62 @@ export async function synthesizeWithLocalNeural(
           await listStoredLocalNeuralEnglishVoices()
         );
 
-  const runTask = async (): Promise<{ blob: Blob; resolvedVoiceId: string }> => {
+  const runTask = async (): Promise<LocalNeuralSynthesisResult> => {
     const session = await getOrCreateSession(
       resolvedVoiceId,
       onProgress,
       allowAutoDownload
     );
-    const rawBlob = await session.predict(clean);
-    const buf = await rawBlob.arrayBuffer();
-    if (buf.byteLength <= 44) {
+    const sampleRate = session.modelConfig.audio?.sample_rate || 22050;
+    const chunks = splitIntoChunks(clean);
+    if (chunks.length === 0) {
+      throw new Error("Seslendirilecek metin boş.");
+    }
+
+    const pcms: Float32Array[] = [];
+    let lastLengthScale = 1;
+    for (const chunk of chunks) {
+      const { pcm, lengthScale } = await inferChunkPcm(
+        session,
+        chunk,
+        lang,
+        requestedRate,
+        partOfSpeech
+      );
+      pcms.push(pcm);
+      lastLengthScale = lengthScale;
+    }
+
+    let merged: Float32Array;
+    if (pcms.length === 1) {
+      merged = pcms[0];
+    } else {
+      const pauseSamples = Math.round(0.14 * sampleRate);
+      const totalLen =
+        pcms.reduce((acc, p) => acc + p.length, 0) +
+        pauseSamples * (pcms.length - 1);
+      merged = new Float32Array(totalLen);
+      let offset = 0;
+      for (let i = 0; i < pcms.length; i += 1) {
+        merged.set(pcms[i], offset);
+        offset += pcms[i].length;
+        if (i < pcms.length - 1) {
+          offset += pauseSamples;
+        }
+      }
+    }
+
+    const mastered = masterPcmToWav(merged, sampleRate);
+    if (mastered.wavBuffer.byteLength <= 44) {
       throw new Error("Yerel yapay zekâ ses üretimi boş döndü.");
     }
+
     return {
-      blob: new Blob([buf], { type: "audio/wav" }),
+      blob: new Blob([mastered.wavBuffer], { type: "audio/wav" }),
       resolvedVoiceId,
+      lengthScale: lastLengthScale,
+      durationMs: mastered.totalDurationMs,
+      voicedDurationMs: mastered.voicedDurationMs,
     };
   };
 

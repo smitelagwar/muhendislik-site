@@ -27,7 +27,9 @@ const DB_VERSION = 1;
 const STORE_NAME = "kv";
 const SNAPSHOT_KEY = "snapshot";
 const LS_FALLBACK_KEY = "ingilizce-studyo-v1:snapshot";
-const PERSIST_DEBOUNCE_MS = 120;
+// 380ms'lik kart çıkış animasyonunun ortasında senkron JSON.stringify takılması yaratmamak için
+// animasyon bittikten sonra (520ms) boşta yazar; sayfa kapanırken (pagehide/hidden) anında yazar.
+const PERSIST_DEBOUNCE_MS = 520;
 export const MAX_UNDO_ENTRIES = 20;
 
 export const DEFAULT_ENGLISH_SETTINGS: EnglishSettings = {
@@ -47,6 +49,7 @@ export const DEFAULT_ENGLISH_SETTINGS: EnglishSettings = {
   listeningSpeakTurkish: true,
   listeningSpeakExample: true,
   exampleLayout: "carousel",
+  sentenceReadingMode: "color-sync",
 };
 
 export function createDefaultDeckCursors(): DeckCursorMap {
@@ -140,6 +143,11 @@ export function normalizeSettings(
         ? true
         : Boolean(raw.listeningSpeakExample),
     exampleLayout: raw.exampleLayout === "list" ? "list" : "carousel",
+    sentenceReadingMode:
+      raw.sentenceReadingMode === "sync-only" ||
+      raw.sentenceReadingMode === "off"
+        ? raw.sentenceReadingMode
+        : "color-sync",
   };
 }
 
@@ -158,12 +166,17 @@ export function normalizeDeckCursors(
   return base;
 }
 
+let cachedDbPromise: Promise<IDBDatabase | null> | null = null;
+
 function openDatabase(): Promise<IDBDatabase | null> {
   if (typeof window === "undefined" || typeof window.indexedDB === "undefined") {
     return Promise.resolve(null);
   }
+  if (cachedDbPromise) {
+    return cachedDbPromise;
+  }
 
-  return new Promise((resolve) => {
+  cachedDbPromise = new Promise((resolve) => {
     try {
       const request = window.indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = () => {
@@ -172,13 +185,32 @@ function openDatabase(): Promise<IDBDatabase | null> {
           db.createObjectStore(STORE_NAME);
         }
       };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => resolve(null);
-      request.onblocked = () => resolve(null);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => {
+          db.close();
+          cachedDbPromise = null;
+        };
+        db.onclose = () => {
+          cachedDbPromise = null;
+        };
+        resolve(db);
+      };
+      request.onerror = () => {
+        cachedDbPromise = null;
+        resolve(null);
+      };
+      request.onblocked = () => {
+        cachedDbPromise = null;
+        resolve(null);
+      };
     } catch {
+      cachedDbPromise = null;
       resolve(null);
     }
   });
+
+  return cachedDbPromise;
 }
 
 async function readIdbSnapshot(): Promise<PersistedSnapshot | null> {
@@ -195,11 +227,10 @@ async function readIdbSnapshot(): Promise<PersistedSnapshot | null> {
         resolve(result && typeof result === "object" ? result : null);
       };
       req.onerror = () => resolve(null);
-      tx.oncomplete = () => db.close();
-      tx.onerror = () => db.close();
-      tx.onabort = () => db.close();
+      tx.onerror = () => resolve(null);
+      tx.onabort = () => resolve(null);
     } catch {
-      db.close();
+      cachedDbPromise = null;
       resolve(null);
     }
   });
@@ -214,20 +245,11 @@ async function writeIdbSnapshot(snapshot: PersistedSnapshot): Promise<boolean> {
       const tx = db.transaction(STORE_NAME, "readwrite");
       const store = tx.objectStore(STORE_NAME);
       store.put(snapshot, SNAPSHOT_KEY);
-      tx.oncomplete = () => {
-        db.close();
-        resolve(true);
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve(false);
-      };
-      tx.onabort = () => {
-        db.close();
-        resolve(false);
-      };
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
     } catch {
-      db.close();
+      cachedDbPromise = null;
       resolve(false);
     }
   });
@@ -293,7 +315,8 @@ export function applyStatusMutation(
   id: string,
   status: MasteryStatus,
   cursorAdvance?: CursorAdvanceOptions,
-  now = Date.now()
+  now = Date.now(),
+  recordUndo = true
 ): ProgressMutationState {
   const prev = state.progress[id];
   const nextRecord: ProgressRecord = {
@@ -318,6 +341,14 @@ export function applyStatusMutation(
           ),
         }
       : state.deckCursor;
+
+  if (!recordUndo) {
+    return {
+      progress: nextProgress,
+      deckCursor: nextCursors,
+      undoStack: state.undoStack,
+    };
+  }
 
   const entry: UndoEntry = {
     id,
@@ -390,7 +421,8 @@ export interface UseEnglishStoreResult {
   setStatus: (
     id: string,
     status: MasteryStatus,
-    cursorAdvance?: CursorAdvanceOptions
+    cursorAdvance?: CursorAdvanceOptions,
+    options?: { recordUndo?: boolean }
   ) => void;
   setDeckCursor: (deckId: DeckId, cursor: number) => void;
   undo: () => UndoEntry | undefined;
@@ -428,12 +460,28 @@ export function useEnglishStore(): UseEnglishStoreResult {
   const dirtyRef = useRef(false);
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const flushPersist = useCallback(() => {
-    if (!hydratedRef.current) return;
+  const idleHandleRef = useRef<number | null>(null);
+
+  const cancelScheduledPersist = useCallback(() => {
     if (persistTimerRef.current !== null) {
       clearTimeout(persistTimerRef.current);
       persistTimerRef.current = null;
     }
+    if (
+      idleHandleRef.current !== null &&
+      typeof window !== "undefined" &&
+      "cancelIdleCallback" in window
+    ) {
+      (
+        window as unknown as { cancelIdleCallback: (id: number) => void }
+      ).cancelIdleCallback(idleHandleRef.current);
+      idleHandleRef.current = null;
+    }
+  }, []);
+
+  const flushPersist = useCallback(() => {
+    if (!hydratedRef.current) return;
+    cancelScheduledPersist();
     dirtyRef.current = false;
     const snapshot: PersistedSnapshot = {
       savedAt: Date.now(),
@@ -442,19 +490,38 @@ export function useEnglishStore(): UseEnglishStoreResult {
       deckCursor: stateRef.current.deckCursor,
     };
     void persistSnapshot(snapshot);
-  }, []);
+  }, [cancelScheduledPersist]);
 
   const schedulePersist = useCallback(() => {
     if (!hydratedRef.current) return;
     dirtyRef.current = true;
-    if (persistTimerRef.current !== null) {
-      clearTimeout(persistTimerRef.current);
-    }
+    cancelScheduledPersist();
     persistTimerRef.current = setTimeout(() => {
       persistTimerRef.current = null;
-      flushPersist();
+      if (
+        typeof window !== "undefined" &&
+        "requestIdleCallback" in window &&
+        document.visibilityState === "visible"
+      ) {
+        idleHandleRef.current = (
+          window as unknown as {
+            requestIdleCallback: (
+              cb: () => void,
+              opts?: { timeout: number }
+            ) => number;
+          }
+        ).requestIdleCallback(
+          () => {
+            idleHandleRef.current = null;
+            flushPersist();
+          },
+          { timeout: 600 }
+        );
+      } else {
+        flushPersist();
+      }
     }, PERSIST_DEBOUNCE_MS);
-  }, [flushPersist]);
+  }, [cancelScheduledPersist, flushPersist]);
 
   useEffect(() => {
     let cancelled = false;
@@ -513,7 +580,8 @@ export function useEnglishStore(): UseEnglishStoreResult {
     (
       id: string,
       status: MasteryStatus,
-      cursorAdvance?: CursorAdvanceOptions
+      cursorAdvance?: CursorAdvanceOptions,
+      options?: { recordUndo?: boolean }
     ) => {
       const next = applyStatusMutation(
         {
@@ -523,7 +591,9 @@ export function useEnglishStore(): UseEnglishStoreResult {
         },
         id,
         status,
-        cursorAdvance
+        cursorAdvance,
+        Date.now(),
+        options?.recordUndo ?? true
       );
 
       stateRef.current.progress = next.progress;

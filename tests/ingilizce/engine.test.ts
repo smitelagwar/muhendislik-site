@@ -4,6 +4,22 @@ import fs from "node:fs";
 import path from "node:path";
 
 import {
+  areEnglishHomophones,
+  buildAudioQuizQuestion,
+  buildAudioQuizQueue,
+  scoreAudioDistractorSimilarity,
+  toEnglishPhoneticKey,
+} from "../../src/lib/ingilizce/audio-quiz";
+import {
+  alignSelectionToTurkish,
+  alignTurkishWordToEnglish,
+  buildBidirectionalSentenceAlignment,
+  buildEnglishSelectionId,
+  isValidTurkishSuffixChain,
+  normalizeTurkish,
+  tokenizeTurkishSentence,
+} from "../../src/lib/ingilizce/turkish-alignment";
+import {
   buildDeckSession,
   computeDeckSummaries,
   findSectionStartCursor,
@@ -26,6 +42,19 @@ import {
   getSpeechSafetyTimeoutMs,
 } from "../../src/lib/ingilizce/listening";
 import {
+  CAROUSEL_SLIDE_TRANSITION,
+  computeCardExitTrajectory,
+  computeCardUndoEntry,
+  computeScreenTransitionVariants,
+  computeStackSlotPose,
+  SCREEN_VARIANTS,
+  shouldDismissSheetDrag,
+  SPRING_CARD_REVEAL,
+  SPRING_CAROUSEL_SLIDE,
+  SPRING_POPOVER,
+  SPRING_STACK_BREATHE,
+} from "../../src/lib/ingilizce/motion-presets";
+import {
   buildClozeDrills,
   getPhraseDna,
   getShortSectionLabel,
@@ -33,6 +62,11 @@ import {
   parseDialogueTurns,
 } from "../../src/lib/ingilizce/phrase-drill";
 import {
+  analyzeSentenceBlocks,
+  canAnalyzeSentenceBlocks,
+} from "../../src/lib/ingilizce/sentence-blocks";
+import {
+  computeBlockPauseMs,
   detectValidatedAudioMime,
   getNextAlternatingSpeakMode,
   getRateForSpeakMode,
@@ -43,6 +77,16 @@ import {
   SLOW_SPEAK_RATE,
 } from "../../src/lib/ingilizce/speech";
 import { sanitizeTextForLocalNeural } from "../../src/lib/ingilizce/local-neural-tts";
+import {
+  classifyUtterance,
+  encodePhonemesToIds,
+  masterPcmToWav,
+  planVitsScales,
+  prepareBrowserSpeech,
+  prepareLexiconTextForSpeech,
+  prepareTextForPhonemizer,
+  refinePhonemesForTeaching,
+} from "../../src/lib/ingilizce/speech-pronunciation";
 import {
   ALL_DOWNLOADABLE_LOCAL_NEURAL_VOICES,
   DEFAULT_LOCAL_NEURAL_TR_VOICE,
@@ -65,6 +109,18 @@ import {
   clampSlideIndex,
 } from "../../src/lib/ingilizce/sentence-slides";
 import {
+  assignImportantWordTones,
+  buildSentenceWordTimeline,
+  computeDialogueTurnWordOffsets,
+  estimateEnglishSyllables,
+  estimateEnglishWordWeight,
+  estimateSentenceDurationMs,
+  findActiveWordAtTime,
+  findWordIndexByCharOffset,
+  isImportantContentWord,
+  resolveWordReadingState,
+} from "../../src/lib/ingilizce/sentence-tracker";
+import {
   analyzeSentenceChunks,
   lookupPhraseChunk,
 } from "../../src/lib/ingilizce/phrase-chunks";
@@ -72,6 +128,18 @@ import {
   lookupEnglishWord,
   tokenizeTextChunk,
 } from "../../src/lib/ingilizce/word-lookup";
+import {
+  createNetworkTrail,
+  formatShortGloss,
+  getActiveTrailItem,
+  getWordNetwork,
+  getWordNetworkPreviewCount,
+  jumpToNetworkTrailIndex,
+  MAX_NETWORK_TRAIL_DEPTH,
+  popNetworkTrail,
+  pushNetworkTrail,
+  resolveLexiconCardForLookup,
+} from "../../src/lib/ingilizce/word-network";
 import {
   applyStatusMutation,
   applyUndoMutation,
@@ -3038,5 +3106,2009 @@ test("theme: mod doğrulama, sistem çözümleme, ayar normalizasyonu ve yedekle
   assert.equal(parsedSystem.settings?.theme, "system");
 });
 
+test("speech-pronunciation: 'ow' ve kısa kelimeler öğretmen tonlaması, doğal VITS süresi ve stüdyo mastering ile üretilir", () => {
+  // 1) Utterance sınıflandırması
+  assert.equal(classifyUtterance("ow"), "ultra-short-word");
+  assert.equal(classifyUtterance("at"), "ultra-short-word");
+  assert.equal(classifyUtterance("a"), "ultra-short-word");
+  assert.equal(classifyUtterance("abound"), "word");
+  assert.equal(classifyUtterance("let out"), "short-phrase");
+  assert.equal(
+    classifyUtterance("He let out a sharp 'ow' when the rose thorn pricked his thumb."),
+    "sentence"
+  );
 
+  // 2) Fonemleştirici metin hazırlığı (kısaltma tuzağı olmaması için yapay nokta EKLENMEZ)
+  assert.equal(prepareTextForPhonemizer("ow", "ultra-short-word"), "ow");
+  assert.equal(prepareTextForPhonemizer("abound", "word"), "abound");
+  assert.equal(prepareTextForPhonemizer("apt", "ultra-short-word"), "apt");
+  assert.equal(prepareTextForPhonemizer("Hello!", "sentence"), "Hello!");
 
+  // 3) 'ow' eSpeak /oʊ/ hatası düzeltilir -> baskılı /ˈaːʊ./
+  assert.deepEqual(
+    refinePhonemesForTeaching("ow", "en-US", ["ˈ", "o", "ʊ"], "ultra-short-word"),
+    ["ˈ", "a", "ː", "ʊ", "."]
+  );
+  assert.deepEqual(
+    refinePhonemesForTeaching("ow", "en-GB", ["ˈ", "ə", "ʊ"], "ultra-short-word"),
+    ["ˈ", "a", "ː", "ʊ", "."]
+  );
+
+  // 4) 'the' ve vurgusuz kısa kelimeler ('at', 'he', 'of', 'us') birincil vurgu kazanır
+  assert.deepEqual(
+    refinePhonemesForTeaching("the", "en-US", ["ð", "ə"], "ultra-short-word"),
+    ["ð", "ˈ", "i", "ː", "."]
+  );
+  assert.deepEqual(
+    refinePhonemesForTeaching("at", "en-US", ["æ", "t"], "ultra-short-word"),
+    ["ˈ", "æ", "t", "."]
+  );
+  assert.deepEqual(
+    refinePhonemesForTeaching("he", "en-US", ["h", "i", "ː"], "ultra-short-word"),
+    ["h", "ˈ", "i", "ː", "."]
+  );
+  assert.deepEqual(
+    refinePhonemesForTeaching("us", "en-US", ["ˌ", "ʌ", "s"], "ultra-short-word"),
+    ["ˈ", "ʌ", "s", "."]
+  );
+
+  // Cümle içinde 'ow' geçse bile cümleye zorla override uygulanmaz
+  const sentPhonemes = ["h", "i", "ː", " ", "s", "ˈ", "ɛ", "d", " ", "ˈ", "a", "ʊ", "."];
+  assert.deepEqual(
+    refinePhonemesForTeaching("He said ow.", "en-US", sentPhonemes, "sentence"),
+    sentPhonemes
+  );
+
+  // 5) Fonem ID kodlaması (BOS/PAD/EOS çerçevesi + bilinmeyen sembol güvenli atlama)
+  const sampleMap: Record<string, number[]> = {
+    "^": [1],
+    _: [0],
+    $: [2],
+    "ˈ": [120],
+    a: [14],
+    "ː": [122],
+    "ʊ": [100],
+    ".": [10],
+  };
+  assert.deepEqual(encodePhonemesToIds(["ˈ", "a", "ː", "ʊ", "."], sampleMap), [
+    1, 0, 120, 0, 14, 0, 122, 0, 100, 0, 10, 0, 2,
+  ]);
+  assert.deepEqual(encodePhonemesToIds(["ˈ", "a", "UNKNOWN", "."], sampleMap), [
+    1, 0, 120, 0, 14, 0, 10, 0, 2,
+  ]);
+
+  // 6) VITS süre ölçekleme (normal ve yavaş tıklamada doğal artış)
+  const owNormal = planVitsScales({
+    baseNoiseScale: 0.667,
+    baseLengthScale: 1,
+    baseNoiseW: 0.8,
+    utteranceKind: "ultra-short-word",
+    phonemeCount: 5,
+    requestedRate: 1,
+    lang: "en-US",
+  });
+  const owSlow = planVitsScales({
+    baseNoiseScale: 0.667,
+    baseLengthScale: 1,
+    baseNoiseW: 0.8,
+    utteranceKind: "ultra-short-word",
+    phonemeCount: 5,
+    requestedRate: SLOW_SPEAK_RATE,
+    lang: "en-US",
+  });
+  const wordNormal = planVitsScales({
+    baseNoiseScale: 0.667,
+    baseLengthScale: 1,
+    baseNoiseW: 0.8,
+    utteranceKind: "word",
+    phonemeCount: 8,
+    requestedRate: 1,
+    lang: "en-US",
+  });
+  const sentNormal = planVitsScales({
+    baseNoiseScale: 0.667,
+    baseLengthScale: 1,
+    baseNoiseW: 0.8,
+    utteranceKind: "sentence",
+    phonemeCount: 40,
+    requestedRate: 1,
+    lang: "en-US",
+  });
+  assert.ok(owNormal.lengthScale >= 1.4, `ow normal lengthScale >= 1.4 olmalı: ${owNormal.lengthScale}`);
+  assert.ok(owSlow.lengthScale > owNormal.lengthScale, "ow slow > ow normal olmalı");
+  assert.ok(wordNormal.lengthScale > sentNormal.lengthScale, "tek kelime cümleden daha tane tane olmalı");
+  assert.equal(sentNormal.lengthScale, 1);
+
+  // 7) Cihaz Sesi (Web Speech API) kısa kelime planlaması
+  const browserOwNormal = prepareBrowserSpeech("ow", "en-US", 1);
+  assert.equal(browserOwNormal.text, "Ow!");
+  assert.ok(browserOwNormal.rate <= 0.85);
+  const browserOwSlow = prepareBrowserSpeech("ow", "en-US", SLOW_SPEAK_RATE);
+  assert.equal(browserOwSlow.text, "Ow!");
+  assert.ok(browserOwSlow.rate < browserOwNormal.rate);
+
+  // 8) Stüdyo PCM mastering: baş/son sessizlik yastığı + RMS güçlendirme + kırpmasız WAV
+  const sr = 22050;
+  const voicedSamples = Math.round(0.25 * sr); // 250 ms hafif sesli sinüs dalgası
+  const raw = new Float32Array(voicedSamples);
+  for (let i = 0; i < voicedSamples; i += 1) {
+    raw[i] = 0.08 * Math.sin((2 * Math.PI * 240 * i) / sr);
+  }
+  const mastered = masterPcmToWav(raw, sr);
+  assert.equal(detectValidatedAudioMime(new Uint8Array(mastered.wavBuffer)), "audio/wav");
+  assert.ok(mastered.appliedGain > 1.5, `Düşük sesli kısa kelime güçlendirilmeli: ${mastered.appliedGain}`);
+  assert.ok(mastered.peakAfter <= 0.96, `Dijital kırpma olmamalı: ${mastered.peakAfter}`);
+  assert.ok(
+    mastered.totalDurationMs >= mastered.voicedDurationMs + 250,
+    `Baş+son sessizlik yastığı (~270ms) eklenmeli: total=${mastered.totalDurationMs}, voiced=${mastered.voicedDurationMs}`
+  );
+});
+
+test("audio-quiz: benzer sesli çeldiriciler, eşsesli elemesi, çok kelimeli kalıp eşleşmesi ve kuyruk kurulumu", () => {
+  // 1) Fonetik anahtar & eşsesli (homophone) tespiti
+  assert.equal(areEnglishHomophones("sea", "see"), true);
+  assert.equal(areEnglishHomophones("write", "right"), true);
+  assert.equal(areEnglishHomophones("owe", "oh"), true);
+  assert.equal(areEnglishHomophones("wear", "where"), true);
+  assert.equal(areEnglishHomophones("table", "cable"), false);
+  assert.equal(toEnglishPhoneticKey("table").endsWith("bl"), true);
+  assert.equal(toEnglishPhoneticKey("cable").endsWith("bl"), true);
+
+  // 2) Gerçek 9.452 kelimelik sözlük üzerinde "table" testi
+  const lexiconPath = path.resolve(
+    process.cwd(),
+    "public",
+    "data",
+    "ingilizce-lexicon.v1.json"
+  );
+  const fullBundle = JSON.parse(
+    fs.readFileSync(lexiconPath, "utf8")
+  ) as LexiconBundle;
+
+  const tableItem = fullBundle.items.find((i) => i.w.toLowerCase() === "table");
+  assert.ok(tableItem, "'table' sözlükte bulunmalı");
+
+  const tableQ = buildAudioQuizQuestion(tableItem, fullBundle.items, {
+    difficulty: "similar",
+    seed: 42,
+  });
+  assert.equal(tableQ.options.length, 4);
+  assert.equal(tableQ.options[tableQ.correctIndex]?.item.id, tableItem.id);
+  assert.equal(
+    tableQ.options.filter((o) => o.isCorrect).length,
+    1,
+    "Tam olarak 1 doğru şık olmalı"
+  );
+
+  const uniqueOptionWords = new Set(tableQ.options.map((o) => o.item.w.toLowerCase()));
+  assert.equal(uniqueOptionWords.size, 4, "4 seçenek benzersiz olmalı");
+
+  const distractors = tableQ.options.filter((o) => !o.isCorrect);
+  for (const d of distractors) {
+    assert.ok(!d.item.w.includes(" "), `Tek kelime için tek kelime çeldirici beklenir: ${d.item.w}`);
+    assert.ok(
+      d.similarityScore >= 55,
+      `'table' çeldiricisi güçlü ses/yazım benzerliğine sahip olmalı: ${d.item.w} (${d.similarityScore})`
+    );
+    assert.equal(areEnglishHomophones(tableItem.w, d.item.w), false);
+  }
+
+  // "table" vs "cable" veya "stable" benzerliği, ilgisiz "umbrella" benzerliğinden katbekat yüksek olmalı
+  const cableItem = fullBundle.items.find((i) => i.w.toLowerCase() === "cable");
+  const umbrellaItem = fullBundle.items.find((i) => i.w.toLowerCase() === "umbrella");
+  if (cableItem && umbrellaItem) {
+    assert.ok(
+      scoreAudioDistractorSimilarity(tableItem, cableItem) >
+        scoreAudioDistractorSimilarity(tableItem, umbrellaItem) + 35,
+      "table-cable benzerliği table-umbrella benzerliğinden belirgin yüksek olmalı"
+    );
+  }
+
+  // 3) Eşsesli (homophone) elemesi: "sea", "write", "hear" sorularında eşsesliler asla şık olmamalı
+  for (const [targetWord, forbidden] of [
+    ["sea", "see"],
+    ["write", "right"],
+    ["hear", "here"],
+    ["wear", "where"],
+  ] as const) {
+    const item = fullBundle.items.find((i) => i.w.toLowerCase() === targetWord);
+    if (!item) continue;
+    for (const seed of [1, 17, 99, 2026]) {
+      const q = buildAudioQuizQuestion(item, fullBundle.items, {
+        difficulty: "similar",
+        seed,
+      });
+      assert.equal(q.options.length, 4);
+      assert.ok(
+        !q.options.some((o) => o.item.w.toLowerCase() === forbidden),
+        `${targetWord} sorusunda eşsesli '${forbidden}' şık olarak çıkmamalı`
+      );
+    }
+  }
+
+  // 4) Çok kelimeli phrasal verb sorusunda tüm çeldiriciler çok kelimeli olmalı
+  const pvItem = fullBundle.items.find((i) => i.t === "PV" && i.w.includes(" "));
+  assert.ok(pvItem, "PV çok kelimeli kayıt bulunmalı");
+  const pvQ = buildAudioQuizQuestion(pvItem, fullBundle.items, {
+    difficulty: "similar",
+    seed: 101,
+  });
+  assert.equal(pvQ.options.length, 4);
+  for (const opt of pvQ.options) {
+    assert.ok(opt.item.w.includes(" "), `Çok kelimeli soru için çok kelimeli şık: ${opt.item.w}`);
+  }
+
+  // 5) Karışık (mixed) mod ve kuyruk kurulumu (QUICK / B2 / WEAK / 10 / 20 / 0)
+  const quick10 = buildAudioQuizQueue(fullBundle, {}, "QUICK", 10, 7);
+  assert.equal(quick10.length, 10);
+  assert.ok(
+    quick10.every((i) => ["A1", "A2", "B1", "B2"].includes(i.t)),
+    "QUICK kuyruğu A1-B2 aralığından gelmeli"
+  );
+
+  const b2Unlimited = buildAudioQuizQueue(fullBundle, {}, "B2", 0, 7);
+  assert.equal(b2Unlimited.length, fullBundle.counts.B2);
+
+  const weakQueue = buildAudioQuizQueue(
+    fullBundle,
+    {
+      [tableItem.id]: { id: tableItem.id, status: "bilmiyorum", updatedAt: BASE_TIME },
+    },
+    "WEAK",
+    20,
+    7
+  );
+  assert.equal(weakQueue.length, 1);
+  assert.equal(weakQueue[0]?.id, tableItem.id);
+});
+
+test("speech-pronunciation (9.452 tam sözlük denetimi): apt/kısaltma tuzağı, slash/dilbilgisi temizliği, POS homograph ve Türkçe okuma", () => {
+  const lexiconPath = path.resolve(
+    process.cwd(),
+    "public",
+    "data",
+    "ingilizce-lexicon.v1.json"
+  );
+  const fullBundle = JSON.parse(
+    fs.readFileSync(lexiconPath, "utf8")
+  ) as LexiconBundle;
+  assert.equal(fullBundle.items.length, 9452);
+
+  // 1) "apt" ve tüm kısaltma riskli kısa kelimelerde sonuna ASLA yapay nokta eklenmemeli
+  for (const risky of [
+    "apt",
+    "fig",
+    "art",
+    "no",
+    "sun",
+    "sat",
+    "wed",
+    "min",
+    "sec",
+    "in",
+    "pop",
+    "pro",
+    "pub",
+    "vet",
+    "vol",
+    "cap",
+    "col",
+  ]) {
+    const kind = classifyUtterance(risky);
+    assert.equal(
+      prepareTextForPhonemizer(risky, kind, "en-US"),
+      risky,
+      `Piper girişi '${risky}' sonuna nokta almamalı`
+    );
+    assert.equal(
+      prepareBrowserSpeech(risky, "en-US", 1).text,
+      risky,
+      `Cihaz Sesi girişi '${risky}' sonuna nokta almamalı`
+    );
+  }
+
+  // "apt" fonem override'ı kesinlikle /ˈæpt./ (US) ve /ˈapt./ (GB) olmalı ("apartment" değil)
+  assert.deepEqual(
+    refinePhonemesForTeaching("apt", "en-US", ["ˈ", "æ", "p", "t"], "ultra-short-word", "sıfat"),
+    ["ˈ", "æ", "p", "t", "."]
+  );
+  assert.deepEqual(
+    refinePhonemesForTeaching("apt", "en-GB", ["ˈ", "a", "p", "t"], "ultra-short-word", "sıfat"),
+    ["ˈ", "a", "p", "t", "."]
+  );
+
+  // 2) Özel slash / unvan / aksan seçimi ve dilbilgisi kalıpları
+  assert.equal(prepareLexiconTextForSpeech("a.m./A.M./am/AM", "en-US"), "A.M.");
+  assert.equal(prepareLexiconTextForSpeech("p.m./P.M./pm/PM", "en-US"), "P.M.");
+  assert.equal(classifyUtterance("A.M."), "ultra-short-word");
+  assert.equal(prepareLexiconTextForSpeech("Mr./Mr", "en-US"), "Mister");
+  assert.equal(prepareLexiconTextForSpeech("Mrs./Mrs", "en-US"), "Missus");
+  assert.equal(prepareLexiconTextForSpeech("Ms./Ms", "en-US"), "Miz");
+  assert.equal(prepareLexiconTextForSpeech("doctor/Dr./Dr", "en-US"), "doctor");
+  assert.equal(prepareLexiconTextForSpeech("OK/okay", "en-US"), "okay");
+  assert.equal(prepareLexiconTextForSpeech("color/colour", "en-US"), "color");
+  assert.equal(prepareLexiconTextForSpeech("color/colour", "en-GB"), "colour");
+  assert.equal(prepareLexiconTextForSpeech("aluminum/aluminium", "en-US"), "aluminum");
+  assert.equal(prepareLexiconTextForSpeech("aluminum/aluminium", "en-GB"), "aluminium");
+  assert.equal(prepareLexiconTextForSpeech("math/maths", "en-US"), "math");
+  assert.equal(prepareLexiconTextForSpeech("math/maths", "en-GB"), "maths");
+  assert.equal(
+    prepareLexiconTextForSpeech("driver's license/driving licence", "en-GB"),
+    "driving licence"
+  );
+  assert.equal(prepareLexiconTextForSpeech("cafe/café", "en-US"), "café");
+  assert.equal(prepareLexiconTextForSpeech("wornout/worn out/worn-out", "en-US"), "worn out");
+  assert.equal(prepareLexiconTextForSpeech("can't help + -ing", "en-US"), "can't help doing");
+  assert.equal(prepareLexiconTextForSpeech("decide to + fiil", "en-US"), "decide to do something");
+  assert.equal(prepareLexiconTextForSpeech("explain (something) to (someone)", "en-US"), "explain something to someone");
+  assert.equal(prepareLexiconTextForSpeech("whether ... or", "en-US"), "whether, or");
+  assert.equal(prepareLexiconTextForSpeech("used to vs be used to", "en-US"), "used to, versus, be used to");
+  assert.equal(prepareLexiconTextForSpeech("want + isim vs want to + fiil", "en-US"), "want something, or want to do something");
+  assert.equal(prepareBrowserSpeech("'m", "en-US", 1).text, "am");
+  assert.equal(prepareBrowserSpeech("'re", "en-US", 1).text, "are");
+  assert.equal(prepareBrowserSpeech("'s", "en-US", 1).text, "is");
+
+  // Örnek cümledeki "Ms." eSpeak için "Miz" olmalı
+  assert.equal(
+    prepareTextForPhonemizer("Ms. Rivera explained the schedule.", "sentence", "en-US"),
+    "Miz Rivera explained the schedule."
+  );
+
+  // 3) Sözcük türüne göre telaffuzu değişen (POS-aware) eşyazımlı kelimeler
+  assert.deepEqual(
+    refinePhonemesForTeaching("live", "en-US", ["l", "ˈ", "a", "ɪ", "v"], "word", "fiil"),
+    ["l", "ˈ", "ɪ", "v", "."]
+  );
+  assert.deepEqual(
+    refinePhonemesForTeaching("use", "en-US", ["j", "ˈ", "u", "ː", "s"], "ultra-short-word", "fiil"),
+    ["j", "ˈ", "u", "ː", "z", "."]
+  );
+  assert.deepEqual(
+    refinePhonemesForTeaching("close", "en-US", ["k", "l", "ˈ", "o", "ʊ", "s"], "word", "fiil"),
+    ["k", "l", "ˈ", "o", "ʊ", "z", "."]
+  );
+  assert.deepEqual(
+    refinePhonemesForTeaching("close", "en-US", ["k", "l", "ˈ", "o", "ʊ", "s"], "word", "sıfat"),
+    ["k", "l", "ˈ", "o", "ʊ", "s", "."]
+  );
+  assert.deepEqual(
+    refinePhonemesForTeaching("record", "en-US", ["ɹ", "ˈ", "ɛ", "k", "ɚ", "d"], "word", "fiil"),
+    ["ɹ", "ɪ", "k", "ˈ", "ɔ", "ː", "ɹ", "d", "."]
+  );
+  assert.deepEqual(
+    refinePhonemesForTeaching("convict", "en-US", ["k", "ˈ", "ɑ", "ː", "n", "v", "ɪ", "k", "t"], "word", "fiil / isim"),
+    ["k", "ə", "n", "v", "ˈ", "ɪ", "k", "t", "."]
+  );
+  assert.deepEqual(
+    refinePhonemesForTeaching("refund", "en-US", ["ɹ", "ᵻ", "f", "ˈ", "ʌ", "n", "d"], "word", "isim"),
+    ["ɹ", "ˈ", "i", "ː", "f", "ʌ", "n", "d", "."]
+  );
+  assert.deepEqual(
+    refinePhonemesForTeaching("duplicate", "en-US", ["d", "ˈ", "u", "ː", "p", "l", "ᵻ", "k", "ˌ", "e", "ɪ", "t"], "word", "isim"),
+    ["d", "ˈ", "u", "ː", "p", "l", "ɪ", "k", "ə", "t", "."]
+  );
+  assert.deepEqual(
+    refinePhonemesForTeaching("digest", "en-US", ["d", "a", "ɪ", "d", "ʒ", "ˈ", "ɛ", "s", "t"], "word", "isim"),
+    ["d", "ˈ", "a", "ɪ", "d", "ʒ", "ɛ", "s", "t", "."]
+  );
+  assert.deepEqual(
+    refinePhonemesForTeaching("than", "en-US", ["ð", "ɐ", "n"], "word", "bağlaç"),
+    ["ð", "ˈ", "æ", "n", "."]
+  );
+  assert.deepEqual(
+    refinePhonemesForTeaching("gonna", "en-US", ["ɡ", "ˌ", "ə", "n", "ə"], "word", "kısaltma"),
+    ["ɡ", "ˈ", "ɑ", "ː", "n", "ə", "."]
+  );
+
+  // 4) 9.452 kelimenin TAMAMINI her iki aksan ve her iki motor için doğrula
+  const turkishMetaWordRe = /\b(?:fiil|isim|cümle|şey|yalın|olumlu)\b/i;
+  for (const item of fullBundle.items) {
+    for (const lang of ["en-US", "en-GB"] as const) {
+      const phonText = prepareTextForPhonemizer(
+        item.w,
+        classifyUtterance(item.w),
+        lang
+      );
+      const browserPlan = prepareBrowserSpeech(item.w, lang, 1);
+
+      for (const [label, out] of [
+        ["Piper", phonText],
+        ["Cihaz", browserPlan.text],
+      ] as const) {
+        assert.ok(out.length > 0, `${item.id} (${item.w}) ${label} boş metin üretti`);
+        assert.ok(!out.includes("/"), `${item.id} (${item.w}) ${label} slash içeriyor: ${out}`);
+        assert.ok(!out.includes("+"), `${item.id} (${item.w}) ${label} '+' içeriyor: ${out}`);
+        assert.ok(!/[()]/.test(out), `${item.id} (${item.w}) ${label} parantez içeriyor: ${out}`);
+        assert.ok(!/\.{3}|…/.test(out), `${item.id} (${item.w}) ${label} üç nokta içeriyor: ${out}`);
+        assert.ok(
+          !turkishMetaWordRe.test(out),
+          `${item.id} (${item.w}) ${label} Türkçe dilbilgisi etiketi içeriyor: ${out}`
+        );
+        // A.M. ve P.M. dışında tek kelimelik başlık asla sonuna yapay nokta almamalı
+        if (!out.includes(" ") && out !== "A.M." && out !== "P.M.") {
+          assert.ok(
+            !out.endsWith("."),
+            `${item.id} (${item.w}) ${label} yapay nokta içeriyor: ${out}`
+          );
+        }
+      }
+    }
+
+    // 5) 9.452 Türkçe anlamın TAMAMI dinleme modu için temiz ve okunabilir olmalı
+    const trSpoken = formatTurkishMeaningForSpeech(item.tr);
+    assert.ok(trSpoken.length > 0, `${item.id} (${item.w}) Türkçe anlam okuma metni boş: ${item.tr}`);
+    assert.ok(!/[()→←…]|\.\.\./.test(trSpoken), `${item.id} Türkçe okuma kirli karakter içeriyor: ${trSpoken}`);
+    assert.ok(!/\b(?:vb|vs)\./i.test(trSpoken), `${item.id} Türkçe kısaltma açılmamış: ${trSpoken}`);
+  }
+});
+
+test("motion physics: kart çıkış yörüngesi, geri alma dönüşü, deste derinliği ve yönlü ekran geçişleri", () => {
+  // 1) Düğme ile geçiş (X / ✓) ışınlanma hissini önleyen ağırlıklı parabolik yörünge üretir
+  const rightBtn = computeCardExitTrajectory({
+    direction: 1,
+    startX: 0,
+    cardWidth: 360,
+    mode: "button",
+  });
+  const leftBtn = computeCardExitTrajectory({
+    direction: -1,
+    startX: 0,
+    cardWidth: 360,
+    mode: "button",
+  });
+  assert.ok(rightBtn.targetX >= 460);
+  assert.equal(leftBtn.targetX, -rightBtn.targetX);
+  assert.equal(leftBtn.targetRotate, -rightBtn.targetRotate);
+  assert.ok(rightBtn.peakY < 0, "Buton atışında hafif yukarı kalkış olmalı");
+  assert.ok(rightBtn.endY > 0, "Buton atışında doğal aşağı düşüş yayı olmalı");
+  assert.ok(
+    rightBtn.duration >= 0.34 && rightBtn.duration <= 0.44,
+    `Okunabilir geçiş süresi bekleniyordu: ${rightBtn.duration}`
+  );
+  assert.deepEqual(rightBtn.opacityKeyframes, [1, 0.95, 0]);
+  assert.ok(rightBtn.opacityTimes[1] >= 0.5, "Kart yolun yarısından önce görünmez olmamalı");
+
+  // 2) Sürükleme bırakıldığında yüksek hız daha seri çıkış verir ama asla anlık sıçrama yapmaz
+  const slowDrag = computeCardExitTrajectory({
+    direction: 1,
+    startX: 110,
+    releaseVelocityX: 120,
+    cardWidth: 360,
+    mode: "drag",
+  });
+  const fastFlick = computeCardExitTrajectory({
+    direction: 1,
+    startX: 180,
+    releaseVelocityX: 1400,
+    cardWidth: 360,
+    mode: "drag",
+  });
+  assert.ok(fastFlick.duration < slowDrag.duration);
+  assert.ok(fastFlick.duration >= 0.22);
+  assert.ok(fastFlick.targetRotate > slowDrag.targetRotate);
+
+  // 3) Dinleme modu yumuşak ve sakin kayma üretir
+  const listenExit = computeCardExitTrajectory({
+    direction: -1,
+    startX: 0,
+    cardWidth: 360,
+    mode: "listening",
+  });
+  assert.ok(listenExit.targetX < 0 && Math.abs(listenExit.targetX) < 200);
+  assert.ok(Math.abs(listenExit.targetRotate) <= 5);
+
+  // 4) Azaltılmış hareket (prefers-reduced-motion) minimal kayma ve sıfır dönme verir
+  const reduced = computeCardExitTrajectory({
+    direction: 1,
+    startX: 0,
+    cardWidth: 360,
+    mode: "button",
+    reducedMotion: true,
+  });
+  assert.equal(reduced.targetRotate, 0);
+  assert.equal(reduced.peakY, 0);
+  assert.equal(reduced.endY, 0);
+  assert.ok(reduced.duration <= 0.16);
+
+  // 5) Undo girişi kartın çıktığı yönden simetrik biçimde geri döner
+  const undoRight = computeCardUndoEntry(1, 380, false);
+  const undoLeft = computeCardUndoEntry(-1, 380, false);
+  assert.ok(undoRight.x > 0 && undoRight.rotate > 0);
+  assert.equal(undoLeft.x, -undoRight.x);
+  assert.equal(undoLeft.rotate, -undoRight.rotate);
+  const undoReduced = computeCardUndoEntry(1, 380, true);
+  assert.equal(undoReduced.rotate, 0);
+  assert.equal(undoReduced.y, 0);
+
+  // 6) Deste derinlik interpolasyonu sürükleme ilerledikçe (0 → 1) üst slota monoton yaklaşır
+  const slot1Idle = computeStackSlotPose(1, 0);
+  const slot1Half = computeStackSlotPose(1, 0.5);
+  const slot1Full = computeStackSlotPose(1, 1);
+  assert.ok(slot1Idle.scale < slot1Half.scale && slot1Half.scale < slot1Full.scale);
+  assert.equal(slot1Full.scale, 1);
+  assert.equal(slot1Full.y, 0);
+  assert.equal(slot1Full.opacity, 1);
+
+  const slot2Full = computeStackSlotPose(2, 1);
+  assert.deepEqual(slot2Full, slot1Idle);
+
+  // 7) Ekran geçişleri ileri (+1) ve geri (-1) navigasyonda ters yatay yön verir
+  const forward = computeScreenTransitionVariants(1);
+  const backward = computeScreenTransitionVariants(-1);
+  assert.ok(forward.initial.x > 0 && forward.exit.x < 0);
+  assert.ok(backward.initial.x < 0 && backward.exit.x > 0);
+  assert.equal(forward.animate.x, 0);
+  assert.equal(backward.animate.x, 0);
+});
+
+test("sentence-tracker: önemli kelime renklendirme, hece ağırlıklı zaman çizelgesi, diyalog ofseti ve ayar normalizasyonu", () => {
+  // 1) Hece ve ağırlık tahmini uzun içerik kelimelerine işlev kelimelerinden belirgin biçimde fazla süre verir
+  assert.equal(estimateEnglishSyllables("the"), 1);
+  assert.ok(estimateEnglishSyllables("acrobatics") >= 4);
+  assert.ok(estimateEnglishSyllables("contemporary") >= 4);
+  assert.ok(
+    estimateEnglishWordWeight("contemporary") > estimateEnglishWordWeight("the") * 2
+  );
+  assert.ok(
+    estimateEnglishWordWeight("acrobatics") > estimateEnglishWordWeight("of") * 2
+  );
+
+  // 2) Zaman çizelgesi tokenizeTextChunk ile birebir aynı kelime indekslerini ve monoton zaman aralıklarını üretir
+  const sample =
+    "Aerial acrobatics have become the centerpiece of many contemporary stage productions.";
+  const wordCount = tokenizeTextChunk(sample, false).filter((t) => t.isWord).length;
+  const timeline = buildSentenceWordTimeline(sample, {
+    totalDurationMs: 4200,
+    leadSilenceMs: 95,
+    tailSilenceMs: 175,
+  });
+
+  assert.equal(timeline.words.length, wordCount);
+  assert.equal(timeline.words[0].text, "Aerial");
+  assert.equal(timeline.words[1].text, "acrobatics");
+  assert.equal(timeline.words[timeline.words.length - 1].text, "productions");
+
+  for (let i = 0; i < timeline.words.length; i += 1) {
+    const w = timeline.words[i];
+    assert.equal(w.wordIndex, i);
+    assert.equal(sample.slice(w.charStart, w.charEnd), w.text);
+    assert.ok(w.endMs > w.startMs);
+    if (i > 0) {
+      assert.ok(w.startMs >= timeline.words[i - 1].endMs - 1);
+    }
+  }
+
+  // Uzun kelime ('contemporary') kısa işlev kelimesinden ('the') daha uzun aralık almalı
+  const theSpan = timeline.words.find((w) => w.text === "the");
+  const contempSpan = timeline.words.find((w) => w.text === "contemporary");
+  assert.ok(theSpan && contempSpan);
+  assert.ok(
+    contempSpan.endMs - contempSpan.startMs >
+      (theSpan.endMs - theSpan.startMs) * 2
+  );
+
+  // 3) Zaman ve karakter konumundan aktif kelime eşleme
+  const atStart = findActiveWordAtTime(timeline, 20);
+  assert.equal(atStart.activeWordIndex, 0);
+  assert.ok(atStart.progress > 0 && atStart.progress <= 0.1);
+
+  const midContemp = Math.round((contempSpan.startMs + contempSpan.endMs) / 2);
+  const atContemp = findActiveWordAtTime(timeline, midContemp);
+  assert.equal(atContemp.activeWordIndex, contempSpan.wordIndex);
+
+  const atEnd = findActiveWordAtTime(timeline, 9999);
+  assert.equal(atEnd.activeWordIndex, timeline.words.length - 1);
+  assert.equal(atEnd.progress, 1);
+
+  const byChar = findWordIndexByCharOffset(timeline, contempSpan.charStart + 2);
+  assert.equal(byChar.activeWordIndex, contempSpan.wordIndex);
+  assert.ok(byChar.progress > 0.5 && byChar.progress <= 1);
+
+  // 4) Hız yavaşladıkça tahmini okuma süresi uzar
+  const normalDur = estimateSentenceDurationMs(sample, 1);
+  const slowDur = estimateSentenceDurationMs(sample, 0.68);
+  assert.ok(slowDur > normalDur * 1.35);
+
+  // 5) Önemli kelime renk ataması: hedef kelime 'target', işlev kelimeleri 'function', ardışık önemli kelimeler farklı tonlarda
+  assert.equal(isImportantContentWord("the"), false);
+  assert.equal(isImportantContentWord("have"), false);
+  assert.equal(isImportantContentWord("don't"), true);
+  assert.equal(isImportantContentWord("acrobatics"), true);
+
+  const analyzed = analyzeSentenceChunks(sample, null, {
+    targetWord: "acrobatics",
+  });
+  const tones = assignImportantWordTones(analyzed.tokens, analyzed.chunks);
+
+  const wordTokens = analyzed.tokens.filter((t) => t.isWord);
+  const targetTok = wordTokens.find((t) => t.text === "acrobatics");
+  const theTok = wordTokens.find((t) => t.text === "the");
+  const stageTok = wordTokens.find((t) => t.text === "stage");
+  const prodTok = wordTokens.find((t) => t.text === "productions");
+  assert.ok(targetTok && theTok && stageTok && prodTok);
+
+  assert.equal(tones.get(targetTok.wordIndex)?.role, "target");
+  assert.equal(tones.get(theTok.wordIndex)?.role, "function");
+  assert.equal(tones.get(stageTok.wordIndex)?.role, "important");
+  assert.equal(tones.get(prodTok.wordIndex)?.role, "important");
+  assert.notEqual(
+    tones.get(stageTok.wordIndex)?.tone,
+    tones.get(prodTok.wordIndex)?.tone,
+    "Ardışık önemli kelimeler aynı rengi almamalı"
+  );
+
+  // 6) Mini diyalog ofsetleri ve kelime okuma durumu (idle/spoken/active/upcoming)
+  const turnRanges = computeDialogueTurnWordOffsets([
+    { en: "Did you catch the show?" },
+    { en: "Yes, the aerial acrobatics were stunning." },
+  ]);
+  assert.equal(turnRanges.length, 2);
+  assert.equal(turnRanges[0].startWordIndex, 0);
+  assert.equal(turnRanges[0].wordCount, 5);
+  assert.equal(turnRanges[0].endWordIndex, 4);
+  assert.equal(turnRanges[1].startWordIndex, 5);
+  assert.equal(turnRanges[1].wordCount, 6);
+  assert.equal(turnRanges[1].endWordIndex, 10);
+
+  assert.equal(resolveWordReadingState(2, null), "idle");
+  assert.equal(resolveWordReadingState(1, 3), "spoken");
+  assert.equal(resolveWordReadingState(3, 3), "active");
+  assert.equal(resolveWordReadingState(5, 3), "upcoming");
+
+  // 7) sentenceReadingMode ayar normalizasyonu
+  assert.equal(DEFAULT_ENGLISH_SETTINGS.sentenceReadingMode, "color-sync");
+  assert.equal(normalizeSettings({}).sentenceReadingMode, "color-sync");
+  assert.equal(
+    normalizeSettings({ sentenceReadingMode: "sync-only" }).sentenceReadingMode,
+    "sync-only"
+  );
+  assert.equal(
+    normalizeSettings({ sentenceReadingMode: "off" }).sentenceReadingMode,
+    "off"
+  );
+  assert.equal(
+    normalizeSettings({
+      sentenceReadingMode: "invalid" as unknown as "off",
+    }).sentenceReadingMode,
+    "color-sync"
+  );
+});
+
+test("turkish-alignment: seçilen İngilizce kelime ve kalıpların Türkçe karşılıklarını kusursuz eşleştirir", () => {
+  const lexiconPath = path.resolve(
+    process.cwd(),
+    "public",
+    "data",
+    "ingilizce-lexicon.v1.json"
+  );
+  const fullBundle = JSON.parse(
+    fs.readFileSync(lexiconPath, "utf8")
+  ) as LexiconBundle;
+
+  // 1) Türkçe küçük harf (İ->i, I->ı) ve tokenizasyon
+  assert.equal(normalizeTurkish("İSTANBUL IŞIK"), "istanbul ışık");
+  const trToks = tokenizeTurkishSentence(
+    "Yenilenen tiyatro ön sıradan üst balkona kadar akustik açıdan dengelidir."
+  ).filter((t) => t.isWord);
+  assert.equal(trToks.length, 10);
+  assert.equal(trToks[0].text, "Yenilenen");
+  assert.equal(trToks[1].text, "tiyatro");
+
+  // 2) Ek zinciri doğrulayıcı: gerçek çekimleri kabul, sahte önek çakışmalarını reddet
+  assert.equal(
+    isValidTurkishSuffixChain("sıra", "dan", {
+      isVerb: false,
+      allowDerivational: true,
+    }),
+    true
+  );
+  assert.equal(
+    isValidTurkishSuffixChain("yenile", "nen", {
+      isVerb: true,
+      allowDerivational: true,
+    }),
+    true
+  );
+  assert.equal(
+    isValidTurkishSuffixChain("el", "ektrik", {
+      isVerb: false,
+      allowDerivational: false,
+    }),
+    false
+  );
+  assert.equal(
+    isValidTurkishSuffixChain("ara", "ba", {
+      isVerb: false,
+      allowDerivational: true,
+    }),
+    false
+  );
+  assert.equal(
+    isValidTurkishSuffixChain("al", "tın", {
+      isVerb: true,
+      allowDerivational: false,
+    }),
+    false
+  );
+  assert.equal(
+    isValidTurkishSuffixChain("ön", "ce", {
+      isVerb: false,
+      allowDerivational: false,
+    }),
+    false
+  );
+
+  // 3) C1 #6 "acoustically" kartındaki TÜM 8 içerik kelimesi birebir eşleşmeli
+  const acousticallyItem = fullBundle.items.find(
+    (it) => it.t === "C1" && it.w === "acoustically"
+  );
+  assert.ok(acousticallyItem && acousticallyItem.ex && acousticallyItem.ext);
+
+  const c1Expected: Record<string, string> = {
+    renovated: "Yenilenen",
+    theater: "tiyatro",
+    acoustically: "akustik açıdan",
+    balanced: "dengelidir",
+    front: "ön",
+    row: "sıradan",
+    upper: "üst",
+    balcony: "balkona",
+  };
+
+  const c1Analyzed = analyzeSentenceChunks(acousticallyItem.ex, fullBundle, {
+    targetWord: acousticallyItem.w,
+    contextItem: acousticallyItem,
+  });
+
+  for (const [enWord, expectedTr] of Object.entries(c1Expected)) {
+    const tok = c1Analyzed.tokens.find(
+      (t) => t.isWord && t.text.toLowerCase() === enWord
+    );
+    assert.ok(tok, `Token bulunamadı: ${enWord}`);
+    const lookupRes = lookupEnglishWord(tok.text, fullBundle, {
+      sentence: acousticallyItem.ex,
+      wordIndex: tok.wordIndex,
+      isHighlighted: tok.isHighlighted,
+      contextItem: acousticallyItem,
+    });
+    const aligned = alignSelectionToTurkish({
+      turkish: acousticallyItem.ext,
+      result: lookupRes,
+      bundle: fullBundle,
+      englishSentence: acousticallyItem.ex,
+      wordIndex: tok.wordIndex,
+      isHighlighted: tok.isHighlighted,
+      contextItem: acousticallyItem,
+    });
+    assert.equal(
+      aligned.matchedPhrase,
+      expectedTr,
+      `C1 acoustically: "${enWord}" için "${expectedTr}" bekleniyordu, gelen: "${aligned.matchedPhrase ?? ""}"`
+    );
+  }
+
+  // "the" saf dilbilgisi tanımlığı yanlışlıkla hiçbir Türkçe kelimeyi boyamamalı
+  const theLookup = lookupEnglishWord("The", fullBundle, {
+    sentence: acousticallyItem.ex,
+    wordIndex: 0,
+  });
+  const theAligned = alignSelectionToTurkish({
+    turkish: acousticallyItem.ext,
+    result: theLookup,
+    bundle: fullBundle,
+    englishSentence: acousticallyItem.ex,
+    wordIndex: 0,
+  });
+  assert.deepEqual(theAligned.matchedWordIndices, []);
+
+  // 4) C2 "acrobatics" cümlesinde çok kelimeli Türkçe karşılıklar + yapım eki + cognate
+  const c2En =
+    "Aerial acrobatics have become the centerpiece of many contemporary stage productions.";
+  const c2Tr =
+    "Hava akrobasisi, pek çok çağdaş sahne yapımının odak noktası haline geldi.";
+  const c2Item = fullBundle.items.find(
+    (it) => it.t === "C2" && it.w === "acrobatics"
+  );
+  assert.ok(c2Item);
+
+  const c2Expected: Record<string, string> = {
+    aerial: "Hava",
+    acrobatics: "akrobasisi",
+    become: "haline geldi",
+    centerpiece: "odak noktası",
+    many: "pek çok",
+    contemporary: "çağdaş",
+    stage: "sahne",
+    productions: "yapımının",
+  };
+  const c2Analyzed = analyzeSentenceChunks(c2En, fullBundle, {
+    targetWord: "acrobatics",
+    contextItem: c2Item,
+  });
+  for (const [enWord, expectedTr] of Object.entries(c2Expected)) {
+    const tok = c2Analyzed.tokens.find(
+      (t) => t.isWord && t.text.toLowerCase() === enWord
+    );
+    assert.ok(tok, `C2 token bulunamadı: ${enWord}`);
+    const lookupRes = lookupEnglishWord(tok.text, fullBundle, {
+      sentence: c2En,
+      wordIndex: tok.wordIndex,
+      isHighlighted: tok.isHighlighted,
+      contextItem: c2Item,
+    });
+    const aligned = alignSelectionToTurkish({
+      turkish: c2Tr,
+      result: lookupRes,
+      bundle: fullBundle,
+      englishSentence: c2En,
+      wordIndex: tok.wordIndex,
+      isHighlighted: tok.isHighlighted,
+      contextItem: c2Item,
+    });
+    assert.equal(
+      aligned.matchedPhrase,
+      expectedTr,
+      `C2 acrobatics: "${enWord}" için "${expectedTr}" bekleniyordu, gelen: "${aligned.matchedPhrase ?? ""}"`
+    );
+  }
+
+  // 5) Ünsüz yumuşaması (kitap->kitabı, ağaç->ağacı, sokak->sokağa), ünlü düşmesi (şehir->şehri, fikir->fikrini), ünlü daralması (beklemek->bekliyor)
+  const morphCases: Array<{
+    en: string;
+    enSentence: string;
+    trSentence: string;
+    expected: string;
+  }> = [
+    {
+      en: "book",
+      enSentence: "She closed the book quietly.",
+      trSentence: "Kitabı sessizce kapattı.",
+      expected: "Kitabı",
+    },
+    {
+      en: "tree",
+      enSentence: "Lightning struck the old tree.",
+      trSentence: "Yıldırım yaşlı ağacı vurdu.",
+      expected: "ağacı",
+    },
+    {
+      en: "street",
+      enSentence: "He ran out into the street.",
+      trSentence: "Koşarak sokağa çıktı.",
+      expected: "sokağa",
+    },
+    {
+      en: "city",
+      enSentence: "They explored the city at dawn.",
+      trSentence: "Şafakta şehri keşfettiler.",
+      expected: "şehri",
+    },
+    {
+      en: "idea",
+      enSentence: "She changed her idea quickly.",
+      trSentence: "Fikrini hızla değiştirdi.",
+      expected: "Fikrini",
+    },
+    {
+      en: "waiting",
+      enSentence: "Everyone is waiting outside.",
+      trSentence: "Herkes dışarıda bekliyor.",
+      expected: "bekliyor",
+    },
+  ];
+
+  for (const mc of morphCases) {
+    const res = lookupEnglishWord(mc.en, fullBundle, {
+      sentence: mc.enSentence,
+    });
+    const aligned = alignSelectionToTurkish({
+      turkish: mc.trSentence,
+      result: res,
+      bundle: fullBundle,
+      englishSentence: mc.enSentence,
+    });
+    assert.equal(
+      aligned.matchedPhrase,
+      mc.expected,
+      `Morfoloji testi (${mc.en}): "${mc.expected}" bekleniyordu, gelen: "${aligned.matchedPhrase ?? ""}"`
+    );
+  }
+
+  // 6) Çok kelimeli deyimsel fiil (phrasal verb) eşleşmesi
+  const pvEn = "She never gave up on her dream.";
+  const pvTr = "Hayalinden asla vazgeçmedi.";
+  const pvAnalyzed = analyzeSentenceChunks(pvEn, fullBundle, {
+    targetWord: "give up",
+  });
+  const pvChunk = Array.from(pvAnalyzed.chunks.values()).find((c) =>
+    c.canonical.startsWith("give up")
+  );
+  assert.ok(pvChunk, "give up kalıbı yakalanmalı");
+  const pvLookup = lookupPhraseChunk(pvChunk, fullBundle, pvEn);
+  const pvAligned = alignSelectionToTurkish({
+    turkish: pvTr,
+    result: pvLookup,
+    bundle: fullBundle,
+    englishSentence: pvEn,
+    chunk: pvChunk,
+  });
+  assert.equal(pvAligned.matchedPhrase, "vazgeçmedi");
+
+  // 7) Sahte pozitif koruması: cümlede ilgisiz kelime ("el" vs "elektrik", "hand" yokken)
+  const handRes = lookupEnglishWord("hand", fullBundle, {
+    sentence: "Raise your hand.",
+  });
+  const falseGuard = alignSelectionToTurkish({
+    turkish: "Elektrik kesintisi yarın sürecek.",
+    result: handRes,
+    bundle: fullBundle,
+  });
+  assert.deepEqual(
+    falseGuard.matchedWordIndices,
+    [],
+    "'el' kökü 'Elektrik' kelimesiyle asla eşleşmemeli"
+  );
+
+  // 8) B2 "retirement" (kullanıcı bildirimi): woodworking -> "ahşap işleri" ve cümledeki TÜM içerik kelimeleri
+  const retirementItem = fullBundle.items.find(
+    (it) => it.t === "B2" && it.w === "retirement"
+  );
+  assert.ok(retirementItem && retirementItem.ex && retirementItem.ext);
+  const retAnalyzed = analyzeSentenceChunks(retirementItem.ex, fullBundle, {
+    targetWord: retirementItem.w,
+    contextItem: retirementItem,
+  });
+  const retExpected: Record<string, string> = {
+    shortly: "kısa süre",
+    after: "sonra",
+    retirement: "emekli",
+    civil: "İnşaat",
+    engineering: "mühendisliğinden",
+    opened: "açtı",
+    a: "bir",
+    community: "mahalle",
+    woodworking: "ahşap işleri",
+    studio: "atölyesi",
+  };
+  for (const [enWord, expectedTr] of Object.entries(retExpected)) {
+    const tok = retAnalyzed.tokens.find(
+      (t) => t.isWord && t.text.toLowerCase() === enWord
+    );
+    assert.ok(tok, `B2 retirement token bulunamadı: ${enWord}`);
+    const lookupRes = lookupEnglishWord(tok.text, fullBundle, {
+      sentence: retirementItem.ex,
+      wordIndex: tok.wordIndex,
+      isHighlighted: tok.isHighlighted,
+      contextItem: retirementItem,
+    });
+    const aligned = alignSelectionToTurkish({
+      turkish: retirementItem.ext,
+      result: lookupRes,
+      bundle: fullBundle,
+      englishSentence: retirementItem.ex,
+      wordIndex: tok.wordIndex,
+      isHighlighted: tok.isHighlighted,
+      contextItem: retirementItem,
+    });
+    assert.equal(
+      aligned.matchedPhrase,
+      expectedTr,
+      `B2 retirement: "${enWord}" için "${expectedTr}" bekleniyordu, gelen: "${aligned.matchedPhrase ?? ""}"`
+    );
+  }
+
+  // 9) 3 Turlu Denetim: çakışma engelleme, iyelik-yapım sırası, kısaltma/zamir koruması ve çoklu senaryolar
+  const precisionCases: Array<{
+    en: string;
+    enSentence: string;
+    trSentence: string;
+    wordIndex: number;
+    expected: string;
+  }> = [
+    {
+      en: "runway",
+      enSentence: "The plane taxied slowly onto the wet runway and waited for takeoff clearance.",
+      trSentence: "Uçak ıslak piste doğru yavaşça ilerledi ve kalkış iznini bekledi.",
+      wordIndex: 7,
+      expected: "piste",
+    },
+    {
+      en: "questioning",
+      enSentence: "He is questioning who is responsible.",
+      trSentence: "Kimin sorumlu olduğunu sorguluyor.",
+      wordIndex: 2,
+      expected: "",
+    },
+    {
+      en: "erasing",
+      enSentence: "Translating idiomatically without erasing the original tone.",
+      trSentence: "Özgün tonu silmeden dilin deyimsel yapısına uygun çevirmek.",
+      wordIndex: 3,
+      expected: "silmeden",
+    },
+    {
+      en: "throw",
+      enSentence: "Where should we throw empty plastic bottles for recycling?",
+      trSentence: "Boş plastik şişeleri geri dönüşüm için nereye atmalıyız?",
+      wordIndex: 3,
+      expected: "atmalıyız",
+    },
+    {
+      en: "this",
+      enSentence: "Excuse me, is this your umbrella?",
+      trSentence: "Affedersiniz, bu sizin şemsiyeniz mi?",
+      wordIndex: 3,
+      expected: "bu",
+    },
+    {
+      en: "B",
+      enSentence: "A security guard showed us the way to Gate B.",
+      trSentence: "Bir güvenlik görevlisi bize B Kapısı'nın yolunu gösterdi.",
+      wordIndex: 9,
+      expected: "B",
+    },
+    {
+      en: "favorite",
+      enSentence: "My favorite show starts at nine tonight.",
+      trSentence: "En sevdiğim dizi bu akşam dokuzda başlıyor.",
+      wordIndex: 1,
+      expected: "En sevdiğim",
+    },
+    {
+      en: "airport",
+      enSentence: "There was a short line at passport control in the airport.",
+      trSentence: "Havaalanında pasaport kontrolünde kısa bir sıra vardı.",
+      wordIndex: 10,
+      expected: "Havaalanında",
+    },
+    {
+      en: "Don't",
+      enSentence: "Don't worry if you make a mistake; just keep talking.",
+      trSentence: "Hata yaparsan endişelenme; sadece konuşmaya devam et.",
+      wordIndex: 0,
+      expected: "",
+    },
+    {
+      en: "check",
+      enSentence: "Where did Sarah put the spare key? Check the kitchen drawer.",
+      trSentence: "Sarah yedek anahtarı nereye koydu? Mutfak çekmecesine bak.",
+      wordIndex: 7,
+      expected: "",
+    },
+  ];
+
+  for (const pc of precisionCases) {
+    const res = lookupEnglishWord(pc.en, fullBundle, {
+      sentence: pc.enSentence,
+      wordIndex: pc.wordIndex,
+    });
+    const aligned = alignSelectionToTurkish({
+      turkish: pc.trSentence,
+      result: res,
+      bundle: fullBundle,
+      englishSentence: pc.enSentence,
+      wordIndex: pc.wordIndex,
+    });
+    assert.equal(
+      aligned.matchedPhrase ?? "",
+      pc.expected,
+      `Hassasiyet/çakışma testi (${pc.en}): "${pc.expected}" bekleniyordu, gelen: "${aligned.matchedPhrase ?? ""}"`
+    );
+  }
+
+  // word-lookup düzeltmeleri: "ones" != "on", "tied" -> "tie", "erasing" != "era + sing"
+  assert.notEqual(lookupEnglishWord("ones", fullBundle).lemma.toLowerCase(), "on");
+  assert.equal(lookupEnglishWord("tied", fullBundle).lemma.toLowerCase(), "tie");
+  assert.ok(!lookupEnglishWord("erasing", fullBundle).lemma.includes("+"));
+
+  // Ayrılabilir phrasal verb içindeki zamir ("it" in "put it on") fiilin Türkçe karşılığını çalmamalı
+  const pvPutOn = fullBundle.items.find((it) => it.t === "PV" && it.w === "put on");
+  assert.ok(pvPutOn);
+  const putItRes = lookupEnglishWord("it", fullBundle, {
+    sentence: "Grab a jacket and put it on, it's freezing out there.",
+    wordIndex: 5,
+    isHighlighted: true,
+    contextItem: pvPutOn,
+  });
+  const putItAligned = alignSelectionToTurkish({
+    turkish: "Bir ceket kap ve giy, dışarısı buz gibi.",
+    result: putItRes,
+    bundle: fullBundle,
+    englishSentence: "Grab a jacket and put it on, it's freezing out there.",
+    wordIndex: 5,
+    isHighlighted: true,
+    contextItem: pvPutOn,
+  });
+  assert.deepEqual(
+    putItAligned.matchedWordIndices,
+    [],
+    "'put it on' içindeki 'it' zamiri 'giy' fiilini çalmamalı"
+  );
+
+  // 10) Gerçek korpus kalite testi: tüm 9 destede yüksek hedef + içerik kelime eşleşme oranı ve düşük çakışma
+  const sampleItems = fullBundle.items.filter(
+    (it, idx) => it.ex && it.ext && idx % 40 === 0
+  );
+  let matchedTargets = 0;
+  for (const item of sampleItems) {
+    const res = lookupEnglishWord(item.w.split("/")[0], fullBundle, {
+      sentence: item.ex,
+      isHighlighted: true,
+      contextItem: item,
+    });
+    const aligned = alignSelectionToTurkish({
+      turkish: item.ext!,
+      result: res,
+      bundle: fullBundle,
+      englishSentence: item.ex,
+      isHighlighted: true,
+      contextItem: item,
+    });
+    if (aligned.matchedWordIndices.length > 0) {
+      matchedTargets += 1;
+    }
+  }
+  const recall = matchedTargets / sampleItems.length;
+  assert.ok(
+    recall >= 0.8,
+    `Korpus hedef eşleşme oranı >= %80 bekleniyordu, gelen: %${Math.round(recall * 100)} (${matchedTargets}/${sampleItems.length})`
+  );
+});
+
+test("phase-1 performance & motion engine: kritik sönümlü yaylar, dinamik ekran varyantları, LRU cümle önbelleği ve tembel arama dizini", () => {
+  // 1) Kritik sönümleme kontrolü: ζ = damping / (2 * sqrt(stiffness * mass)) >= 0.85 (sıfır titreşim)
+  const revealSpring = SPRING_CARD_REVEAL as {
+    type: string;
+    stiffness: number;
+    damping: number;
+    mass: number;
+  };
+  assert.equal(revealSpring.type, "spring");
+  const revealZeta =
+    revealSpring.damping /
+    (2 * Math.sqrt(revealSpring.stiffness * revealSpring.mass));
+  assert.ok(
+    revealZeta >= 0.85 && revealZeta <= 1.25,
+    `SPRING_CARD_REVEAL kritik sönüm aralığında olmalı, ζ=${revealZeta.toFixed(3)}`
+  );
+
+  const slideZeta =
+    SPRING_CAROUSEL_SLIDE.damping /
+    (2 * Math.sqrt(SPRING_CAROUSEL_SLIDE.stiffness * SPRING_CAROUSEL_SLIDE.mass));
+  assert.ok(
+    slideZeta >= 0.85 && slideZeta <= 1.25,
+    `SPRING_CAROUSEL_SLIDE kritik sönüm aralığında olmalı, ζ=${slideZeta.toFixed(3)}`
+  );
+  assert.ok(CAROUSEL_SLIDE_TRANSITION && "x" in CAROUSEL_SLIDE_TRANSITION);
+
+  const stackZeta =
+    SPRING_STACK_BREATHE.damping /
+    (2 * Math.sqrt(SPRING_STACK_BREATHE.stiffness * SPRING_STACK_BREATHE.mass));
+  assert.ok(
+    stackZeta >= 0.85 && stackZeta <= 1.25,
+    `SPRING_STACK_BREATHE kritik sönüm aralığında olmalı, ζ=${stackZeta.toFixed(3)}`
+  );
+
+  // 2) SCREEN_VARIANTS dinamik yön fonksiyonları ileri (+1) ve geri (-1) tutarlı çalışmalı
+  const fwdInit = SCREEN_VARIANTS.initial(1);
+  const fwdExit = SCREEN_VARIANTS.exit(1);
+  const bwdInit = SCREEN_VARIANTS.initial(-1);
+  const bwdExit = SCREEN_VARIANTS.exit(-1);
+  assert.ok(fwdInit.x > 0 && fwdExit.x < 0);
+  assert.ok(bwdInit.x < 0 && bwdExit.x > 0);
+  assert.equal(SCREEN_VARIANTS.animate.x, 0);
+  assert.equal(SCREEN_VARIANTS.animate.opacity, 1);
+
+  // 3) analyzeSentenceChunks LRU önbelleği aynı girdi için O(1) nesne kimliği döndürmeli
+  const lexiconPath = path.resolve(
+    process.cwd(),
+    "public",
+    "data",
+    "ingilizce-lexicon.v1.json"
+  );
+  const fullBundle = JSON.parse(
+    fs.readFileSync(lexiconPath, "utf8")
+  ) as LexiconBundle;
+  const sampleItem = fullBundle.items.find(
+    (it) => it.t === "C1" && it.w === "acoustically"
+  );
+  assert.ok(sampleItem && sampleItem.ex);
+
+  const firstAnalysis = analyzeSentenceChunks(sampleItem.ex, fullBundle, {
+    targetWord: sampleItem.w,
+    contextItem: sampleItem,
+  });
+  const secondAnalysis = analyzeSentenceChunks(sampleItem.ex, fullBundle, {
+    targetWord: sampleItem.w,
+    contextItem: sampleItem,
+  });
+  assert.equal(
+    firstAnalysis,
+    secondAnalysis,
+    "Aynı cümle + hedef + bağlam tekrarı LRU önbelleğinden aynı nesneyi döndürmeli"
+  );
+
+  const diffTargetAnalysis = analyzeSentenceChunks(sampleItem.ex, fullBundle, {
+    targetWord: "theater",
+    contextItem: sampleItem,
+  });
+  assert.notEqual(
+    firstAnalysis,
+    diffTargetAnalysis,
+    "Farklı hedef kelime önbellek anahtarını ayrıştırmalı"
+  );
+
+  // 4) Tembel (lazy) arama dizini: ilk filterLexicon çağrısında sorunsuz kurulup doğru sonuç vermeli
+  const results = filterLexicon(fullBundle, {}, {
+    deck: "ALL",
+    status: "ALL",
+    query: "woodworking",
+  });
+  assert.ok(
+    results.some((it) => it.w === "retirement" || it.w === "woodworking"),
+    "Tembel arama dizini ilk sorguda doğru kayıtları döndürmeli"
+  );
+});
+
+test("motion-presets (phase 2): SPRING_POPOVER kritik sönümü ve shouldDismissSheetDrag eşikleri", () => {
+  // 1) SPRING_POPOVER kritik sönüm aralığında (sıfır sıçrama)
+  const popSpring = SPRING_POPOVER as {
+    type: string;
+    stiffness: number;
+    damping: number;
+    mass: number;
+  };
+  assert.equal(popSpring.type, "spring");
+  const popZeta =
+    popSpring.damping / (2 * Math.sqrt(popSpring.stiffness * popSpring.mass));
+  assert.ok(
+    popZeta >= 0.85 && popZeta <= 1.25,
+    `SPRING_POPOVER kritik sönüm aralığında olmalı, ζ=${popZeta.toFixed(3)}`
+  );
+
+  // 2) Varsayılan eşikler (distance > 84 veya velocity > 400 && offset >= 16)
+  assert.equal(shouldDismissSheetDrag(90, 0), true);
+  assert.equal(shouldDismissSheetDrag(84, 0), false);
+  assert.equal(shouldDismissSheetDrag(30, 460), true);
+  assert.equal(shouldDismissSheetDrag(10, 620), false, "Çok kısa kaydırmada yanlışlıkla kapanmamalı");
+  assert.equal(shouldDismissSheetDrag(-120, -500), false, "Yukarı çekmede asla kapanmamalı");
+  assert.equal(shouldDismissSheetDrag(-5, 500), false, "Negatif offsette kapanmamalı");
+
+  // 3) Özel eşikler (WordLookupPopover kompakt mobil çekmece: 68px / 360px/s)
+  assert.equal(
+    shouldDismissSheetDrag(72, 0, { distanceThreshold: 68, velocityThreshold: 360 }),
+    true
+  );
+  assert.equal(
+    shouldDismissSheetDrag(20, 380, { distanceThreshold: 68, velocityThreshold: 360 }),
+    true
+  );
+  assert.equal(
+    shouldDismissSheetDrag(50, 120, { distanceThreshold: 68, velocityThreshold: 360 }),
+    false
+  );
+});
+
+test("bidirectional-alignment (Stage 1): Türkçe kelimeden İngilizce karşılığa tam ters hizalama, öbek grupları, ayrılabilir PV ve koruma kuralları", () => {
+  const lexiconPath = path.resolve(
+    process.cwd(),
+    "public",
+    "data",
+    "ingilizce-lexicon.v1.json"
+  );
+  const fullBundle = JSON.parse(
+    fs.readFileSync(lexiconPath, "utf8")
+  ) as LexiconBundle;
+
+  // 1) B2 retirement: her Türkçe kelime birebir doğru İngilizce karşılığına ve doğru gruba bağlanmalı
+  const retirementEn =
+    "Shortly after her retirement from civil engineering, she opened a community woodworking studio.";
+  const retirementTr =
+    "İnşaat mühendisliğinden emekli olduktan kısa süre sonra bir mahalle ahşap işleri atölyesi açtı.";
+  const retirementItem = fullBundle.items.find(
+    (it) => it.t === "B2" && it.w === "retirement"
+  );
+  const retMap = buildBidirectionalSentenceAlignment({
+    englishSentence: retirementEn,
+    turkishSentence: retirementTr,
+    bundle: fullBundle,
+    targetWord: "retirement",
+    contextItem: retirementItem,
+  });
+
+  // LRU önbelleği aynı girdi için O(1) nesne kimliği döndürmeli
+  const retMapCached = buildBidirectionalSentenceAlignment({
+    englishSentence: retirementEn,
+    turkishSentence: retirementTr,
+    bundle: fullBundle,
+    targetWord: "retirement",
+    contextItem: retirementItem,
+  });
+  assert.equal(retMap, retMapCached, "Çift yönlü hizalama LRU önbelleği aynı nesneyi döndürmeli");
+
+  const retToks = tokenizeTurkishSentence(retirementTr).filter((t) => t.isWord);
+  const findTrIdx = (toks: ReturnType<typeof tokenizeTurkishSentence>, surface: string) => {
+    const found = toks.find(
+      (t) => t.isWord && t.text.toLocaleLowerCase("tr-TR") === surface.toLocaleLowerCase("tr-TR")
+    );
+    assert.ok(found, `Türkçe kelime bulunamadı: ${surface}`);
+    return found!.wordIndex;
+  };
+
+  const expectRet = [
+    ["İnşaat", "civil", "İnşaat"],
+    ["mühendisliğinden", "engineering", "mühendisliğinden"],
+    ["emekli", "retirement", "emekli olduktan"],
+    ["olduktan", "retirement", "emekli olduktan"],
+    ["kısa", "Shortly", "kısa süre"],
+    ["süre", "Shortly", "kısa süre"],
+    ["sonra", "after", "sonra"],
+    ["bir", "a", "bir"],
+    ["mahalle", "community", "mahalle"],
+    ["ahşap", "woodworking", "ahşap işleri"],
+    ["işleri", "woodworking", "ahşap işleri"],
+    ["atölyesi", "studio", "atölyesi"],
+    ["açtı", "opened", "açtı"],
+  ] as const;
+
+  for (const [trWord, expectedEn, expectedGroup] of expectRet) {
+    const wi = findTrIdx(retToks, trWord);
+    const hit = retMap.turkishToEnglish.get(wi);
+    assert.ok(hit, `B2 retirement: "${trWord}" eşleşmedi`);
+    assert.equal(
+      hit!.surface.toLowerCase(),
+      expectedEn.toLowerCase(),
+      `B2 retirement: "${trWord}" -> "${expectedEn}" bekleniyordu, gelen: "${hit!.surface}"`
+    );
+    assert.equal(
+      hit!.matchedTurkishPhrase.toLocaleLowerCase("tr-TR"),
+      expectedGroup.toLocaleLowerCase("tr-TR"),
+      `B2 retirement: "${trWord}" grubu "${expectedGroup}" olmalı, gelen: "${hit!.matchedTurkishPhrase}"`
+    );
+  }
+
+  // "ahşap" ve "işleri" aynı İngilizce renk tonunu ve aynı selectionId'yi paylaşmalı
+  const ahsapHit = retMap.turkishToEnglish.get(findTrIdx(retToks, "ahşap"))!;
+  const isleriHit = retMap.turkishToEnglish.get(findTrIdx(retToks, "işleri"))!;
+  assert.equal(ahsapHit.tone, isleriHit.tone);
+  assert.equal(
+    buildEnglishSelectionId("s1", ahsapHit.tokenIndex, ahsapHit.surface, ahsapHit.chunk?.id),
+    buildEnglishSelectionId("s1", isleriHit.tokenIndex, isleriHit.surface, isleriHit.chunk?.id)
+  );
+
+  // 2) C1 acoustically: tüm önemli kelimeler + "akustik açıdan" çift kelimeli hedef grubu
+  const acoustEn =
+    "The renovated theater is acoustically balanced from the front row to the upper balcony.";
+  const acoustTr =
+    "Yenilenen tiyatro ön sıradan üst balkona kadar akustik açıdan dengelidir.";
+  const acoustMap = buildBidirectionalSentenceAlignment({
+    englishSentence: acoustEn,
+    turkishSentence: acoustTr,
+    bundle: fullBundle,
+    targetWord: "acoustically",
+  });
+  const acoustToks = tokenizeTurkishSentence(acoustTr).filter((t) => t.isWord);
+  const tiyatroHit = acoustMap.turkishToEnglish.get(findTrIdx(acoustToks, "tiyatro"));
+  assert.equal(tiyatroHit?.surface, "theater");
+  const akustikHit = acoustMap.turkishToEnglish.get(findTrIdx(acoustToks, "akustik"));
+  const acidanHit = acoustMap.turkishToEnglish.get(findTrIdx(acoustToks, "açıdan"));
+  assert.equal(akustikHit?.surface, "acoustically");
+  assert.equal(akustikHit?.tone, "target");
+  assert.equal(acidanHit?.surface, "acoustically");
+  assert.equal(akustikHit?.matchedTurkishPhrase, "akustik açıdan");
+
+  // 3) Çok kelimeli PV chunk ("get up") ve ayrılabilir PV ("Put ... on") ters eşleşmesi
+  const pvEn =
+    "I usually read the news on my phone for ten minutes before I actually get up.";
+  const pvTr =
+    "Yataktan gerçekten kalkmadan önce telefonumda genellikle on dakika haber okurum.";
+  const pvHit = alignTurkishWordToEnglish({
+    englishSentence: pvEn,
+    turkishSentence: pvTr,
+    turkishWordIndex: 0, // "Yataktan"
+    bundle: fullBundle,
+    targetWord: "get up",
+  });
+  assert.ok(pvHit, '"Yataktan" ters eşleşmeli');
+  assert.equal(pvHit!.chunk?.canonical, "get up");
+  assert.equal(pvHit!.lookupResult.isPhrase, true);
+  assert.ok(
+    pvHit!.lookupResult.components && pvHit!.lookupResult.components.length === 2,
+    "PV ters seçiminde parça kırılımı eksiksiz gelmeli"
+  );
+  assert.deepEqual(pvHit!.matchedTurkishWordIndices, [0, 2]);
+  assert.equal(
+    buildEnglishSelectionId("pv-1", pvHit!.tokenIndex, pvHit!.surface, pvHit!.chunk?.id),
+    `pv-1-${pvHit!.chunk!.id}`
+  );
+
+  const sepEn = "Put your warm coat on before going outside.";
+  const sepTr = "Dışarı çıkmadan önce kalın montunu giy.";
+  const sepToks = tokenizeTurkishSentence(sepTr).filter((t) => t.isWord);
+  const giyHit = alignTurkishWordToEnglish({
+    englishSentence: sepEn,
+    turkishSentence: sepTr,
+    turkishWordIndex: findTrIdx(sepToks, "giy"),
+    bundle: fullBundle,
+    targetWord: "put on",
+  });
+  assert.ok(giyHit?.chunk, '"giy" ayrılabilir PV "put on" kalıbına bağlanmalı');
+  assert.equal(giyHit!.chunk!.canonical, "put on");
+  assert.equal(giyHit!.chunk!.isSeparable, true);
+
+  // 4) Karşılaştırma ve üstünlük zarfı bağlaması ("daha büyük" <-> bigger, "en sıcak" <-> hottest)
+  const compEn = "This room is much bigger and warmer than our old apartment.";
+  const compTr = "Bu oda eski dairemizden çok daha büyük ve daha sıcak.";
+  const compMap = buildBidirectionalSentenceAlignment({
+    englishSentence: compEn,
+    turkishSentence: compTr,
+    bundle: fullBundle,
+  });
+  assert.equal(
+    compMap.turkishToEnglish.get(5)?.surface,
+    "bigger",
+    '"daha" ("daha büyük") "than" yerine "bigger" ile eşleşmeli'
+  );
+  assert.deepEqual(compMap.turkishGroupByIndex.get(5), [5, 6]);
+  assert.equal(compMap.turkishToEnglish.get(8)?.surface, "warmer");
+  assert.deepEqual(compMap.turkishGroupByIndex.get(8), [8, 9]);
+
+  const supEn = "August is usually the hottest month of the year here.";
+  const supTr = "Ağustos genellikle burada yılın en sıcak ayıdır.";
+  const supToks = tokenizeTurkishSentence(supTr).filter((t) => t.isWord);
+  const enHit = alignTurkishWordToEnglish({
+    englishSentence: supEn,
+    turkishSentence: supTr,
+    turkishWordIndex: findTrIdx(supToks, "en"),
+    bundle: fullBundle,
+  });
+  assert.equal(enHit?.surface, "hottest");
+  assert.equal(enHit?.matchedTurkishPhrase, "en sıcak");
+
+  // 5) Yanlış-pozitif korumaları: "etütlerini", "vizyon olarak", "for/sürdü", "your/seni", "animal/hayvan", "archaeological/arkeolojik"
+  const animalHit = alignTurkishWordToEnglish({
+    englishSentence: "The children sat quietly to color the animal drawings.",
+    turkishSentence: "Çocuklar hayvan çizimlerini boyamak için sessizce oturdular.",
+    turkishWordIndex: 1, // "hayvan"
+    bundle: fullBundle,
+  });
+  assert.equal(animalHit?.surface, "animal", '"hayvan" meta-word filtresine takılmadan "animal" ile eşleşmeli');
+
+  const archHit = alignTurkishWordToEnglish({
+    englishSentence: "Students joined an archaeological dig near Ephesus.",
+    turkishSentence: "Öğrenciler Efes yakınlarında bir arkeolojik kazıya katıldı.",
+    turkishWordIndex: 4, // "arkeolojik"
+    bundle: fullBundle,
+  });
+  assert.equal(archHit?.surface, "archaeological");
+
+  const etutMap = buildBidirectionalSentenceAlignment({
+    englishSentence:
+      "At this early stage, the cross-border hydrogen corridor remains an inchoate vision awaiting firm engineering studies.",
+    turkishSentence:
+      "Bu erken aşamada sınır ötesi hidrojen koridoru, sağlam mühendislik etütlerini bekleyen henüz şekillenmemiş bir vizyon olarak kalmaktadır.",
+    bundle: fullBundle,
+  });
+  const etutToks = tokenizeTurkishSentence(
+    "Bu erken aşamada sınır ötesi hidrojen koridoru, sağlam mühendislik etütlerini bekleyen henüz şekillenmemiş bir vizyon olarak kalmaktadır."
+  ).filter((t) => t.isWord);
+  assert.notEqual(
+    etutMap.turkishToEnglish.get(findTrIdx(etutToks, "etütlerini"))?.surface,
+    "engineering",
+    '"etütlerini" asla "et-" yardımcı fiili sanılıp engineering ile birleşmemeli'
+  );
+  assert.equal(
+    etutMap.turkishToEnglish.get(findTrIdx(etutToks, "olarak")),
+    undefined,
+    'İsim sonrasındaki saf akış kelimesi "olarak" (vizyon olarak) sahte eşleşme üretmemeli'
+  );
+
+  // "for" asla "sürdü" fiilini çalmamalı; "took" eşleşmeli
+  const surduHit = alignTurkishWordToEnglish({
+    englishSentence: "It took months for them to work through their trust issues.",
+    turkishSentence: "Güven sorunlarını aşmaları aylar sürdü.",
+    turkishWordIndex: 4, // "sürdü"
+    bundle: fullBundle,
+  });
+  assert.equal(surduHit?.surface, "took");
+
+  // "onun" asla "ten" (on) sayısıyla eşleşmemeli
+  const tenMap = buildBidirectionalSentenceAlignment({
+    englishSentence: "Ten birds sat on his roof.",
+    turkishSentence: "Onun çatısında on kuş oturdu.",
+    bundle: fullBundle,
+  });
+  assert.notEqual(tenMap.turkishToEnglish.get(0)?.surface?.toLowerCase(), "ten");
+  assert.equal(tenMap.turkishToEnglish.get(2)?.surface?.toLowerCase(), "ten");
+
+  // 6) 9 kulvardan 450 gerçek cümlede kapsama ve performans kalite kapısı
+  const tracks = ["A1", "A2", "B1", "B2", "C1", "C2", "PV", "GK", "ED"] as const;
+  let totalContentTr = 0;
+  let alignedContentTr = 0;
+  const TR_GLUE = new Set([
+    "ve", "ile", "ki", "de", "da", "mi", "mı", "mu", "mü", "olarak",
+    "bir", "bu", "şu", "o", "için", "gibi", "kadar", "göre",
+  ]);
+  for (const tr of tracks) {
+    const items = fullBundle.items.filter((it) => it.t === tr && it.ex && it.ext);
+    const step = Math.max(1, Math.floor(items.length / 50));
+    let seen = 0;
+    for (let i = 0; i < items.length && seen < 50; i += step) {
+      const it = items[i];
+      const map = buildBidirectionalSentenceAlignment({
+        englishSentence: it.ex!,
+        turkishSentence: it.ext!,
+        bundle: fullBundle,
+        targetWord: it.w,
+        contextItem: it,
+      });
+      const toks = tokenizeTurkishSentence(it.ext!).filter((t) => t.isWord);
+      for (const tok of toks) {
+        const lower = tok.text.toLocaleLowerCase("tr-TR");
+        if (lower.length < 4 || TR_GLUE.has(lower)) continue;
+        totalContentTr += 1;
+        if (map.turkishToEnglish.has(tok.wordIndex)) {
+          alignedContentTr += 1;
+        }
+      }
+      seen += 1;
+    }
+  }
+  const contentCoverage = alignedContentTr / Math.max(1, totalContentTr);
+  assert.ok(
+    contentCoverage >= 0.74,
+    `450 gerçek cümlede Türkçe içerik kelimesi ters eşleşme kapsamı >= %74 olmalı, ölçülen: %${(contentCoverage * 100).toFixed(1)} (${alignedContentTr}/${totalContentTr})`
+  );
+});
+
+test("Stage 2 word-network: kelime ailesi, eşyazımlı türler, ilgili kalıplar, bağlam köprüsü ve yanlış pozitif korumaları", () => {
+  const lexiconPath = path.resolve(
+    process.cwd(),
+    "public",
+    "data",
+    "ingilizce-lexicon.v1.json"
+  );
+  const fullBundle = JSON.parse(
+    fs.readFileSync(lexiconPath, "utf8")
+  ) as LexiconBundle;
+
+  const findCard = (word: string, track?: string) =>
+    fullBundle.items.find(
+      (it) =>
+        it.w.toLowerCase() === word.toLowerCase() &&
+        (!track || it.t === track)
+    );
+
+  // 1) retirement ↔ retire ↔ retired (asla 'tire' içermemeli)
+  const retirement = findCard("retirement");
+  assert.ok(retirement, "retirement kartı bulunamadı");
+  const retNet = getWordNetwork(retirement, fullBundle);
+  const retFamilyWords = retNet.family.map((f) => f.item.w.toLowerCase());
+  assert.ok(retFamilyWords.includes("retire"), "retirement → retire içermeli");
+  assert.ok(retFamilyWords.includes("retired"), "retirement → retired içermeli");
+  assert.ok(!retFamilyWords.includes("tire"), "retirement asla 'tire' ile bağlanmamalı");
+  assert.ok(retNet.contextExamples.length >= 5, "retirement başka kartlarda en az 5 cümlede geçmeli");
+  assert.ok(
+    retNet.contextExamples.every((ctx) => ctx.sourceItem.id !== retirement.id),
+    "Bağlam cümleleri kartın kendi cümlelerini içermemeli"
+  );
+  // Tekil kaynak kart tekilleştirmesi
+  const sourceIds = new Set(retNet.contextExamples.map((c) => c.sourceItem.id));
+  assert.equal(sourceIds.size, retNet.contextExamples.length);
+
+  // 2) decide → decision, decisive + make a decision
+  const decide = findCard("decide");
+  assert.ok(decide);
+  const decideNet = getWordNetwork(decide, fullBundle);
+  const decideFamily = decideNet.family.map((f) => f.item.w.toLowerCase());
+  assert.ok(decideFamily.includes("decision"));
+  assert.ok(decideFamily.includes("decisive"));
+  assert.ok(
+    decideNet.relatedPhrases.some((p) => p.w.toLowerCase() === "make a decision"),
+    "decide → 'make a decision' kalıbına bağlanmalı"
+  );
+  assert.ok(decideNet.totalContextCount >= 40);
+
+  // 3) employ → employee, employer, employment, unemployed, unemployment
+  const employ = findCard("employ");
+  assert.ok(employ);
+  const employFamily = new Set(
+    getWordNetwork(employ, fullBundle).family.map((f) => f.item.w.toLowerCase())
+  );
+  for (const expected of ["employee", "employer", "employment", "unemployed", "unemployment"]) {
+    assert.ok(employFamily.has(expected), `employ ailesinde '${expected}' bulunmalı`);
+  }
+
+  // 4) Eşyazımlı farklı tür: close (fiil/sıfat) + closed, closely, closeness
+  const closeCard = findCard("close");
+  assert.ok(closeCard);
+  const closeNet = getWordNetwork(closeCard, fullBundle);
+  assert.ok(
+    closeNet.family.some((f) => f.relation === "same-headword" && f.item.w.toLowerCase() === "close"),
+    "close aynı yazımlı farklı tür kartına bağlanmalı"
+  );
+  assert.ok(closeNet.family.some((f) => f.item.w.toLowerCase() === "closed"));
+  assert.ok(closeNet.family.some((f) => f.item.w.toLowerCase() === "closely"));
+
+  // 5) discover → discovery, rediscover
+  const discover = findCard("discover");
+  assert.ok(discover);
+  const discoverFamily = new Set(
+    getWordNetwork(discover, fullBundle).family.map((f) => f.item.w.toLowerCase())
+  );
+  assert.ok(discoverFamily.has("discovery"));
+  assert.ok(discoverFamily.has("rediscover"));
+
+  // 6) PV kartı (give up) → çekirdek kelime (give), kardeş kalıplar ve bağlam cümleleri
+  const giveUp = findCard("give up", "PV");
+  assert.ok(giveUp);
+  const giveUpNet = getWordNetwork(giveUp, fullBundle);
+  assert.ok(
+    giveUpNet.relatedPhrases.some((c) => c.w.toLowerCase() === "give"),
+    "give up çekirdek kelime olarak 'give' kartına bağlanmalı"
+  );
+  assert.ok(giveUpNet.phraseSiblings.length >= 3, "give up kardeş PV kalıpları içermeli");
+  assert.ok(giveUpNet.contextExamples.length >= 5, "give up başka kartların cümlelerinde bulunmalı");
+
+  // 7) ED kartı (make a decision) → çekirdek kelimeler (make, decision)
+  const makeDecision = findCard("make a decision", "ED");
+  assert.ok(makeDecision);
+  const mdNet = getWordNetwork(makeDecision, fullBundle);
+  const mdCore = new Set(mdNet.relatedPhrases.map((c) => c.w.toLowerCase()));
+  assert.ok(mdCore.has("make") && mdCore.has("decision"));
+
+  // 8) Yanlış pozitif korumaları (asla sahte akraba oluşmamalı)
+  const forbiddenPairs: Array<[string, string]> = [
+    ["retire", "tire"],
+    ["disease", "ease"],
+    ["dismiss", "miss"],
+    ["party", "part"],
+    ["party", "partial"],
+    ["war", "wary"],
+    ["letter", "let"],
+    ["flower", "flow"],
+    ["winter", "win"],
+    ["unit", "united"],
+    ["unit", "it"],
+    ["matter", "mat"],
+    ["number", "numb"],
+  ];
+  for (const [wA, wB] of forbiddenPairs) {
+    const cardA = findCard(wA);
+    if (!cardA) continue;
+    const famA = new Set(
+      getWordNetwork(cardA, fullBundle).family.map((f) => f.item.w.toLowerCase())
+    );
+    assert.ok(
+      !famA.has(wB),
+      `Yanlış pozitif tespit edildi: '${wA}' ailesinde '${wB}' olmamalı`
+    );
+  }
+
+  // 9) Hızlı önizleme sayısı (2-adımlı kardeşler dahil tam eşitlik) ve kısa Türkçe özet
+  const retPreview = getWordNetworkPreviewCount(retirement, fullBundle);
+  assert.equal(retPreview.hasFamilyOrPhrases, true);
+  assert.equal(
+    retPreview.quickCount,
+    retNet.family.length + retNet.relatedPhrases.length + retNet.phraseSiblings.length,
+    "retirement önizleme sayısı açılan ağ paneliyle birebir eşit olmalı"
+  );
+  assert.equal(retPreview.quickCount, 2);
+
+  const preview = getWordNetworkPreviewCount(decide, fullBundle);
+  assert.equal(preview.hasFamilyOrPhrases, true);
+  assert.equal(
+    preview.quickCount,
+    decideNet.family.length + decideNet.relatedPhrases.length + decideNet.phraseSiblings.length,
+    "decide önizleme sayısı açılan ağ paneliyle birebir eşit olmalı"
+  );
+  assert.equal(formatShortGloss("emekli olmak; işten ayrılmak; çekilmek", 26).length <= 26, true);
+
+  // 10) WordLookup → gerçek kart eşleştiricisi (resolveLexiconCardForLookup)
+  const engLookup = lookupEnglishWord("engineering", fullBundle);
+  const engCard = resolveLexiconCardForLookup(engLookup, fullBundle);
+  assert.ok(engCard && engCard.w.toLowerCase() === "engineering");
+  assert.equal(
+    resolveLexiconCardForLookup(engLookup, fullBundle, engCard.id),
+    null,
+    "Aktif kartın kendisi excludeItemId ile elenmeli"
+  );
+
+  const decidedLookup = lookupEnglishWord("decided", fullBundle);
+  const decidedCard = resolveLexiconCardForLookup(decidedLookup, fullBundle);
+  assert.ok(decidedCard && decidedCard.w.toLowerCase() === "decide");
+
+  // Tamamlayıcı sözlükte olup 9.452 kartlık destede bulunmayan kelimeler için sahte kart bağı üretmemeli
+  const renovLookup = lookupEnglishWord("renovated", fullBundle);
+  assert.equal(renovLookup.found, true);
+  assert.equal(resolveLexiconCardForLookup(renovLookup, fullBundle), null);
+});
+
+test("Stage 2 network trail & undo preservation: çok adımlı gezinme, döngü önleme, kalınan yere dönüş ve undoStack koruması", () => {
+  const sample = makeSampleBundle();
+  const [a, b, c, d] = sample.items;
+
+  // Başlangıç (anchor = a)
+  let trail = createNetworkTrail(a);
+  assert.equal(getActiveTrailItem(trail).id, a.id);
+  assert.equal(trail.stack.length, 0);
+
+  // 3 adım ileri: a -> b -> c -> d
+  trail = pushNetworkTrail(trail, b, "family");
+  trail = pushNetworkTrail(trail, c, "context");
+  trail = pushNetworkTrail(trail, d, "lookup");
+  assert.equal(getActiveTrailItem(trail).id, d.id);
+  assert.equal(trail.stack.length, 3);
+
+  // Aynı karta tekrar tıklamak yığını büyütmemeli
+  const sameTrail = pushNetworkTrail(trail, d, "family");
+  assert.equal(sameTrail.stack.length, 3);
+
+  // Ara adıma (b) tekrar tıklamak döngü oluşturmadan b'ye geri sarmalı
+  const unwound = pushNetworkTrail(trail, b, "family");
+  assert.equal(unwound.stack.length, 1);
+  assert.equal(getActiveTrailItem(unwound).id, b.id);
+
+  // Anchor'a (a) tıklamak doğrudan kalınan yere dönmeli
+  const backToAnchor = pushNetworkTrail(trail, a, "family");
+  assert.equal(backToAnchor.stack.length, 0);
+  assert.equal(getActiveTrailItem(backToAnchor).id, a.id);
+
+  // Tek adım geri (pop) ve breadcrumb indeksine zıplama
+  const popped = popNetworkTrail(trail);
+  assert.equal(popped.stack.length, 2);
+  assert.equal(getActiveTrailItem(popped).id, c.id);
+
+  const jumped = jumpToNetworkTrailIndex(trail, 0);
+  assert.equal(jumped.stack.length, 1);
+  assert.equal(getActiveTrailItem(jumped).id, b.id);
+
+  const jumpedAnchor = jumpToNetworkTrailIndex(trail, -1);
+  assert.equal(jumpedAnchor.stack.length, 0);
+  assert.equal(getActiveTrailItem(jumpedAnchor).id, a.id);
+
+  // Derinlik sınırı (MAX_NETWORK_TRAIL_DEPTH) aşıldığında anchor asla kaybolmamalı
+  let deepTrail = createNetworkTrail(a);
+  for (let i = 0; i < MAX_NETWORK_TRAIL_DEPTH + 5; i += 1) {
+    const fakeItem = { ...b, id: `HOP-${i}`, w: `hop-${i}` };
+    deepTrail = pushNetworkTrail(deepTrail, fakeItem, "lookup");
+  }
+  assert.equal(deepTrail.anchor.id, a.id);
+  assert.equal(deepTrail.stack.length, MAX_NETWORK_TRAIL_DEPTH);
+
+  // Keşif modunda kart işaretleme (recordUndo = false) aktif destenin undoStack ve deckCursor'ını bozmamalı
+  const initialState = {
+    progress: {} as Record<string, ProgressRecord>,
+    deckCursor: createDefaultDeckCursors(),
+    undoStack: [],
+  };
+  const afterDeckSwipe = applyStatusMutation(
+    initialState,
+    a.id,
+    "biliyorum",
+    { deckId: "A1", prevCursor: 0, nextCursor: 1 },
+    BASE_TIME,
+    true
+  );
+  assert.equal(afterDeckSwipe.undoStack.length, 1);
+  assert.equal(afterDeckSwipe.undoStack[0].deckId, "A1");
+  assert.equal(afterDeckSwipe.deckCursor.A1, 1);
+
+  const afterNetworkMark = applyStatusMutation(
+    afterDeckSwipe,
+    b.id,
+    "bilmiyorum",
+    undefined,
+    BASE_TIME + 1000,
+    false
+  );
+  assert.equal(afterNetworkMark.progress[b.id]?.status, "bilmiyorum");
+  assert.equal(afterNetworkMark.deckCursor.A1, 1, "Keşif işaretlemesi deste konumunu değiştirmemeli");
+  assert.equal(afterNetworkMark.undoStack.length, 1, "Keşif işaretlemesi undoStack'i bozmamalı");
+  assert.equal(afterNetworkMark.undoStack[0].deckId, "A1");
+
+  // Kalınan yere dönünce Geri Al (Undo) hâlâ A1'deki son kartı geri alabilmeli
+  const { nextState: afterUndo, undone } = applyUndoMutation(afterNetworkMark);
+  assert.equal(undone?.id, a.id);
+  assert.equal(afterUndo.deckCursor.A1, 0);
+  assert.equal(afterUndo.progress[b.id]?.status, "bilmiyorum", "Keşifte işaretlenen kartın durumu korunmalı");
+});
+
+test("Stage 3 sentence-blocks (Blok Röntgeni): B2–C2 anlam blokları, EN→TR ters sıra haritası, rol doğruluğu ve 400 cümle korpus kapısı", () => {
+  const lexiconPath = path.resolve(
+    process.cwd(),
+    "public",
+    "data",
+    "ingilizce-lexicon.v1.json"
+  );
+  const fullBundle = JSON.parse(
+    fs.readFileSync(lexiconPath, "utf8")
+  ) as LexiconBundle;
+
+  const findCard = (word: string, track?: string) =>
+    fullBundle.items.find(
+      (it) =>
+        it.w.toLowerCase() === word.toLowerCase() &&
+        (!track || it.t === track)
+    );
+
+  // 1) Kısa cümle koruması ve blok duraklama süresi
+  assert.equal(canAnalyzeSentenceBlocks("Good morning.", "Günaydın."), false);
+  assert.equal(canAnalyzeSentenceBlocks("She opened the door.", "Kapıyı açtı."), false);
+  assert.equal(computeBlockPauseMs(NORMAL_SPEAK_RATE), 380);
+  assert.equal(computeBlockPauseMs(SLOW_SPEAK_RATE), 520);
+
+  // 2) B2 retirement — kullanıcının birebir örnek cümlesi:
+  // "Shortly after her retirement" · "from civil engineering," · "she opened" · "a community woodworking studio."
+  const retirement = findCard("retirement");
+  assert.ok(retirement);
+  assert.equal(canAnalyzeSentenceBlocks(retirement.ex, retirement.ext), true);
+  const retXray = analyzeSentenceBlocks({
+    englishSentence: retirement.ex ?? "",
+    turkishSentence: retirement.ext ?? "",
+    targetWord: retirement.w,
+    bundle: fullBundle,
+    contextItem: retirement,
+  });
+  assert.equal(retXray.blocks.length, 4);
+  assert.equal(retXray.blocks[0].enText, "Shortly after her retirement");
+  assert.equal(retXray.blocks[1].enText, "from civil engineering,");
+  assert.equal(retXray.blocks[2].enText, "she opened");
+  assert.equal(retXray.blocks[3].enText, "a community woodworking studio.");
+  assert.ok(retXray.blocks[0].trText.toLowerCase().includes("emekli"));
+  assert.ok(retXray.blocks[1].trText.toLowerCase().includes("mühendis"));
+  assert.ok(retXray.blocks[2].trText.toLowerCase().includes("açtı"));
+  assert.ok(retXray.blocks[3].trText.toLowerCase().includes("ahşap"));
+  assert.equal(retXray.hasInvertedOrder, true);
+  assert.deepEqual(retXray.turkishReadingOrder, [2, 1, 4, 3]);
+
+  // 3) C1 acoustically — 4 blok ve 1·3·4·2 ters okuma sırası
+  const acoustically = findCard("acoustically");
+  assert.ok(acoustically);
+  const acXray = analyzeSentenceBlocks({
+    englishSentence: acoustically.ex ?? "",
+    turkishSentence: acoustically.ext ?? "",
+    targetWord: acoustically.w,
+    bundle: fullBundle,
+    contextItem: acoustically,
+  });
+  assert.equal(acXray.blocks.length, 4);
+  assert.equal(acXray.blocks[0].enText, "The renovated theater");
+  assert.equal(acXray.blocks[1].enText, "is acoustically balanced");
+  assert.equal(acXray.blocks[2].enText, "from the front row");
+  assert.equal(acXray.blocks[3].enText, "to the upper balcony.");
+  assert.equal(acXray.hasInvertedOrder, true);
+  assert.deepEqual(acXray.turkishReadingOrder, [1, 3, 4, 2]);
+
+  // 4) B2 accumulate — tam 3·2·1 ters okuma sırası
+  const accumulate = findCard("accumulate");
+  assert.ok(accumulate);
+  const accXray = analyzeSentenceBlocks({
+    englishSentence: accumulate.ex ?? "",
+    turkishSentence: accumulate.ext ?? "",
+    targetWord: accumulate.w,
+    bundle: fullBundle,
+    contextItem: accumulate,
+  });
+  assert.equal(accXray.blocks.length, 3);
+  assert.equal(accXray.blocks[2].role, "condition");
+  assert.deepEqual(accXray.turkishReadingOrder, [3, 2, 1]);
+
+  // 5) Rol doğruluğu: participial adjective ("the abandoned stone lighthouse") asla fiil sanılmamalı,
+  // determiner + sonlu fiil ("The airline sent") ise Özne + Eylem olmalı
+  const abandoned = findCard("abandoned");
+  assert.ok(abandoned);
+  const abXray = analyzeSentenceBlocks({
+    englishSentence: abandoned.ex ?? "",
+    turkishSentence: abandoned.ext ?? "",
+    targetWord: abandoned.w,
+    bundle: fullBundle,
+    contextItem: abandoned,
+  });
+  const lighthouseBlock = abXray.blocks.find((b) =>
+    b.enText.toLowerCase().includes("lighthouse")
+  );
+  assert.ok(lighthouseBlock);
+  assert.equal(lighthouseBlock.role, "complement");
+
+  const acknowledge = findCard("acknowledge");
+  assert.ok(acknowledge);
+  const ackXray = analyzeSentenceBlocks({
+    englishSentence: acknowledge.ex ?? "",
+    turkishSentence: acknowledge.ext ?? "",
+    targetWord: acknowledge.w,
+    bundle: fullBundle,
+    contextItem: acknowledge,
+  });
+  assert.equal(ackXray.blocks[0].role, "subject-action");
+  assert.equal(ackXray.blocks[1].role, "complement");
+  assert.equal(ackXray.blocks[2].role, "purpose");
+
+  // 6) Atomik kalıp bütünlüğü: PV "give up" ve ED "make a decision" iki farklı bloğa bölünmemeli
+  const giveUp = findCard("give up", "PV");
+  assert.ok(giveUp);
+  const guXray = analyzeSentenceBlocks({
+    englishSentence: giveUp.ex ?? "",
+    turkishSentence: giveUp.ext ?? "",
+    targetWord: giveUp.w,
+    bundle: fullBundle,
+    contextItem: giveUp,
+  });
+  assert.ok(
+    guXray.blocks.some((b) => b.enText.toLowerCase().includes("gave up")),
+    "give up deyimsel fiili tek blok içinde bütün kalmalı"
+  );
+
+  // 6b) Tırnak ve uzun çizgi (em-dash) koruma: blok sınırlarında tek tırnak/uzun çizgi kaybolmamalı
+  const quotedRes = analyzeSentenceBlocks({
+    englishSentence:
+      "We say 'Good afternoon' between noon and about five p.m.",
+    turkishSentence:
+      "Öğle ile akşamüstü beş civarı arasında 'İyi öğleden sonralar' deriz.",
+    bundle: fullBundle,
+  });
+  assert.equal(
+    quotedRes.blocks.map((b) => b.enText).join("").replace(/\s+/g, ""),
+    "We say 'Good afternoon' between noon and about five p.m.".replace(/\s+/g, ""),
+    "Tek tırnaklar blok sınırında kaybolmamalı"
+  );
+
+  const dashRes = analyzeSentenceBlocks({
+    englishSentence: "Be careful — don't break that glass!",
+    turkishSentence: "Dikkatli ol — o bardağı kırma!",
+    bundle: fullBundle,
+  });
+  assert.equal(
+    dashRes.blocks.map((b) => b.enText).join("").replace(/\s+/g, ""),
+    "Be careful — don't break that glass!".replace(/\s+/g, ""),
+    "Boşluklu uzun çizgi (—) blok sınırında kaybolmamalı"
+  );
+
+  // 7) 400 gerçek B1–C2 cümlede kalite kapısı
+  const corpusSlice = fullBundle.items
+    .filter(
+      (it) =>
+        (it.t === "B1" || it.t === "B2" || it.t === "C1" || it.t === "C2") &&
+        canAnalyzeSentenceBlocks(it.ex, it.ext)
+    )
+    .slice(0, 400);
+
+  let multiBlock = 0;
+  let totalBlocks = 0;
+  let alignedBlocks = 0;
+  let oneWordOrphans = 0;
+  let enCharLoss = 0;
+
+  for (const it of corpusSlice) {
+    const r = analyzeSentenceBlocks({
+      englishSentence: it.ex ?? "",
+      turkishSentence: it.ext ?? "",
+      targetWord: it.w,
+      bundle: fullBundle,
+      contextItem: it,
+    });
+    if (r.blocks.length >= 2) multiBlock += 1;
+    if (
+      r.blocks.map((b) => b.enText).join("").replace(/\s+/g, "") !==
+      (it.ex ?? "").replace(/\s+/g, "")
+    ) {
+      enCharLoss += 1;
+    }
+    for (const b of r.blocks) {
+      totalBlocks += 1;
+      if (b.trText.length > 0) alignedBlocks += 1;
+      if (b.enWordIndices.length === 1) oneWordOrphans += 1;
+    }
+  }
+
+  assert.equal(enCharLoss, 0, "Hiçbir cümlede blok ayrımı karakter/noktalama kaybetmemeli");
+  assert.equal(oneWordOrphans, 0, "Hiçbir cümlede 1 kelimelik kopuk blok oluşmamalı");
+  assert.ok(
+    multiBlock / corpusSlice.length >= 0.95,
+    `Çoklu blok oranı %95 üstünde olmalı (${((multiBlock / corpusSlice.length) * 100).toFixed(1)}%)`
+  );
+  assert.ok(
+    alignedBlocks / totalBlocks >= 0.95,
+    `Türkçe blok eşleşme oranı %95 üstünde olmalı (${((alignedBlocks / totalBlocks) * 100).toFixed(1)}%)`
+  );
+});
