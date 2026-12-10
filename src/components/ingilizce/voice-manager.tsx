@@ -2,7 +2,7 @@
 
 import { discardPiperWorker, preparePiperWorker } from "@/lib/ingilizce/piper-worker-client";
 import { memo, useEffect, useRef, useState } from "react";
-import { m } from "framer-motion";
+import { m } from "motion/react";
 import {
   Check,
   Download,

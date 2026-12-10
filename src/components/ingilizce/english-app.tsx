@@ -7,7 +7,7 @@ import {
   LazyMotion,
   m,
   MotionConfig,
-} from "framer-motion";
+} from "motion/react";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import {

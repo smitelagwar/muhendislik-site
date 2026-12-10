@@ -18,7 +18,7 @@ import {
   useTransform,
   type MotionValue,
   type PanInfo,
-} from "framer-motion";
+} from "motion/react";
 import { Check, X } from "lucide-react";
 import { formatTurkishPrompt } from "@/lib/ingilizce/highlight";
 import {

@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useEffect, useMemo, useState } from "react";
-import { AnimatePresence, LayoutGroup, m } from "framer-motion";
+import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import {
   ChevronDown,
   ChevronRight,

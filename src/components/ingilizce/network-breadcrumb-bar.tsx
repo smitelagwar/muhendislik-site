@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useEffect, useRef } from "react";
-import { m } from "framer-motion";
+import { m } from "motion/react";
 import { ChevronRight, CornerUpLeft } from "lucide-react";
 import { EASE_OUT_EXPO, SPRING_BUTTON } from "@/lib/ingilizce/motion-presets";
 import type { NetworkTrailState } from "@/lib/ingilizce/word-network";

@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useCallback, useRef, useState } from "react";
-import { AnimatePresence, m, type PanInfo } from "framer-motion";
+import { AnimatePresence, m, type PanInfo } from "motion/react";
 import { Check, RefreshCw, X } from "lucide-react";
 import {
   CAROUSEL_SLIDE_TRANSITION,

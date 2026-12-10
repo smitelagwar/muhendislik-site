@@ -1,4 +1,4 @@
-import type { Transition } from "framer-motion";
+import type { Transition } from "motion/react";
 
 /**
  * Critically damped, ultra-responsive UI springs and physical card motion math

@@ -18,7 +18,7 @@ import {
   m,
   useDragControls,
   type PanInfo,
-} from "framer-motion";
+} from "motion/react";
 import { ArrowLeft, ArrowUpRight, ChevronRight, X } from "lucide-react";
 import {
   shouldDismissSheetDrag,

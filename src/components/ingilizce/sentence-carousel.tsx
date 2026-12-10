@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
-import { AnimatePresence, m, type PanInfo } from "framer-motion";
+import { AnimatePresence, m, type PanInfo } from "motion/react";
 import {
   CAROUSEL_SLIDE_TRANSITION,
   SPRING_TAB,

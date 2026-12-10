@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useState } from "react";
-import { AnimatePresence, m, useReducedMotion } from "framer-motion";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { Check } from "lucide-react";
 import { EASE_OUT_EXPO, EASE_RUNMO } from "@/lib/ingilizce/motion-presets";
 

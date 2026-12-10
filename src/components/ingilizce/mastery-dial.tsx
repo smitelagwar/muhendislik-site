@@ -6,7 +6,7 @@ import {
   m,
   useMotionValue,
   useReducedMotion,
-} from "framer-motion";
+} from "motion/react";
 import {
   EASE_OUT_EXPO,
   SPRING_BUTTON,

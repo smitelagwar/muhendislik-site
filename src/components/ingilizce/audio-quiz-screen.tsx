@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, m, useIsPresent, useReducedMotion } from "framer-motion";
+import { AnimatePresence, m, useIsPresent, useReducedMotion } from "motion/react";
 import {
   ArrowLeft,
   ArrowRight,

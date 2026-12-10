@@ -14,7 +14,7 @@ import {
   m,
   useDragControls,
   type PanInfo,
-} from "framer-motion";
+} from "motion/react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowLeft, Check, Search, X } from "lucide-react";
 import { filterLexicon, TRACK_META } from "@/lib/ingilizce/lexicon-loader";

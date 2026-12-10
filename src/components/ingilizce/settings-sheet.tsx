@@ -6,7 +6,7 @@ import {
   m,
   useDragControls,
   type PanInfo,
-} from "framer-motion";
+} from "motion/react";
 import {
   HardDrive,
   Loader2,

@@ -1,6 +1,16 @@
 /* /ingilizce Runmo frosted glass & atmospheric lighting tokens — scoped cleanly to .ingilizce-scope */
 
+html:has([data-english-studio]),
+body:has([data-english-studio]) {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 .ingilizce-scope {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overscroll-behavior: none;
   --radius: 0.75rem;
   --site-bg: #f3f2ec;
   --site-surface: #ffffff;

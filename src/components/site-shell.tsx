@@ -88,17 +88,11 @@ export function SiteShell({ children, footer }: { children: ReactNode; footer: R
   if (pathname === "/dokumantasyon" || isEnglishStudio) {
     return (
       <>
-        <div className="flex h-[100dvh] flex-col overflow-hidden">
+        <div className="flex h-[100dvh] flex-col overflow-hidden" data-english-studio={isEnglishStudio || undefined}>
           <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-amber-500 focus:px-4 focus:py-2 focus:font-bold focus:text-black focus:shadow-lg">
             Ana içeriğe atla
           </a>
-          {isEnglishStudio ? (
-            <div className="hidden md:block">
-              <Navbar />
-            </div>
-          ) : (
-            <Navbar />
-          )}
+          {!isEnglishStudio && <Navbar />}
           <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-hidden focus:outline-none">
             {children}
           </main>
