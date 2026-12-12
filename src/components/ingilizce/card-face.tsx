@@ -12,7 +12,9 @@ import {
 import { formatTurkishPrompt } from "@/lib/ingilizce/highlight";
 import {
   EASE_OUT_EXPO,
+  SPRING_BUTTON,
   SPRING_CARD_REVEAL,
+  SPRING_OVERLAY,
   SPRING_TAB,
 } from "@/lib/ingilizce/motion-presets";
 import {
@@ -46,7 +48,7 @@ import {
   SentenceCarousel,
   type ActiveExampleTarget,
 } from "./sentence-carousel";
-import { SentenceXrayPanel } from "./sentence-xray-panel";
+import { SentenceXrayModal } from "./sentence-xray-panel";
 import { SpeakButton } from "./speak-button";
 import { useSentenceSpeechProgress } from "./use-speech-progress";
 import {
@@ -215,6 +217,7 @@ const ExtraExampleRow = memo(function ExtraExampleRow({
                   <p className="text-[14px] leading-relaxed text-foreground/92">
                     <InteractiveSentence
                       sentence={turn.en}
+                      turkishSentence={turn.tr}
                       targetWord={item.w}
                       contextItem={item}
                       accent={accent}
@@ -305,6 +308,7 @@ const ExtraExampleRow = memo(function ExtraExampleRow({
           <p className="mt-1.5 text-[14px] leading-relaxed text-foreground/90">
             <InteractiveSentence
               sentence={example.en}
+              turkishSentence={example.tr}
               targetWord={item.w}
               contextItem={item}
               accent={accent}
@@ -504,24 +508,23 @@ export const CardFace = memo(function CardFace({
     }
   }, [revealed]);
 
-  // Yatay slayt modunda açık katman (Blok röntgeni / Kelime ağı / İpucu) ESC ile kapanır.
+  // Yatay slayt modunda açık katman (Kelime ağı / İpucu) ESC ile kapanır.
   const hasOpenCarouselOverlay =
-    useCarousel && revealed && (tipOpen || networkOpen || xrayOpen);
+    useCarousel && revealed && (tipOpen || networkOpen);
   useEffect(() => {
     if (!hasOpenCarouselOverlay) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      // Üstte cümle içi sözlük penceresi açıksa önce o kapansın.
-      if (wordLookup?.isLookupOpen()) return;
+      // Üstte cümle içi sözlük penceresi veya Blok röntgeni açıksa önce o kapansın.
+      if (wordLookup?.isLookupOpen() || xrayOpen) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       setTipOpen(false);
       setNetworkOpen(false);
-      setXrayOpen(false);
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [hasOpenCarouselOverlay, wordLookup]);
+  }, [hasOpenCarouselOverlay, wordLookup, xrayOpen]);
 
   // Dikey liste modunda veya slayt yokken E kısayolunu ana örnekle senkron tut.
   useEffect(() => {
@@ -791,8 +794,10 @@ export const CardFace = memo(function CardFace({
                     )}
                   >
                     {hasTipOrSiblings ? (
-                      <button
+                      <m.button
                         type="button"
+                        whileTap={{ scale: 0.95 }}
+                        transition={SPRING_BUTTON}
                         data-testid="card-tip-disclosure"
                         onClick={(event) => {
                           event.stopPropagation();
@@ -804,7 +809,7 @@ export const CardFace = memo(function CardFace({
                         onPointerDown={(event) => event.stopPropagation()}
                         aria-expanded={tipOpen}
                         className={cn(
-                          "inline-flex min-h-[36px] items-center rounded-full font-medium whitespace-nowrap transition-all touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                          "inline-flex min-h-[36px] items-center rounded-full font-medium whitespace-nowrap transition-colors touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                           triggerSizing,
                           tipOpen
                             ? "bg-amber-500/16 text-amber-800 ring-1 ring-amber-500/35 dark:text-amber-300"
@@ -830,12 +835,14 @@ export const CardFace = memo(function CardFace({
                           )}
                           aria-hidden="true"
                         />
-                      </button>
+                      </m.button>
                     ) : null}
 
                     {canShowCarouselXray ? (
-                      <button
+                      <m.button
                         type="button"
+                        whileTap={{ scale: 0.95 }}
+                        transition={SPRING_BUTTON}
                         data-testid="card-xray-disclosure"
                         onClick={(event) => {
                           event.stopPropagation();
@@ -847,7 +854,7 @@ export const CardFace = memo(function CardFace({
                         onPointerDown={(event) => event.stopPropagation()}
                         aria-expanded={xrayOpen}
                         className={cn(
-                          "inline-flex min-h-[36px] items-center rounded-full font-medium whitespace-nowrap transition-all touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                          "inline-flex min-h-[36px] items-center rounded-full font-medium whitespace-nowrap transition-colors touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                           triggerSizing,
                           xrayOpen
                             ? "bg-sky-500/16 text-sky-800 ring-1 ring-sky-500/35 dark:text-sky-300"
@@ -859,12 +866,14 @@ export const CardFace = memo(function CardFace({
                           aria-hidden="true"
                         />
                         <span>Blok röntgeni</span>
-                      </button>
+                      </m.button>
                     ) : null}
 
                     {canShowNetwork ? (
-                      <button
+                      <m.button
                         type="button"
+                        whileTap={{ scale: 0.95 }}
+                        transition={SPRING_BUTTON}
                         data-testid="card-network-disclosure"
                         onClick={(event) => {
                           event.stopPropagation();
@@ -876,7 +885,7 @@ export const CardFace = memo(function CardFace({
                         onPointerDown={(event) => event.stopPropagation()}
                         aria-expanded={networkOpen}
                         className={cn(
-                          "inline-flex min-h-[36px] items-center rounded-full font-medium whitespace-nowrap transition-all touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                          "inline-flex min-h-[36px] items-center rounded-full font-medium whitespace-nowrap transition-colors touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                           triggerSizing,
                           networkOpen
                             ? "bg-amber-500/16 text-amber-800 ring-1 ring-amber-500/35 dark:text-amber-300"
@@ -893,7 +902,7 @@ export const CardFace = memo(function CardFace({
                             · {networkPreview.quickCount}
                           </span>
                         ) : null}
-                      </button>
+                      </m.button>
                     ) : null}
                   </div>
                   );
@@ -908,14 +917,14 @@ export const CardFace = memo(function CardFace({
                     "relative flex min-h-0 flex-1 flex-col"
                 )}
               >
-                <AnimatePresence mode="wait" initial={false}>
+                <AnimatePresence mode="popLayout" initial={false}>
                   {hasDrillTab && activeTab === "drill" ? (
                     <m.div
                       key="tab-drill"
                       initial={{ opacity: 0, x: 10 }}
                       animate={{ opacity: 1, x: 0 }}
                       exit={{ opacity: 0, x: -10 }}
-                      transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                      transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
                     >
                       <PhraseClozeDrill
                         key={item.id}
@@ -932,16 +941,16 @@ export const CardFace = memo(function CardFace({
                       initial={{ opacity: 0, x: -10 }}
                       animate={{ opacity: 1, x: 0 }}
                       exit={{ opacity: 0, x: 10 }}
-                      transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                      transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
                       className="relative flex min-h-0 flex-1 flex-col"
                     >
                       <div
                         aria-hidden={
-                          tipOpen || networkOpen || xrayOpen || undefined
+                          tipOpen || networkOpen || undefined
                         }
                         className={cn(
                           "flex min-h-0 flex-1 flex-col transition-opacity duration-150",
-                          (tipOpen || networkOpen || xrayOpen) &&
+                          (tipOpen || networkOpen) &&
                             "pointer-events-none opacity-0"
                         )}
                       >
@@ -964,13 +973,10 @@ export const CardFace = memo(function CardFace({
                           <m.div
                             key="carousel-tip-overlay"
                             data-testid="card-tip-overlay"
-                            initial={{ opacity: 0, y: 8, scale: 0.985 }}
+                            initial={{ opacity: 0, y: 10, scale: 0.98 }}
                             animate={{ opacity: 1, y: 0, scale: 1 }}
                             exit={{ opacity: 0, y: 6, scale: 0.985 }}
-                            transition={{
-                              duration: 0.18,
-                              ease: [0.16, 1, 0.3, 1],
-                            }}
+                            transition={SPRING_OVERLAY}
                             onClick={(event) => event.stopPropagation()}
                             onPointerDown={(event) => event.stopPropagation()}
                             style={{ willChange: "transform, opacity" }}
@@ -1060,13 +1066,10 @@ export const CardFace = memo(function CardFace({
                         onOpenNetworkCard ? (
                           <m.div
                             key="carousel-network-overlay"
-                            initial={{ opacity: 0, y: 8, scale: 0.985 }}
+                            initial={{ opacity: 0, y: 10, scale: 0.98 }}
                             animate={{ opacity: 1, y: 0, scale: 1 }}
                             exit={{ opacity: 0, y: 6, scale: 0.985 }}
-                            transition={{
-                              duration: 0.18,
-                              ease: [0.16, 1, 0.3, 1],
-                            }}
+                            transition={SPRING_OVERLAY}
                             style={{ willChange: "transform, opacity" }}
                             className="absolute inset-0 z-20 flex flex-col overflow-hidden rounded-[22px] border border-border/80 bg-card px-4 py-3 text-left shadow-sm dark:bg-[#191916]"
                           >
@@ -1087,36 +1090,6 @@ export const CardFace = memo(function CardFace({
                             />
                           </m.div>
                         ) : null}
-                        {xrayOpen &&
-                        canShowCarouselXray &&
-                        activeSlideForXray ? (
-                          <m.div
-                            key="carousel-xray-overlay"
-                            initial={{ opacity: 0, y: 8, scale: 0.985 }}
-                            animate={{ opacity: 1, y: 0, scale: 1 }}
-                            exit={{ opacity: 0, y: 6, scale: 0.985 }}
-                            transition={{
-                              duration: 0.18,
-                              ease: [0.16, 1, 0.3, 1],
-                            }}
-                            style={{ willChange: "transform, opacity" }}
-                            className="absolute inset-0 z-20 flex flex-col overflow-hidden rounded-[22px] border border-border/80 bg-card px-4 py-3 text-left shadow-sm dark:bg-[#191916]"
-                          >
-                            <SentenceXrayPanel
-                              englishSentence={activeSlideForXray.en}
-                              turkishSentence={activeSlideForXray.tr ?? ""}
-                              dialogueTurns={activeSlideForXray.dialogueTurns}
-                              targetWord={item.w}
-                              contextItem={item}
-                              bundle={wordLookup?.bundle ?? null}
-                              accent={accent}
-                              rate={rate}
-                              onManualSpeak={onManualSpeak}
-                              onClose={() => setXrayOpen(false)}
-                              variant="overlay"
-                            />
-                          </m.div>
-                        ) : null}
                       </AnimatePresence>
                     </m.div>
                   ) : (
@@ -1125,7 +1098,7 @@ export const CardFace = memo(function CardFace({
                       initial={{ opacity: 0, x: -10 }}
                       animate={{ opacity: 1, x: 0 }}
                       exit={{ opacity: 0, x: 10 }}
-                      transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                      transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
                     >
                       {item.ex ? (
                         <div
@@ -1137,6 +1110,7 @@ export const CardFace = memo(function CardFace({
                               &ldquo;
                               <InteractiveSentence
                                 sentence={item.ex}
+                                turkishSentence={item.ext}
                                 targetWord={item.w}
                                 contextItem={item}
                                 accent={accent}
@@ -1217,14 +1191,14 @@ export const CardFace = memo(function CardFace({
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   wordLookup?.closeLookup();
-                                  setXrayOpen((prev) => !prev);
+                                  setXrayOpen(true);
                                 }}
                                 onPointerDown={(event) =>
                                   event.stopPropagation()
                                 }
                                 aria-expanded={xrayOpen}
                                 className={cn(
-                                  "inline-flex min-h-[38px] w-full items-center justify-between gap-2 rounded-2xl px-3.5 text-xs font-medium transition-colors touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                                  "inline-flex min-h-[40px] w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-3.5 text-xs font-medium transition-colors touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                                   xrayOpen
                                     ? "bg-sky-500/14 text-sky-800 ring-1 ring-sky-500/35 dark:text-sky-300"
                                     : "glass-control text-muted-foreground hover:text-foreground"
@@ -1236,46 +1210,14 @@ export const CardFace = memo(function CardFace({
                                     aria-hidden="true"
                                   />
                                   <span>
-                                    Blok röntgeni · Cümleyi öbeklere ayır
+                                    Blok röntgeni · Cümleyi parçalara ayır
                                   </span>
                                 </span>
-                                {xrayOpen ? (
-                                  <ChevronUp
-                                    className="h-4 w-4 shrink-0"
-                                    aria-hidden="true"
-                                  />
-                                ) : (
-                                  <ChevronDown
-                                    className="h-4 w-4 shrink-0"
-                                    aria-hidden="true"
-                                  />
-                                )}
+                                <ChevronRight
+                                  className="h-4 w-4 shrink-0 opacity-70"
+                                  aria-hidden="true"
+                                />
                               </button>
-
-                              <AnimatePresence initial={false}>
-                                {xrayOpen ? (
-                                  <m.div
-                                    key="inline-xray-body"
-                                    initial={{ opacity: 0, y: -4 }}
-                                    animate={{ opacity: 1, y: 0 }}
-                                    exit={{ opacity: 0, y: -4 }}
-                                    transition={{ duration: 0.16 }}
-                                    className="mt-2 rounded-2xl border border-border/70 bg-card/90 px-3.5 py-3 dark:bg-[#191916]"
-                                  >
-                                    <SentenceXrayPanel
-                                      englishSentence={item.ex}
-                                      turkishSentence={item.ext}
-                                      targetWord={item.w}
-                                      contextItem={item}
-                                      bundle={wordLookup?.bundle ?? null}
-                                      accent={accent}
-                                      rate={rate}
-                                      onManualSpeak={onManualSpeak}
-                                      variant="inline"
-                                    />
-                                  </m.div>
-                                ) : null}
-                              </AnimatePresence>
                             </div>
                           ) : null}
                         </div>
@@ -1502,6 +1444,32 @@ export const CardFace = memo(function CardFace({
         ) : null}
         </AnimatePresence>
       </div>
+
+      {/* Geniş ve ferah Blok Röntgeni modal penceresi (hem çalışma kartı hem sözlük detayı) */}
+      <SentenceXrayModal
+        open={
+          xrayOpen &&
+          (useCarousel
+            ? Boolean(canShowCarouselXray && activeSlideForXray)
+            : Boolean(canShowInlineXray && item.ex && item.ext))
+        }
+        englishSentence={
+          useCarousel ? (activeSlideForXray?.en ?? "") : (item.ex ?? "")
+        }
+        turkishSentence={
+          useCarousel ? (activeSlideForXray?.tr ?? "") : (item.ext ?? "")
+        }
+        dialogueTurns={
+          useCarousel ? activeSlideForXray?.dialogueTurns : undefined
+        }
+        targetWord={item.w}
+        contextItem={item}
+        bundle={wordLookup?.bundle ?? null}
+        accent={accent}
+        rate={rate}
+        onManualSpeak={onManualSpeak}
+        onClose={() => setXrayOpen(false)}
+      />
     </LayoutGroup>
   );
 });

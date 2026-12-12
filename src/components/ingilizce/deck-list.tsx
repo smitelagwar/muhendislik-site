@@ -3,13 +3,14 @@
 import { memo, useCallback, useMemo } from "react";
 import { AnimatePresence, m } from "motion/react";
 import {
+  ArrowRight,
   BookOpen,
   ChevronRight,
   Headphones,
   Layers,
   Moon,
-  MoreHorizontal,
   Play,
+  SlidersHorizontal,
   Sun,
 } from "lucide-react";
 import {
@@ -24,9 +25,11 @@ import {
   SPRING_BUTTON,
   SPRING_TAB,
 } from "@/lib/ingilizce/motion-presets";
+import { resolveResumeDeckSuggestion } from "@/lib/ingilizce/resume-deck";
 import type { ResolvedTheme } from "@/lib/ingilizce/theme";
 import type {
   CardDirection,
+  DeckCursorMap,
   DeckId,
   DeckOrder,
   LexiconBundle,
@@ -40,9 +43,56 @@ export type HomeStudyMode = "cards" | "audio-quiz";
 
 const numberFmt = new Intl.NumberFormat("tr-TR");
 
+function getDeckShortCode(id: DeckId): string {
+  switch (id) {
+    case "A1":
+    case "A2":
+    case "B1":
+    case "B2":
+    case "C1":
+    case "C2":
+      return id;
+    case "PV":
+      return "PV";
+    case "GK":
+      return "GK";
+    case "ED":
+      return "ED";
+    default:
+      return "TR";
+  }
+}
+
+function getDeckSubtitle(id: DeckId): string {
+  switch (id) {
+    case "A1":
+      return "Temel başlangıç kelimeleri";
+    case "A2":
+      return "Günlük iletişim ifadeleri";
+    case "B1":
+      return "Bağımsız orta düzey";
+    case "B2":
+      return "Akıcı tartışma ve okuma";
+    case "C1":
+      return "İleri akademik ve iş dili";
+    case "C2":
+      return "Ustalık ve nüans kelimeleri";
+    case "PV":
+      return "Fiil + edat birleşimleri";
+    case "GK":
+      return "Doğal konuşma kalıpları";
+    case "ED":
+      return "Birlikte kullanılan sözcükler";
+    default:
+      return "Zorlandığın kelimeleri pekiştir";
+  }
+}
+
 export interface DeckListProps {
   bundle: LexiconBundle;
   progress: Record<string, ProgressRecord>;
+  deckCursor: DeckCursorMap;
+  lastActiveDeck: DeckId | null;
   homeMode: HomeStudyMode;
   audioQuizDifficulty: AudioQuizDifficulty;
   audioQuizLength: AudioQuizLength;
@@ -57,6 +107,7 @@ export interface DeckListProps {
   onChangeDirection: (direction: CardDirection) => void;
   onChangeOrder: (order: DeckOrder) => void;
   onSelectDeck: (deckId: DeckId) => void;
+  onResumeDeck: (deckId: DeckId) => void;
   onOpenList: () => void;
   onOpenSettings: () => void;
 }
@@ -64,6 +115,8 @@ export interface DeckListProps {
 export const DeckList = memo(function DeckList({
   bundle,
   progress,
+  deckCursor,
+  lastActiveDeck,
   homeMode,
   audioQuizDifficulty,
   audioQuizLength,
@@ -78,12 +131,19 @@ export const DeckList = memo(function DeckList({
   onChangeDirection,
   onChangeOrder,
   onSelectDeck,
+  onResumeDeck,
   onOpenList,
   onOpenSettings,
 }: DeckListProps) {
   const { decks, weakCount } = useMemo(
     () => computeDeckSummaries(bundle, progress),
     [bundle, progress]
+  );
+
+  const resumeSuggestion = useMemo(
+    () =>
+      resolveResumeDeckSuggestion(bundle, progress, deckCursor, lastActiveDeck),
+    [bundle, deckCursor, lastActiveDeck, progress]
   );
 
   const audioStats = useMemo(
@@ -119,68 +179,108 @@ export const DeckList = memo(function DeckList({
     [onSelectDeck]
   );
 
+  const accuracyPct =
+    audioStats && audioStats.totalAnswered > 0
+      ? Math.round((audioStats.totalCorrect / audioStats.totalAnswered) * 100)
+      : null;
+
   const renderDeckGroup = (items: typeof decks, groupOffset: number) => (
-    <div className="glass-card overflow-hidden rounded-[26px]">
-      <ul className="divide-y divide-border/70">
+    <div className="glass-card overflow-hidden rounded-2xl">
+      <ul className="divide-y divide-border">
         {items.map((deck, idx) => {
           const ratio =
             deck.totalCount > 0 ? deck.knownCount / deck.totalCount : 0;
+          const pct = Math.round(ratio * 100);
+          const code = getDeckShortCode(deck.id);
+          const isResumeTarget =
+            !isAudioQuizMode &&
+            resumeSuggestion.isResume &&
+            resumeSuggestion.deckId === deck.id;
 
           return (
             <m.li
               key={deck.id}
-              initial={{ opacity: 0, y: 8 }}
+              initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{
-                duration: 0.24,
-                delay: Math.min((groupOffset + idx) * 0.025, 0.22),
+                duration: 0.2,
+                delay: Math.min((groupOffset + idx) * 0.018, 0.14),
                 ease: EASE_OUT_EXPO,
               }}
             >
               <m.button
                 type="button"
-                whileTap={{ scale: 0.99 }}
+                whileTap={{ scale: 0.992 }}
                 transition={SPRING_BUTTON}
                 data-testid={`deck-row-${deck.id}`}
                 onClick={() => onSelectDeck(deck.id)}
-                className="group relative flex min-h-[58px] w-full flex-col justify-center px-4.5 py-3.5 text-left transition-colors hover:bg-foreground/[0.035] focus-visible:bg-foreground/[0.05] focus-visible:outline-none"
+                className="group relative flex min-h-[60px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors duration-150 hover:bg-foreground/[0.03] active:bg-foreground/[0.05] focus-visible:bg-foreground/[0.05] focus-visible:outline-none"
               >
-                <div className="flex w-full items-center justify-between gap-3">
-                  <span className="truncate text-[15px] font-medium tracking-[-0.01em] text-foreground">
-                    {deck.label}
-                  </span>
-                  <span className="flex shrink-0 items-center gap-2 font-mono text-[13px] tabular-nums text-muted-foreground">
-                    {isAudioQuizMode ? (
-                      <span>{numberFmt.format(deck.totalCount)} kelime</span>
-                    ) : (
-                      <span>
-                        {numberFmt.format(deck.knownCount)} /{" "}
-                        {numberFmt.format(deck.totalCount)}
-                      </span>
-                    )}
-                    <ChevronRight
-                      className="h-4 w-4 text-muted-foreground/65 transition-transform duration-200 ease-out group-hover:translate-x-0.5 group-hover:text-foreground"
-                      aria-hidden="true"
-                    />
-                  </span>
-                </div>
+                {/* Architectural monochrome deck index monogram */}
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl font-mono text-[12px] font-semibold tracking-tight transition-[background-color] duration-150",
+                    isResumeTarget
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-secondary text-foreground/85 group-hover:bg-foreground/10 group-hover:text-foreground"
+                  )}
+                >
+                  {code}
+                </span>
 
-                {/* Kartlar modunda ilerleme çubuğu */}
-                {!isAudioQuizMode ? (
-                  <div className="mt-2.5 h-[3px] w-full overflow-hidden rounded-full bg-foreground/[0.07]">
-                    {ratio > 0 ? (
-                      <m.div
-                        initial={{ scaleX: 0 }}
-                        animate={{ scaleX: Math.max(0.02, ratio) }}
-                        transition={{
-                          duration: 0.5,
-                          ease: EASE_OUT_EXPO,
-                        }}
-                        className="h-full w-full origin-left rounded-full bg-gradient-to-r from-amber-500 to-emerald-500 dark:from-amber-400 dark:to-emerald-400"
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="truncate text-[15px] font-medium tracking-[-0.01em] text-foreground">
+                      {deck.label}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1.5 font-mono text-[12.5px] tabular-nums text-muted-foreground">
+                      {isAudioQuizMode ? (
+                        <span>{numberFmt.format(deck.totalCount)}</span>
+                      ) : (
+                        <>
+                          <span className={deck.knownCount > 0 ? "text-foreground/85" : undefined}>
+                            {numberFmt.format(deck.knownCount)}
+                          </span>
+                          <span className="opacity-45">/</span>
+                          <span>{numberFmt.format(deck.totalCount)}</span>
+                        </>
+                      )}
+                      <ChevronRight
+                        className="ml-0.5 h-4 w-4 text-muted-foreground/55 transition-transform duration-150 ease-out group-hover:translate-x-0.5 group-hover:text-foreground"
+                        aria-hidden="true"
                       />
-                    ) : null}
+                    </span>
                   </div>
-                ) : null}
+
+                  {/* Subtle progress line or clean subtitle */}
+                  {!isAudioQuizMode ? (
+                    <div className="mt-1.5 flex items-center gap-2.5">
+                      <div className="h-[2.5px] flex-1 overflow-hidden rounded-full bg-foreground/[0.07]">
+                        {ratio > 0 ? (
+                          <m.div
+                            initial={{ scaleX: 0 }}
+                            animate={{ scaleX: Math.max(0.02, ratio) }}
+                            transition={{
+                              duration: 0.45,
+                              ease: EASE_OUT_EXPO,
+                            }}
+                            className="h-full w-full origin-left rounded-full bg-teal-600 dark:bg-teal-400"
+                          />
+                        ) : null}
+                      </div>
+                      {pct > 0 ? (
+                        <span className="font-mono text-[10.5px] tabular-nums text-muted-foreground">
+                          %{pct}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p className="mt-0.5 truncate text-[12px] text-muted-foreground">
+                      {getDeckSubtitle(deck.id)}
+                    </p>
+                  )}
+                </div>
               </m.button>
             </m.li>
           );
@@ -189,29 +289,81 @@ export const DeckList = memo(function DeckList({
     </div>
   );
 
-  const accuracyPct =
-    audioStats && audioStats.totalAnswered > 0
-      ? Math.round((audioStats.totalCorrect / audioStats.totalAnswered) * 100)
-      : null;
-
   return (
     <div
       data-testid="decks-screen"
       className="flex h-full w-full flex-col overflow-hidden"
     >
-      {/* Üst başlık: tek satır, temiz marka + tema + ayarlar */}
-      <header className="mx-auto flex h-16 w-full max-w-[560px] shrink-0 items-center justify-between px-4 lg:max-w-[960px] lg:px-6">
-        <div className="min-w-0">
-          <h1 className="text-[20px] font-semibold tracking-tight text-foreground">
-            İngilizce
-          </h1>
-        </div>
+      {/* Clean single-row Top Bar */}
+      <header className="pt-safe mx-auto flex min-h-14 w-full max-w-[560px] shrink-0 items-center justify-between gap-6 px-4 lg:min-h-16 lg:max-w-[1040px] lg:px-8">
+        {/* Zone 1: Brand wordmark */}
+        <h1 className="shrink-0 text-[19px] font-semibold tracking-[-0.025em] text-foreground whitespace-nowrap">
+          İngilizce
+        </h1>
 
-        <div className="flex items-center gap-2">
+        {/* Zone 2 (Desktop only): Clean text navigation links */}
+        <nav
+          role="tablist"
+          aria-label="Çalışma modu"
+          data-testid="home-mode-switcher"
+          className="relative isolate hidden items-center gap-1 lg:flex"
+        >
+          {(
+            [
+              { id: "cards" as const, label: "Kartlar", Icon: Layers },
+              {
+                id: "audio-quiz" as const,
+                label: "Duy ve Seç",
+                Icon: Headphones,
+              },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const selected = homeMode === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                data-testid={`home-mode-${id}`}
+                onClick={() => onChangeHomeMode(id)}
+                className={cn(
+                  "relative inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3.5 text-[13.5px] font-medium whitespace-nowrap select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  selected
+                    ? "text-foreground"
+                    : "text-muted-foreground transition-colors duration-150 hover:text-foreground"
+                )}
+              >
+                {selected ? (
+                  <m.span
+                    layoutId="home-mode-indicator"
+                    transition={SPRING_TAB}
+                    className="absolute inset-0 -z-10 rounded-xl bg-card shadow-xs ring-1 ring-border"
+                  />
+                ) : null}
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            data-testid="open-word-list-btn-desktop"
+            onClick={onOpenList}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3.5 text-[13.5px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-150 hover:bg-foreground/[0.04] hover:text-foreground select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Sözlük</span>
+          </button>
+        </nav>
+
+        {/* Zone 3: Theme + Desktop Settings */}
+        <div className="flex shrink-0 items-center gap-1.5">
           <PWAInstallButton variant="compact" />
           <m.button
             type="button"
-            whileTap={{ scale: 0.91 }}
+            whileTap={{ scale: 0.92 }}
             transition={SPRING_BUTTON}
             data-testid="theme-toggle-btn"
             onClick={onToggleTheme}
@@ -221,36 +373,30 @@ export const DeckList = memo(function DeckList({
                 : "Koyu temaya geç"
             }
             title={resolvedTheme === "dark" ? "Açık tema" : "Koyu tema"}
-            className="glass-control inline-flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="glass-control inline-flex h-10 w-10 min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-foreground/80 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             <AnimatePresence mode="popLayout" initial={false}>
               {resolvedTheme === "dark" ? (
                 <m.span
                   key="icon-sun"
-                  initial={{ opacity: 0, rotate: -40, scale: 0.75 }}
+                  initial={{ opacity: 0, rotate: -35, scale: 0.78 }}
                   animate={{ opacity: 1, rotate: 0, scale: 1 }}
-                  exit={{ opacity: 0, rotate: 40, scale: 0.75 }}
-                  transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+                  exit={{ opacity: 0, rotate: 35, scale: 0.78 }}
+                  transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
                   className="inline-flex"
                 >
-                  <Sun
-                    className="h-[18px] w-[18px] text-amber-300"
-                    aria-hidden="true"
-                  />
+                  <Sun className="h-[18px] w-[18px]" aria-hidden="true" />
                 </m.span>
               ) : (
                 <m.span
                   key="icon-moon"
-                  initial={{ opacity: 0, rotate: 40, scale: 0.75 }}
+                  initial={{ opacity: 0, rotate: 35, scale: 0.78 }}
                   animate={{ opacity: 1, rotate: 0, scale: 1 }}
-                  exit={{ opacity: 0, rotate: -40, scale: 0.75 }}
-                  transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+                  exit={{ opacity: 0, rotate: -35, scale: 0.78 }}
+                  transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
                   className="inline-flex"
                 >
-                  <Moon
-                    className="h-[18px] w-[18px] text-amber-700"
-                    aria-hidden="true"
-                  />
+                  <Moon className="h-[18px] w-[18px]" aria-hidden="true" />
                 </m.span>
               )}
             </AnimatePresence>
@@ -258,82 +404,25 @@ export const DeckList = memo(function DeckList({
 
           <m.button
             type="button"
-            whileTap={{ scale: 0.91 }}
+            whileTap={{ scale: 0.92 }}
             transition={SPRING_BUTTON}
             data-testid="settings-open-btn"
             onClick={onOpenSettings}
             aria-label="Ayarlar"
-            className="glass-control inline-flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            title="Ayarlar"
+            className="glass-control hidden h-10 w-10 min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-foreground/80 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:inline-flex"
           >
-            <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+            <SlidersHorizontal className="h-[17px] w-[17px]" aria-hidden="true" />
           </m.button>
         </div>
       </header>
 
-      {/* Ana içerik */}
-      <div className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pt-1 pb-[max(1.75rem,env(safe-area-inset-bottom))] lg:px-6">
-        <div className="mx-auto w-full max-w-[560px] space-y-5 lg:max-w-[960px]">
-          {/* Çalışma Modu Seçici: gelecekte eklenecek yeni modlara hazır temiz geçiş */}
-          <div
-            role="tablist"
-            aria-label="Çalışma modu"
-            data-testid="home-mode-switcher"
-            className="glass-track relative grid grid-cols-2 gap-1 rounded-[20px] p-1 text-[13.5px] lg:max-w-[340px]"
-          >
-            {(
-              [
-                {
-                  id: "cards" as const,
-                  label: "Kartlar",
-                  Icon: Layers,
-                },
-                {
-                  id: "audio-quiz" as const,
-                  label: "Duy ve Seç",
-                  Icon: Headphones,
-                },
-              ] as const
-            ).map(({ id, label, Icon }) => {
-              const selected = homeMode === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  data-testid={`home-mode-${id}`}
-                  onClick={() => onChangeHomeMode(id)}
-                  className={cn(
-                    "relative z-10 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[16px] px-3 font-medium whitespace-nowrap transition-colors touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                    selected
-                      ? id === "audio-quiz"
-                        ? "text-amber-800 dark:text-amber-200"
-                        : "text-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  {selected ? (
-                    <m.span
-                      layoutId="home-mode-indicator"
-                      transition={SPRING_TAB}
-                      className={cn(
-                        "absolute inset-0 -z-10 rounded-[16px] shadow-xs ring-1",
-                        id === "audio-quiz"
-                          ? "bg-amber-500/18 ring-amber-500/45"
-                          : "bg-background/95 ring-border/90 dark:bg-white/12 dark:ring-white/14"
-                      )}
-                    />
-                  ) : null}
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[340px_1fr] lg:items-start lg:gap-7">
-            {/* Sol / Üst Sütun: Seçili moda göre İlerleme Kadranı veya Duy ve Seç Paneli */}
-            <div className="space-y-4 lg:sticky lg:top-2">
+      {/* Main Scrollable Content */}
+      <div className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pt-1 pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:px-8 lg:pt-3 lg:pb-10">
+        <div className="mx-auto w-full max-w-[560px] lg:max-w-[1040px]">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[360px_1fr] lg:items-start lg:gap-8">
+            {/* Left / Top Column: Focus CTA + Compact Progress + Study Options */}
+            <div className="space-y-3 lg:sticky lg:top-2">
               <div className="relative">
                 <AnimatePresence mode="popLayout" initial={false}>
                   {!isAudioQuizMode ? (
@@ -343,119 +432,174 @@ export const DeckList = memo(function DeckList({
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -4, pointerEvents: "none" }}
                       transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
-                      className="w-full space-y-4"
+                      className="w-full space-y-3"
                     >
-                    <MasteryDial
-                      knownCount={totalKnown}
-                      unknownCount={weakCount}
-                      totalCount={bundle.total}
-                      onOpenWeak={weakCount > 0 ? handleOpenWeak : undefined}
-                    />
-
-                    {/* Çalışma modu: Yön & Sıra */}
-                    <div
-                      data-testid="deck-mode-bar"
-                      className="flex items-center justify-between gap-2"
-                    >
-                      <div
-                        role="group"
-                        aria-label="Kart yönü"
-                        className="glass-track relative inline-flex flex-1 rounded-2xl p-1 font-mono text-xs"
+                      {/* Primary Focus Action Card */}
+                      <m.button
+                        type="button"
+                        whileTap={{ scale: 0.988 }}
+                        transition={SPRING_BUTTON}
+                        data-testid="resume-deck-card"
+                        onClick={() => onResumeDeck(resumeSuggestion.deckId)}
+                        className="glass-card group relative flex w-full flex-col gap-3 overflow-hidden rounded-2xl p-4 text-left transition-colors duration-150 hover:border-foreground/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch-manipulation"
                       >
-                        <button
-                          type="button"
-                          data-testid="deck-dir-en-tr"
-                          onClick={() => onChangeDirection("en-tr")}
-                          aria-pressed={direction === "en-tr"}
-                          className={cn(
-                            "relative z-10 min-h-[40px] flex-1 rounded-xl px-2 font-medium whitespace-nowrap transition-colors touch-manipulation select-none",
-                            direction === "en-tr"
-                              ? "text-foreground"
-                              : "text-muted-foreground hover:text-foreground"
-                          )}
-                        >
-                          {direction === "en-tr" ? (
-                            <m.span
-                              layoutId="deck-dir-indicator"
-                              transition={SPRING_TAB}
-                              className="absolute inset-0 -z-10 rounded-xl bg-background/95 shadow-xs ring-1 ring-border/90 dark:bg-white/12 dark:ring-white/12"
-                            />
-                          ) : null}
-                          EN → TR
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="deck-dir-tr-en"
-                          onClick={() => onChangeDirection("tr-en")}
-                          aria-pressed={direction === "tr-en"}
-                          className={cn(
-                            "relative z-10 min-h-[40px] flex-1 rounded-xl px-2 font-medium whitespace-nowrap transition-colors touch-manipulation select-none",
-                            direction === "tr-en"
-                              ? "text-amber-800 dark:text-amber-300"
-                              : "text-muted-foreground hover:text-foreground"
-                          )}
-                        >
-                          {direction === "tr-en" ? (
-                            <m.span
-                              layoutId="deck-dir-indicator"
-                              transition={SPRING_TAB}
-                              className="absolute inset-0 -z-10 rounded-xl bg-amber-500/18 shadow-xs ring-1 ring-amber-500/40"
-                            />
-                          ) : null}
-                          TR → EN
-                        </button>
-                      </div>
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-[12px] font-medium text-muted-foreground">
+                              {resumeSuggestion.isResume
+                                ? "Kaldığın yerden devam et"
+                                : "Başlangıç destesi"}
+                            </div>
+                            <div className="mt-0.5 truncate text-[20px] font-semibold tracking-[-0.02em] text-foreground">
+                              {resumeSuggestion.label}
+                            </div>
+                            <div className="mt-1 truncate font-mono text-[12px] tabular-nums text-muted-foreground">
+                              {resumeSuggestion.isResume ? (
+                                <>
+                                  Kart{" "}
+                                  {numberFmt.format(
+                                    resumeSuggestion.currentPosition
+                                  )}{" "}
+                                  /{" "}
+                                  {numberFmt.format(
+                                    resumeSuggestion.totalCount
+                                  )}
+                                  {resumeSuggestion.knownCount > 0
+                                    ? resumeSuggestion.progressPct >= 1
+                                      ? ` · %${resumeSuggestion.progressPct} bilindi`
+                                      : ` · ${numberFmt.format(resumeSuggestion.knownCount)} bilindi`
+                                    : ""}
+                                </>
+                              ) : (
+                                <>
+                                  {numberFmt.format(
+                                    resumeSuggestion.totalCount
+                                  )}{" "}
+                                  kelime · Sıralı çalışma
+                                </>
+                              )}
+                            </div>
+                          </div>
 
+                          <span className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-primary px-4 text-[13px] font-semibold whitespace-nowrap text-primary-foreground shadow-xs transition-transform duration-150 group-hover:translate-x-0.5">
+                            <Play
+                              className="h-3.5 w-3.5 fill-current"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {resumeSuggestion.isResume ? "Devam et" : "Başla"}
+                            </span>
+                          </span>
+                        </div>
+
+                        {resumeSuggestion.isResume &&
+                        resumeSuggestion.totalCount > 0 ? (
+                          <div className="h-[3px] w-full overflow-hidden rounded-full bg-foreground/[0.08]">
+                            <div
+                              className="h-full rounded-full bg-foreground transition-[width] duration-300"
+                              style={{
+                                width: `${Math.max(
+                                  2,
+                                  Math.min(100, resumeSuggestion.progressPct)
+                                )}%`,
+                              }}
+                            />
+                          </div>
+                        ) : null}
+                      </m.button>
+
+                      {/* Compact Architectural Progress Strip */}
+                      <MasteryDial
+                        knownCount={totalKnown}
+                        unknownCount={weakCount}
+                        totalCount={bundle.total}
+                        onOpenWeak={weakCount > 0 ? handleOpenWeak : undefined}
+                      />
+
+                      {/* Desktop Study Preferences (Direction & Order) */}
                       <div
-                        role="group"
-                        aria-label="Kart sırası"
-                        className="glass-track relative inline-flex flex-1 rounded-2xl p-1 text-xs"
+                        data-testid="deck-mode-bar"
+                        className="hidden items-center gap-2 lg:flex"
                       >
-                        <button
-                          type="button"
-                          data-testid="deck-order-sequential"
-                          onClick={() => onChangeOrder("sequential")}
-                          aria-pressed={order === "sequential"}
-                          className={cn(
-                            "relative z-10 min-h-[40px] flex-1 rounded-xl px-2 font-medium whitespace-nowrap transition-colors touch-manipulation select-none",
-                            order === "sequential"
-                              ? "text-foreground"
-                              : "text-muted-foreground hover:text-foreground"
-                          )}
+                        <div
+                          role="group"
+                          aria-label="Kart yönü"
+                          className="glass-track relative inline-flex flex-1 rounded-xl p-1 font-mono text-[12px]"
                         >
-                          {order === "sequential" ? (
-                            <m.span
-                              layoutId="deck-order-indicator"
-                              transition={SPRING_TAB}
-                              className="absolute inset-0 -z-10 rounded-xl bg-background/95 shadow-xs ring-1 ring-border/90 dark:bg-white/12 dark:ring-white/12"
-                            />
-                          ) : null}
-                          Sıralı
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="deck-order-shuffle"
-                          onClick={() => onChangeOrder("shuffle")}
-                          aria-pressed={order === "shuffle"}
-                          className={cn(
-                            "relative z-10 min-h-[40px] flex-1 rounded-xl px-2 font-medium whitespace-nowrap transition-colors touch-manipulation select-none",
-                            order === "shuffle"
-                              ? "text-amber-800 dark:text-amber-300"
-                              : "text-muted-foreground hover:text-foreground"
-                          )}
+                          {(
+                            [
+                              { id: "en-tr" as const, label: "EN → TR" },
+                              { id: "tr-en" as const, label: "TR → EN" },
+                            ] as const
+                          ).map((opt) => {
+                            const active = direction === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                data-testid={`deck-dir-${opt.id}`}
+                                onClick={() => onChangeDirection(opt.id)}
+                                aria-pressed={active}
+                                className={cn(
+                                  "relative z-10 min-h-[38px] flex-1 rounded-lg px-2 font-medium whitespace-nowrap transition-colors duration-150 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                                  active
+                                    ? "text-foreground"
+                                    : "text-muted-foreground hover:text-foreground"
+                                )}
+                              >
+                                {active ? (
+                                  <m.span
+                                    layoutId="deck-dir-indicator"
+                                    transition={SPRING_TAB}
+                                    className="absolute inset-0 -z-10 rounded-lg bg-card shadow-xs ring-1 ring-border"
+                                  />
+                                ) : null}
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div
+                          role="group"
+                          aria-label="Kart sırası"
+                          className="glass-track relative inline-flex flex-1 rounded-xl p-1 text-[12px]"
                         >
-                          {order === "shuffle" ? (
-                            <m.span
-                              layoutId="deck-order-indicator"
-                              transition={SPRING_TAB}
-                              className="absolute inset-0 -z-10 rounded-xl bg-amber-500/18 shadow-xs ring-1 ring-amber-500/40"
-                            />
-                          ) : null}
-                          Karışık
-                        </button>
+                          {(
+                            [
+                              { id: "sequential" as const, label: "Sıralı" },
+                              { id: "shuffle" as const, label: "Karışık" },
+                            ] as const
+                          ).map((opt) => {
+                            const active = order === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                data-testid={`deck-order-${opt.id}`}
+                                onClick={() => onChangeOrder(opt.id)}
+                                aria-pressed={active}
+                                className={cn(
+                                  "relative z-10 min-h-[38px] flex-1 rounded-lg px-2 font-medium whitespace-nowrap transition-colors duration-150 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                                  active
+                                    ? "text-foreground"
+                                    : "text-muted-foreground hover:text-foreground"
+                                )}
+                              >
+                                {active ? (
+                                  <m.span
+                                    layoutId="deck-order-indicator"
+                                    transition={SPRING_TAB}
+                                    className="absolute inset-0 -z-10 rounded-lg bg-card shadow-xs ring-1 ring-border"
+                                  />
+                                ) : null}
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  </m.div>
+                    </m.div>
                   ) : (
                     <m.div
                       key="home-panel-audio-quiz"
@@ -464,178 +608,167 @@ export const DeckList = memo(function DeckList({
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -4, pointerEvents: "none" }}
                       transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
-                      className="glass-card w-full space-y-4 rounded-[26px] p-5"
+                      className="glass-card w-full space-y-4 rounded-2xl p-5"
                     >
-                    <div className="space-y-1.5">
-                      <h2 className="text-[17px] font-semibold tracking-tight text-foreground">
-                        Duy ve Seç
-                      </h2>
-                      <p className="text-xs leading-relaxed text-muted-foreground">
-                        Yalnızca telaffuzu dinle, kulağa yakın 4 seçenek arasından
-                        doğru kelimeyi bul.
-                      </p>
-                    </div>
+                      <div className="space-y-1">
+                        <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-foreground">
+                          Duy ve Seç
+                        </h2>
+                        <p className="text-[13px] leading-relaxed text-muted-foreground">
+                          Telaffuzu dinle, kulağa yakın 4 seçenek arasından
+                          doğru kelimeyi seç.
+                        </p>
+                      </div>
 
-                    {accuracyPct !== null && audioStats ? (
-                      <div className="flex items-center gap-2 font-mono text-xs tabular-nums text-muted-foreground">
-                        <span className="font-medium text-foreground">
-                          Doğruluk %{accuracyPct}
+                      {accuracyPct !== null && audioStats ? (
+                        <div className="flex items-center gap-2 font-mono text-xs tabular-nums text-muted-foreground">
+                          <span className="font-semibold text-foreground">
+                            %{accuracyPct} doğruluk
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>Seri {audioStats.bestStreak}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {numberFmt.format(audioStats.totalAnswered)} soru
+                          </span>
+                        </div>
+                      ) : null}
+
+                      <div className="space-y-1.5">
+                        <span className="text-xs font-medium text-muted-foreground">
+                          Seçenek zorluğu
                         </span>
-                        <span aria-hidden="true">·</span>
-                        <span>En iyi seri {audioStats.bestStreak}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{numberFmt.format(audioStats.totalAnswered)} soru</span>
+                        <div
+                          role="group"
+                          aria-label="Seçenek zorluğu"
+                          className="glass-track relative grid grid-cols-2 gap-1 rounded-xl p-1 text-xs"
+                        >
+                          {(
+                            [
+                              { id: "similar" as const, label: "Benzer sesli" },
+                              { id: "mixed" as const, label: "Karışık" },
+                            ] as const
+                          ).map((opt) => {
+                            const active = audioQuizDifficulty === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                data-testid={`audio-quiz-diff-${opt.id}`}
+                                aria-pressed={active}
+                                onClick={() =>
+                                  onChangeAudioQuizDifficulty(opt.id)
+                                }
+                                className={cn(
+                                  "relative z-10 min-h-[40px] rounded-lg px-2 font-medium whitespace-nowrap transition-colors duration-150 touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                                  active
+                                    ? "text-foreground"
+                                    : "text-muted-foreground hover:text-foreground"
+                                )}
+                              >
+                                {active ? (
+                                  <m.span
+                                    layoutId="audio-quiz-diff-bg"
+                                    transition={SPRING_TAB}
+                                    className="absolute inset-0 -z-10 rounded-lg bg-card shadow-xs ring-1 ring-border"
+                                  />
+                                ) : null}
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                    ) : null}
 
-                    {/* Seçenek yakınlığı */}
-                    <div className="space-y-1.5">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        Seçenek zorluğu
-                      </span>
-                      <div
-                        role="group"
-                        aria-label="Seçenek zorluğu"
-                        className="glass-track relative grid grid-cols-2 gap-1 rounded-2xl p-1 text-xs"
+                      <div className="space-y-1.5">
+                        <span className="text-xs font-medium text-muted-foreground">
+                          Tur uzunluğu
+                        </span>
+                        <div
+                          role="group"
+                          aria-label="Tur uzunluğu"
+                          className="glass-track relative grid grid-cols-3 gap-1 rounded-xl p-1 font-mono text-xs tabular-nums"
+                        >
+                          {(
+                            [
+                              { value: 10 as const, label: "10" },
+                              { value: 20 as const, label: "20" },
+                              { value: 0 as const, label: "Süresiz" },
+                            ] as const
+                          ).map((opt) => {
+                            const active = audioQuizLength === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                data-testid={`audio-quiz-len-${opt.value}`}
+                                aria-pressed={active}
+                                onClick={() =>
+                                  onChangeAudioQuizLength(opt.value)
+                                }
+                                className={cn(
+                                  "relative z-10 min-h-[40px] rounded-lg px-2 font-medium whitespace-nowrap transition-colors duration-150 touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                                  active
+                                    ? "text-foreground"
+                                    : "text-muted-foreground hover:text-foreground"
+                                )}
+                              >
+                                {active ? (
+                                  <m.span
+                                    layoutId="audio-quiz-len-bg"
+                                    transition={SPRING_TAB}
+                                    className="absolute inset-0 -z-10 rounded-lg bg-card shadow-xs ring-1 ring-border"
+                                  />
+                                ) : null}
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <m.button
+                        type="button"
+                        whileTap={{ scale: 0.98 }}
+                        transition={SPRING_BUTTON}
+                        data-testid="audio-quiz-quick-start"
+                        onClick={onStartAudioQuizQuick}
+                        className="group inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-xs transition-opacity duration-150 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch-manipulation"
                       >
-                        {(
-                          [
-                            { id: "similar" as const, label: "Benzer sesli" },
-                            { id: "mixed" as const, label: "Karışık" },
-                          ] as const
-                        ).map((opt) => {
-                          const active = audioQuizDifficulty === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              data-testid={`audio-quiz-diff-${opt.id}`}
-                              aria-pressed={active}
-                              onClick={() => onChangeAudioQuizDifficulty(opt.id)}
-                              className={cn(
-                                "relative z-10 min-h-[40px] rounded-xl px-2 font-medium whitespace-nowrap transition-colors touch-manipulation select-none",
-                                active
-                                  ? "text-foreground"
-                                  : "text-muted-foreground hover:text-foreground"
-                              )}
-                            >
-                              {active ? (
-                                <m.span
-                                  layoutId="audio-quiz-diff-bg"
-                                  transition={SPRING_TAB}
-                                  className="absolute inset-0 -z-10 rounded-xl bg-background/95 shadow-xs ring-1 ring-border/90 dark:bg-white/12 dark:ring-white/14"
-                                />
-                              ) : null}
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
+                        <Play
+                          className="h-3.5 w-3.5 fill-current"
+                          aria-hidden="true"
+                        />
+                        <span>Hızlı başla (A1–B2)</span>
+                        <ArrowRight
+                          className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5"
+                          aria-hidden="true"
+                        />
+                      </m.button>
 
-                    {/* Tur uzunluğu */}
-                    <div className="space-y-1.5">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        Tur uzunluğu
-                      </span>
-                      <div
-                        role="group"
-                        aria-label="Tur uzunluğu"
-                        className="glass-track relative grid grid-cols-3 gap-1 rounded-2xl p-1 font-mono text-xs tabular-nums"
-                      >
-                        {(
-                          [
-                            { value: 10 as const, label: "10" },
-                            { value: 20 as const, label: "20" },
-                            { value: 0 as const, label: "Süresiz" },
-                          ] as const
-                        ).map((opt) => {
-                          const active = audioQuizLength === opt.value;
-                          return (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              data-testid={`audio-quiz-len-${opt.value}`}
-                              aria-pressed={active}
-                              onClick={() => onChangeAudioQuizLength(opt.value)}
-                              className={cn(
-                                "relative z-10 min-h-[40px] rounded-xl px-2 font-medium whitespace-nowrap transition-colors touch-manipulation select-none",
-                                active
-                                  ? "text-foreground"
-                                  : "text-muted-foreground hover:text-foreground"
-                              )}
-                            >
-                              {active ? (
-                                <m.span
-                                  layoutId="audio-quiz-len-bg"
-                                  transition={SPRING_TAB}
-                                  className="absolute inset-0 -z-10 rounded-xl bg-background/95 shadow-xs ring-1 ring-border/90 dark:bg-white/12 dark:ring-white/14"
-                                />
-                              ) : null}
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <m.button
-                      type="button"
-                      whileTap={{ scale: 0.98 }}
-                      transition={SPRING_BUTTON}
-                      data-testid="audio-quiz-quick-start"
-                      onClick={onStartAudioQuizQuick}
-                      className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-4 text-sm font-semibold text-stone-950 shadow-sm transition-colors hover:bg-amber-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch-manipulation"
-                    >
-                      <Play className="h-4 w-4 fill-current" aria-hidden="true" />
-                      <span>Hızlı başla (A1–B2)</span>
-                    </m.button>
-
-                    <p className="text-[11.5px] leading-relaxed text-muted-foreground">
-                      Belirli bir seviye için listeden istediğin desteye dokun.
-                    </p>
+                      <p className="text-[12px] text-muted-foreground">
+                        Tek bir seviye için listeden istediğin desteye dokun.
+                      </p>
                     </m.div>
                   )}
                 </AnimatePresence>
               </div>
-
-              {/* Masaüstünde sol sütunda şık cam Kelime Listesi düğmesi */}
-              <div className="hidden lg:block">
-                <m.button
-                  type="button"
-                  whileTap={{ scale: 0.985 }}
-                  transition={SPRING_BUTTON}
-                  data-testid="open-word-list-btn-desktop"
-                  onClick={onOpenList}
-                  className="glass-control flex min-h-[50px] w-full items-center justify-between rounded-[22px] px-4 text-sm font-medium text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                >
-                  <span className="inline-flex items-center gap-2.5">
-                    <BookOpen
-                      className="h-4 w-4 text-amber-600 dark:text-amber-300"
-                      aria-hidden="true"
-                    />
-                    <span>Kelime listesi</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted-foreground tabular-nums">
-                    {numberFmt.format(bundle.total)}
-                    <ChevronRight
-                      className="h-4 w-4 opacity-70"
-                      aria-hidden="true"
-                    />
-                  </span>
-                </m.button>
-              </div>
             </div>
 
-            {/* Sağ / Alt Sütun: Deste grupları (aktif moda göre Kartlar veya Duy ve Seç açar) */}
+            {/* Right / Main Column: Clean Deck Groups */}
             <div className="space-y-5">
               {/* Seviye desteleri (A1–C2) */}
               <section aria-label="Seviye desteleri" className="space-y-2">
-                <p className="px-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                  {isAudioQuizMode
-                    ? "Seviye seç · Duy ve Seç"
-                    : "Seviye desteleri"}
-                </p>
+                <div className="flex items-baseline justify-between px-1">
+                  <h2 className="text-[13px] font-medium text-muted-foreground">
+                    {isAudioQuizMode
+                      ? "Seviye seç · Duy ve Seç"
+                      : "Seviye desteleri"}
+                  </h2>
+                  <span className="font-mono text-[11.5px] text-muted-foreground/75 tabular-nums">
+                    A1–C2
+                  </span>
+                </div>
                 {renderDeckGroup(cefrDecks, 0)}
               </section>
 
@@ -644,60 +777,67 @@ export const DeckList = memo(function DeckList({
                 aria-label="Kalıp ve kullanım desteleri"
                 className="space-y-2"
               >
-                <p className="px-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                  Kalıp ve kullanım
-                </p>
+                <div className="flex items-baseline justify-between px-1">
+                  <h2 className="text-[13px] font-medium text-muted-foreground">
+                    Kalıp ve kullanım
+                  </h2>
+                  <span className="font-mono text-[11.5px] text-muted-foreground/75 tabular-nums">
+                    3 deste
+                  </span>
+                </div>
                 {renderDeckGroup(phraseDecks, cefrDecks.length)}
               </section>
 
               {/* Bilmediklerim destesi */}
-              <div className="glass-card overflow-hidden rounded-[26px]">
-                <m.button
-                  type="button"
-                  whileTap={{ scale: 0.99 }}
-                  transition={SPRING_BUTTON}
-                  data-testid="deck-row-WEAK"
-                  onClick={() => onSelectDeck("WEAK")}
-                  className="group flex min-h-[58px] w-full items-center justify-between gap-3 px-4.5 py-3.5 text-left transition-colors hover:bg-foreground/[0.035] focus-visible:bg-foreground/[0.05] focus-visible:outline-none"
-                >
-                  <span className="text-[15px] font-medium text-foreground">
-                    Bilmediklerim
-                  </span>
-                  <span className="flex shrink-0 items-center gap-2 font-mono text-[13px] tabular-nums">
+              <section aria-label="Tekrar destesi" className="space-y-2">
+                <div className="glass-card overflow-hidden rounded-2xl">
+                  <m.button
+                    type="button"
+                    whileTap={{ scale: 0.992 }}
+                    transition={SPRING_BUTTON}
+                    data-testid="deck-row-WEAK"
+                    onClick={() => onSelectDeck("WEAK")}
+                    className="group flex min-h-[60px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors duration-150 hover:bg-foreground/[0.03] active:bg-foreground/[0.05] focus-visible:bg-foreground/[0.05] focus-visible:outline-none"
+                  >
                     <span
-                      className={
-                        weakCount > 0
-                          ? "font-semibold text-rose-600 dark:text-rose-400"
-                          : "text-muted-foreground"
-                      }
-                    >
-                      {numberFmt.format(weakCount)}
-                    </span>
-                    <ChevronRight
-                      className="h-4 w-4 text-muted-foreground/65 transition-transform duration-200 ease-out group-hover:translate-x-0.5 group-hover:text-foreground"
                       aria-hidden="true"
-                    />
-                  </span>
-                </m.button>
-              </div>
-
-              {/* Mobilde altta şeffaf cam Kelime Listesi düğmesi */}
-              <div className="flex justify-center pt-1 lg:hidden">
-                <m.button
-                  type="button"
-                  whileTap={{ scale: 0.96 }}
-                  transition={SPRING_BUTTON}
-                  data-testid="open-word-list-btn"
-                  onClick={onOpenList}
-                  className="glass-control inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full px-6 text-sm font-medium text-foreground/90 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                >
-                  <BookOpen
-                    className="h-4 w-4 text-amber-600 dark:text-amber-300"
-                    aria-hidden="true"
-                  />
-                  <span>Kelime listesi</span>
-                </m.button>
-              </div>
+                      className={cn(
+                        "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl font-mono text-[12px] font-semibold",
+                        weakCount > 0
+                          ? "bg-rose-500/10 text-rose-700 dark:bg-rose-400/12 dark:text-rose-400"
+                          : "bg-secondary text-muted-foreground"
+                      )}
+                    >
+                      TR
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[15px] font-medium text-foreground">
+                        Bilmediklerim
+                      </div>
+                      <div className="text-[12px] text-muted-foreground">
+                        {weakCount > 0
+                          ? "Tekrar bekleyen kelimeler"
+                          : "Henüz tekrar bekleyen kelime yok"}
+                      </div>
+                    </div>
+                    <span className="flex shrink-0 items-center gap-1.5 font-mono text-[13px] tabular-nums">
+                      <span
+                        className={
+                          weakCount > 0
+                            ? "font-semibold text-rose-700 dark:text-rose-400"
+                            : "text-muted-foreground"
+                        }
+                      >
+                        {numberFmt.format(weakCount)}
+                      </span>
+                      <ChevronRight
+                        className="h-4 w-4 text-muted-foreground/55 transition-transform duration-150 ease-out group-hover:translate-x-0.5 group-hover:text-foreground"
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </m.button>
+                </div>
+              </section>
             </div>
           </div>
         </div>

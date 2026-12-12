@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   AnimatePresence,
   domMax,
@@ -15,11 +15,23 @@ import {
   isDeckId,
   nextShuffleSeed,
 } from "@/lib/ingilizce/deck";
+import { triggerHaptic } from "@/lib/ingilizce/haptics";
 import { loadLexiconBundle } from "@/lib/ingilizce/lexicon-loader";
 import {
   SCREEN_TRANSITION,
   SCREEN_VARIANTS,
 } from "@/lib/ingilizce/motion-presets";
+import {
+  advanceEntryPhase,
+  DEFAULT_PORTAL_ORIGIN,
+  type AppEntryPhase,
+  type PortalOrigin,
+} from "@/lib/ingilizce/portal-transition";
+import {
+  resolveMobileBottomNavTab,
+  shouldShowMobileBottomNav,
+  type MobileBottomTabId,
+} from "@/lib/ingilizce/resume-deck";
 import { listStoredLocalNeuralVoices } from "@/lib/ingilizce/local-neural-tts";
 import { discardPiperWorker, preparePiperWorker } from "@/lib/ingilizce/piper-worker-client";
 import { configureSpeechPreferences, stopSpeech } from "@/lib/ingilizce/speech";
@@ -30,6 +42,7 @@ import {
   subscribeSystemTheme,
   type ResolvedTheme,
 } from "@/lib/ingilizce/theme";
+import { shouldShowWelcomeIntro } from "@/lib/ingilizce/welcome-stack";
 import type {
   AudioQuizDifficulty,
   AudioQuizLength,
@@ -45,13 +58,36 @@ import type {
 import { AudioQuizScreen } from "./audio-quiz-screen";
 import { DeckList, type HomeStudyMode } from "./deck-list";
 import { FreshStartLoader } from "./fresh-start-loader";
+import { MobileBottomNav } from "./mobile-bottom-nav";
 import { OfflineBanner } from "./pwa-controls";
 import { SettingsSheet } from "./settings-sheet";
+import { ShopifyPortalTransition } from "./shopify-portal-transition";
 import { StudyScreen } from "./study-screen";
+import { WelcomeStackReveal } from "./welcome-stack-reveal";
 import { WordList } from "./word-list";
 import { WordLookupProvider } from "./word-lookup-popover";
 
 type ScreenMode = "decks" | "study" | "audio-quiz" | "list";
+
+// Portal adaptörü: URL arama parametresi hydration güvenli okuma (useSyncExternalStore).
+function subscribeToLocation(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("popstate", onStoreChange);
+  window.addEventListener("hashchange", onStoreChange);
+  return () => {
+    window.removeEventListener("popstate", onStoreChange);
+    window.removeEventListener("hashchange", onStoreChange);
+  };
+}
+
+function getLocationSearch(): string {
+  if (typeof window === "undefined") return "";
+  return window.location.search;
+}
+
+function getServerLocationSearch(): string {
+  return "";
+}
 
 function updateUrlParams(
   deckId: DeckId | "QUICK" | null,
@@ -98,7 +134,41 @@ export function EnglishApp() {
     nextShuffleSeed(0)
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const store = useEnglishStore();
+  // Portal adaptörü: Next.js SSR'da sunucu ve ilk istemci render'ı aynı olmalı
+  // (hydration). URL arama parametresi hydration güvenli biçimde okunur: sunucu
+  // anında boş dize, tarayıcıda gerçek sorgu; fark mount sonrası yeniden çizime
+  // yol açar ama ilk render eşleşir.
+  const search = useSyncExternalStore(
+    subscribeToLocation,
+    getLocationSearch,
+    getServerLocationSearch
+  );
+  const startedWithWelcome = shouldShowWelcomeIntro(search);
+  const [entryPhaseOverride, setEntryPhaseOverride] = useState<AppEntryPhase | null>(
+    null
+  );
+  const baseEntryPhase: AppEntryPhase = startedWithWelcome ? "welcome" : "ready";
+  const entryPhase = entryPhaseOverride ?? baseEntryPhase;
+  const [portalOrigin, setPortalOrigin] = useState<PortalOrigin>(
+    DEFAULT_PORTAL_ORIGIN
+  );
+  const portalOriginRef = useRef<PortalOrigin>(DEFAULT_PORTAL_ORIGIN);
+  const appShellRef = useRef<HTMLDivElement | null>(null);
+
+  const {
+    hydrated,
+    progress,
+    settings,
+    deckCursor,
+    lastActiveDeck,
+    undoStack,
+    setStatus,
+    setDeckCursor,
+    setLastActiveDeck,
+    undo,
+    updateSettings,
+    resetAllProgress,
+  } = useEnglishStore();
 
   useEffect(() => () => {
     stopSpeech();
@@ -147,32 +217,32 @@ export function EnglishApp() {
     };
   }, []);
 
-  const resolvedTheme: ResolvedTheme = store.hydrated
-    ? resolveEffectiveTheme(store.settings.theme, systemPrefersDark)
+  const resolvedTheme: ResolvedTheme = hydrated
+    ? resolveEffectiveTheme(settings.theme, systemPrefersDark)
     : nextResolvedTheme === "light"
       ? "light"
       : "dark";
 
   // Tema ayarını belgeye ve portalın next-themes yöneticisine eşitle.
   useEffect(() => {
-    if (!store.hydrated) return;
-    const applied = applyThemeToDocument(store.settings.theme);
+    if (!hydrated) return;
+    const applied = applyThemeToDocument(settings.theme);
     lastSyncedThemeRef.current = applied;
     setNextThemeRef.current(applied);
-  }, [store.hydrated, store.settings.theme, systemPrefersDark]);
+  }, [hydrated, settings.theme, systemPrefersDark]);
 
   // Masaüstü portal üst çubuğundaki tema anahtarı değişirse /ingilizce ayarını da eşitle.
   useEffect(() => {
     const prev = prevNextResolvedThemeRef.current;
     prevNextResolvedThemeRef.current = nextResolvedTheme;
-    if (!store.hydrated) return;
+    if (!hydrated) return;
     if (prev === undefined || prev === nextResolvedTheme) return;
     if (nextResolvedTheme !== "light" && nextResolvedTheme !== "dark") return;
     if (lastSyncedThemeRef.current === nextResolvedTheme) return;
     lastSyncedThemeRef.current = nextResolvedTheme;
     applyThemeToDocument(nextResolvedTheme);
-    store.updateSettings({ theme: nextResolvedTheme });
-  }, [nextResolvedTheme, store]);
+    updateSettings({ theme: nextResolvedTheme });
+  }, [nextResolvedTheme, hydrated, settings.theme, updateSettings]);
 
   // /ingilizce kapsamlı PWA servis çalışanını yalnızca üretim ortamında kaydet.
   useEffect(() => {
@@ -202,17 +272,73 @@ export function EnglishApp() {
     return () => window.removeEventListener("load", register);
   }, []);
 
+  // Obsidyen giriş ekranı ve portal açılışı sırasında mobil durum çubuğu rengini #050507 ile uyumlu tut.
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const metas = Array.from(
+      document.querySelectorAll('meta[name="theme-color"]')
+    );
+    if (metas.length === 0) return;
+    for (const meta of metas) {
+      const media = (meta.getAttribute("media") || "").toLowerCase();
+      const prefersDark = media.includes("dark");
+      if (entryPhase !== "ready") {
+        meta.setAttribute("content", "#050507");
+      } else {
+        const color =
+          resolvedTheme === "dark"
+            ? "#09090b"
+            : prefersDark
+              ? "#09090b"
+              : "#f7f7f5";
+        meta.setAttribute("content", color);
+      }
+    }
+  }, [entryPhase, resolvedTheme]);
+
+  const handleEnterFromWelcome = useCallback(
+    (origin: PortalOrigin) => {
+      portalOriginRef.current = origin;
+      setPortalOrigin(origin);
+      setEntryPhaseOverride((prev) =>
+        advanceEntryPhase(prev ?? baseEntryPhase, "ENTER_REQUESTED")
+      );
+    },
+    [baseEntryPhase]
+  );
+
+  const handlePortalComplete = useCallback(() => {
+    if (appShellRef.current) {
+      appShellRef.current.style.transform = "";
+      appShellRef.current.style.transformOrigin = "";
+      appShellRef.current.style.opacity = "";
+      appShellRef.current.style.willChange = "";
+    }
+    setEntryPhaseOverride((prev) =>
+      advanceEntryPhase(prev ?? baseEntryPhase, "PORTAL_COMPLETE")
+    );
+  }, [baseEntryPhase]);
+
+  const handlePortalFrame = useCallback(
+    (appScale: number, appOpacity: number) => {
+      const el = appShellRef.current;
+      if (!el) return;
+      const origin = portalOriginRef.current;
+      el.style.willChange = "transform, opacity";
+      el.style.transformOrigin = `${(origin.x * 100).toFixed(2)}% ${(origin.y * 100).toFixed(2)}%`;
+      el.style.transform = `translate3d(0, 0, 0) scale(${appScale})`;
+      el.style.opacity = String(appOpacity);
+    },
+    []
+  );
+
   useEffect(() => {
     configureSpeechPreferences({
-      engine: store.settings.ttsEngine,
-      voice: store.settings.ttsVoice,
-      turkishVoice: store.settings.ttsTurkishVoice,
+      engine: settings.ttsEngine,
+      voice: settings.ttsVoice,
+      turkishVoice: settings.ttsTurkishVoice,
     });
-  }, [
-    store.settings.ttsEngine,
-    store.settings.ttsTurkishVoice,
-    store.settings.ttsVoice,
-  ]);
+  }, [settings.ttsEngine, settings.ttsTurkishVoice, settings.ttsVoice]);
 
   useEffect(() => {
     let active = true;
@@ -258,15 +384,32 @@ export function EnglishApp() {
         updateUrlParams(deckId, "audio-quiz");
         return;
       }
-      if (store.settings.order === "shuffle") {
+      if (settings.order === "shuffle") {
         setShuffleSeed((prev) => nextShuffleSeed(prev));
       }
+      setLastActiveDeck(deckId);
       setActiveDeck(deckId);
       setScreen("study");
       setSessionVersion((v) => v + 1);
       updateUrlParams(deckId, null);
     },
-    [homeMode, store.settings.order]
+    [homeMode, setLastActiveDeck, settings.order]
+  );
+
+  const handleResumeDeck = useCallback(
+    (deckId: DeckId) => {
+      setNavDirection(1);
+      setHomeMode("cards");
+      if (settings.order === "shuffle") {
+        setShuffleSeed((prev) => nextShuffleSeed(prev));
+      }
+      setLastActiveDeck(deckId);
+      setActiveDeck(deckId);
+      setScreen("study");
+      setSessionVersion((v) => v + 1);
+      updateUrlParams(deckId, null);
+    },
+    [setLastActiveDeck, settings.order]
   );
 
   const handleStartAudioQuizQuick = useCallback(() => {
@@ -297,19 +440,51 @@ export function EnglishApp() {
     updateUrlParams(null, null);
   }, []);
 
+  const handleSelectMobileTab = useCallback(
+    (tab: MobileBottomTabId) => {
+      triggerHaptic("tap", settings.haptics);
+      if (tab === "settings") {
+        setSettingsOpen(true);
+        return;
+      }
+      setSettingsOpen(false);
+      if (tab === "list") {
+        if (screen !== "list") {
+          setNavDirection(1);
+          setScreen("list");
+          setActiveDeck(null);
+          setAudioQuizDeck(null);
+          updateUrlParams(null, null);
+        }
+        return;
+      }
+      const nextHomeMode: HomeStudyMode =
+        tab === "audio-quiz" ? "audio-quiz" : "cards";
+      setHomeMode(nextHomeMode);
+      if (screen !== "decks") {
+        setNavDirection(-1);
+        setScreen("decks");
+        setActiveDeck(null);
+        setAudioQuizDeck(null);
+        updateUrlParams(null, null);
+      }
+    },
+    [screen, settings.haptics]
+  );
+
   const handleUpdateSettings = useCallback(
     (patch: Partial<EnglishSettings>) => {
       const skipKnownChanged =
         patch.skipKnown !== undefined &&
-        patch.skipKnown !== store.settings.skipKnown;
+        patch.skipKnown !== settings.skipKnown;
       const orderChanged =
-        patch.order !== undefined && patch.order !== store.settings.order;
+        patch.order !== undefined && patch.order !== settings.order;
 
       if (patch.order === "shuffle" && orderChanged) {
         setShuffleSeed((prev) => nextShuffleSeed(prev));
       }
 
-      store.updateSettings(patch);
+      updateSettings(patch);
 
       // Yön (EN → TR / TR → EN) değişiminde mevcut kart korunur;
       // sıra veya bildiklerimi atla değişiminde oturum kuyruğu yeniden kurulur.
@@ -317,16 +492,17 @@ export function EnglishApp() {
         setSessionVersion((v) => v + 1);
       }
     },
-    [screen, store]
+    [screen, settings.order, settings.skipKnown, updateSettings]
   );
 
   const handleQuickToggleTheme = useCallback(() => {
+    triggerHaptic("tap", settings.haptics);
     const nextTheme: ResolvedTheme = resolvedTheme === "dark" ? "light" : "dark";
     lastSyncedThemeRef.current = nextTheme;
     applyThemeToDocument(nextTheme);
     setNextThemeRef.current(nextTheme);
-    store.updateSettings({ theme: nextTheme });
-  }, [resolvedTheme, store]);
+    updateSettings({ theme: nextTheme });
+  }, [resolvedTheme, settings.haptics, updateSettings]);
 
   const handleChangeDirection = useCallback(
     (direction: CardDirection) => {
@@ -344,15 +520,15 @@ export function EnglishApp() {
 
   const handleToggleDirection = useCallback(() => {
     handleUpdateSettings({
-      direction: store.settings.direction === "en-tr" ? "tr-en" : "en-tr",
+      direction: settings.direction === "en-tr" ? "tr-en" : "en-tr",
     });
-  }, [handleUpdateSettings, store.settings.direction]);
+  }, [handleUpdateSettings, settings.direction]);
 
   const handleToggleOrder = useCallback(() => {
     handleUpdateSettings({
-      order: store.settings.order === "sequential" ? "shuffle" : "sequential",
+      order: settings.order === "sequential" ? "shuffle" : "sequential",
     });
-  }, [handleUpdateSettings, store.settings.order]);
+  }, [handleUpdateSettings, settings.order]);
 
   const handleReshuffle = useCallback(() => {
     setShuffleSeed((prev) => nextShuffleSeed(prev));
@@ -363,45 +539,45 @@ export function EnglishApp() {
     (section: string) => {
       if (!bundle || !activeDeck || activeDeck === "WEAK") return;
       const cursor = findSectionStartCursor(bundle, activeDeck, section);
-      if (store.settings.order === "shuffle") {
-        store.updateSettings({ order: "sequential" });
+      if (settings.order === "shuffle") {
+        updateSettings({ order: "sequential" });
       }
-      store.setDeckCursor(activeDeck, cursor);
+      setDeckCursor(activeDeck, cursor);
       setSessionVersion((v) => v + 1);
     },
-    [activeDeck, bundle, store]
+    [activeDeck, bundle, setDeckCursor, settings.order, updateSettings]
   );
 
   const handleRestartDeck = useCallback(() => {
     if (!activeDeck) return;
-    if (store.settings.order === "shuffle") {
+    if (settings.order === "shuffle") {
       // Karışık modda yeniden başlatma yeni bir karıştırma turu açar; sıralı konum korunur.
       setShuffleSeed((prev) => nextShuffleSeed(prev));
       setSessionVersion((v) => v + 1);
       return;
     }
-    store.setDeckCursor(activeDeck, 0);
+    setDeckCursor(activeDeck, 0);
     setSessionVersion((v) => v + 1);
-  }, [activeDeck, store]);
+  }, [activeDeck, setDeckCursor, settings.order]);
 
   const handleResetAll = useCallback(() => {
-    store.resetAllProgress();
+    resetAllProgress();
     setSessionVersion((v) => v + 1);
     toast.success("Tüm ilerleme sıfırlandı.");
-  }, [store]);
+  }, [resetAllProgress]);
 
   const handleMarkListItem = useCallback(
     (id: string, status: Extract<MasteryStatus, "biliyorum" | "bilmiyorum">) => {
-      store.setStatus(id, status);
+      setStatus(id, status);
     },
-    [store]
+    [setStatus]
   );
 
   const handleMarkNetworkStatus = useCallback(
     (id: string, status: Extract<MasteryStatus, "biliyorum" | "bilmiyorum">) => {
-      store.setStatus(id, status, undefined, { recordUndo: false });
+      setStatus(id, status, undefined, { recordUndo: false });
     },
-    [store]
+    [setStatus]
   );
 
   const handleOpenSettings = useCallback(() => {
@@ -415,11 +591,12 @@ export function EnglishApp() {
   const handleOpenWeakDeck = useCallback(() => {
     setNavDirection(1);
     setHomeMode("cards");
+    setLastActiveDeck("WEAK");
     setActiveDeck("WEAK");
     setScreen("study");
     setSessionVersion((v) => v + 1);
     updateUrlParams("WEAK", null);
-  }, []);
+  }, [setLastActiveDeck]);
 
   if (loadError) {
     return (
@@ -438,16 +615,35 @@ export function EnglishApp() {
     );
   }
 
-  const isAppReady = Boolean(bundle && store.hydrated);
+  const isAppReady = Boolean(bundle && hydrated);
 
   return (
     <MotionConfig reducedMotion="user">
       <LazyMotion features={domMax} strict>
-        <FreshStartLoader ready={isAppReady} totalWords={bundle?.total} />
+        {startedWithWelcome ? (
+          <>
+            <ShopifyPortalTransition
+              active={entryPhase === "transitioning"}
+              origin={portalOrigin}
+              onComplete={handlePortalComplete}
+              onFrame={handlePortalFrame}
+            />
+            <WelcomeStackReveal
+              open={entryPhase === "welcome"}
+              ready={isAppReady}
+              totalWords={bundle?.total}
+              hapticsEnabled={settings.haptics}
+              onEnter={handleEnterFromWelcome}
+            />
+          </>
+        ) : (
+          <FreshStartLoader ready={isAppReady} totalWords={bundle?.total} />
+        )}
 
         {isAppReady && bundle ? (
-          <WordLookupProvider bundle={bundle}>
+          <WordLookupProvider bundle={bundle} hapticsEnabled={settings.haptics}>
             <div
+              ref={appShellRef}
               data-testid="english-app"
               className="app-atmosphere relative flex h-full w-full flex-col overflow-hidden text-foreground"
             >
@@ -467,12 +663,14 @@ export function EnglishApp() {
                   >
                   <DeckList
                     bundle={bundle}
-                    progress={store.progress}
+                    progress={progress}
+                    deckCursor={deckCursor}
+                    lastActiveDeck={lastActiveDeck}
                     homeMode={homeMode}
                     audioQuizDifficulty={audioQuizDifficulty}
                     audioQuizLength={audioQuizLength}
-                    direction={store.settings.direction}
-                    order={store.settings.order}
+                    direction={settings.direction}
+                    order={settings.order}
                     resolvedTheme={resolvedTheme}
                     onChangeHomeMode={setHomeMode}
                     onChangeAudioQuizDifficulty={setAudioQuizDifficulty}
@@ -482,6 +680,7 @@ export function EnglishApp() {
                     onChangeDirection={handleChangeDirection}
                     onChangeOrder={handleChangeOrder}
                     onSelectDeck={handleOpenDeck}
+                    onResumeDeck={handleResumeDeck}
                     onOpenList={handleOpenList}
                     onOpenSettings={handleOpenSettings}
                   />
@@ -503,11 +702,11 @@ export function EnglishApp() {
                     key={`${activeDeck}:${sessionVersion}`}
                     bundle={bundle}
                     deckId={activeDeck}
-                    initialCursor={store.deckCursor[activeDeck] ?? 0}
+                    initialCursor={deckCursor[activeDeck] ?? 0}
                     shuffleSeed={shuffleSeed}
-                    progress={store.progress}
-                    settings={store.settings}
-                    undoStack={store.undoStack}
+                    progress={progress}
+                    settings={settings}
+                    undoStack={undoStack}
                     settingsOpen={settingsOpen}
                     onBackToDecks={handleBackToDecks}
                     onOpenSettings={handleOpenSettings}
@@ -516,9 +715,9 @@ export function EnglishApp() {
                     onToggleDirection={handleToggleDirection}
                     onToggleOrder={handleToggleOrder}
                     onReshuffle={handleReshuffle}
-                    onCommitStatus={store.setStatus}
+                    onCommitStatus={setStatus}
                     onMarkNetworkStatus={handleMarkNetworkStatus}
-                    onUndo={store.undo}
+                    onUndo={undo}
                   />
                   </m.div>
                 ) : null}
@@ -541,8 +740,8 @@ export function EnglishApp() {
                     difficulty={audioQuizDifficulty}
                     roundLength={audioQuizLength}
                     seed={audioQuizSeed}
-                    progress={store.progress}
-                    settings={store.settings}
+                    progress={progress}
+                    settings={settings}
                     settingsOpen={settingsOpen}
                     onBackToDecks={handleBackToDecks}
                     onOpenSettings={handleOpenSettings}
@@ -565,8 +764,8 @@ export function EnglishApp() {
                   >
                     <WordList
                       bundle={bundle}
-                      progress={store.progress}
-                      settings={store.settings}
+                      progress={progress}
+                      settings={settings}
                       onBack={handleBackToDecks}
                       onMarkItem={handleMarkListItem}
                     />
@@ -575,12 +774,23 @@ export function EnglishApp() {
               </AnimatePresence>
               </div>
 
+              <MobileBottomNav
+                visible={shouldShowMobileBottomNav(screen)}
+                activeTab={resolveMobileBottomNavTab({
+                  screen,
+                  homeMode,
+                  settingsOpen,
+                })}
+                onSelectTab={handleSelectMobileTab}
+              />
+
               <SettingsSheet
                 open={settingsOpen}
                 onClose={handleCloseSettings}
                 bundle={bundle}
+                progress={progress}
                 activeDeck={screen === "study" ? activeDeck : null}
-                settings={store.settings}
+                settings={settings}
                 onUpdateSettings={handleUpdateSettings}
                 onJumpToSection={handleJumpToSection}
                 onRestartDeck={handleRestartDeck}

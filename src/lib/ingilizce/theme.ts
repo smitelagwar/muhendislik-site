@@ -4,8 +4,8 @@ export type ResolvedTheme = "light" | "dark";
 export const THEME_STORAGE_KEY = "ingilizce-theme-v1";
 export const THEME_EVENT_NAME = "ingilizce-theme-change";
 
-export const DARK_THEME_COLOR = "#0a0a09";
-export const LIGHT_THEME_COLOR = "#f4f3ee";
+export const DARK_THEME_COLOR = "#09090b";
+export const LIGHT_THEME_COLOR = "#f7f7f5";
 
 export function isThemeMode(value: unknown): value is ThemeMode {
   return value === "system" || value === "light" || value === "dark";
@@ -53,6 +53,14 @@ export function applyThemeToDocument(mode: ThemeMode): ResolvedTheme {
     if (meta) {
       meta.content =
         resolved === "dark" ? DARK_THEME_COLOR : LIGHT_THEME_COLOR;
+    }
+
+    const appleBar = document.querySelector<HTMLMetaElement>(
+      'meta[name="apple-mobile-web-app-status-bar-style"]'
+    );
+    if (appleBar) {
+      appleBar.content =
+        resolved === "dark" ? "black-translucent" : "default";
     }
   }
 

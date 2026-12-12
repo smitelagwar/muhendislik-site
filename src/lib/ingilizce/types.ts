@@ -53,6 +53,7 @@ export interface EnglishSettings {
   listeningSpeakExample: boolean;
   exampleLayout: ExampleLayoutMode;
   sentenceReadingMode: SentenceReadingMode;
+  haptics: boolean;
 }
 
 export type DeckCursorMap = Record<DeckId, number>;

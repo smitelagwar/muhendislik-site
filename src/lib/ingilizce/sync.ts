@@ -65,6 +65,9 @@ function sanitizeSettings(value: unknown): Partial<EnglishSettings> | undefined 
   ) {
     out.listeningPauseSec = value.listeningPauseSec;
   }
+  if (typeof value.listeningSpeakTurkish === "boolean") {
+    out.listeningSpeakTurkish = value.listeningSpeakTurkish;
+  }
   if (typeof value.listeningSpeakExample === "boolean") {
     out.listeningSpeakExample = value.listeningSpeakExample;
   }
@@ -73,6 +76,12 @@ function sanitizeSettings(value: unknown): Partial<EnglishSettings> | undefined 
   }
   if (typeof value.ttsVoice === "string" && value.ttsVoice.trim().length > 0) {
     out.ttsVoice = value.ttsVoice.trim().slice(0, 120);
+  }
+  if (
+    typeof value.ttsTurkishVoice === "string" &&
+    value.ttsTurkishVoice.trim().length > 0
+  ) {
+    out.ttsTurkishVoice = value.ttsTurkishVoice.trim().slice(0, 120);
   }
   if (value.exampleLayout === "carousel" || value.exampleLayout === "list") {
     out.exampleLayout = value.exampleLayout;

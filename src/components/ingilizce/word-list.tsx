@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type TouchEvent as ReactTouchEvent,
 } from "react";
 import {
   AnimatePresence,
@@ -17,21 +18,29 @@ import {
 } from "motion/react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowLeft, Check, Search, X } from "lucide-react";
-import { filterLexicon, TRACK_META } from "@/lib/ingilizce/lexicon-loader";
+import { getTrackItems } from "@/lib/ingilizce/deck";
+import { triggerHaptic } from "@/lib/ingilizce/haptics";
+import { filterLexicon } from "@/lib/ingilizce/lexicon-loader";
 import {
   shouldDismissSheetDrag,
   SPRING_BUTTON,
   SPRING_SHEET,
 } from "@/lib/ingilizce/motion-presets";
-import { stopSpeech } from "@/lib/ingilizce/speech";
 import {
-  LEXICON_TRACKS,
-  type EnglishSettings,
-  type LexiconBundle,
-  type LexiconItem,
-  type LexiconTrack,
-  type MasteryStatus,
-  type ProgressRecord,
+  evaluateRowSwipeMove,
+  shouldCommitRowSwipe,
+  WORD_LIST_DECK_CHIPS,
+  WORD_LIST_STATUS_CHIPS,
+  type RowSwipeMarkAction,
+} from "@/lib/ingilizce/row-swipe";
+import { stopSpeech } from "@/lib/ingilizce/speech";
+import type {
+  EnglishSettings,
+  LexiconBundle,
+  LexiconItem,
+  LexiconTrack,
+  MasteryStatus,
+  ProgressRecord,
 } from "@/lib/ingilizce/types";
 import {
   createNetworkTrail,
@@ -46,6 +55,7 @@ import { cn } from "@/lib/utils";
 import { CardFace } from "./card-face";
 import { NetworkBreadcrumbBar } from "./network-breadcrumb-bar";
 import {
+  useIsRangeSelecting,
   useRegisterWordLookupCardNavigator,
   useWordLookup,
 } from "./word-lookup-popover";
@@ -57,11 +67,251 @@ export interface WordListProps {
   progress: Record<string, ProgressRecord>;
   settings: EnglishSettings;
   onBack: () => void;
-  onMarkItem: (
-    id: string,
-    status: Extract<MasteryStatus, "biliyorum" | "bilmiyorum">
-  ) => void;
+  onMarkItem: (id: string, status: RowSwipeMarkAction) => void;
 }
+
+interface SwipeableWordRowProps {
+  item: LexiconItem;
+  itemStatus: MasteryStatus;
+  top: number;
+  height: number;
+  hapticsEnabled: boolean;
+  onOpen: (item: LexiconItem) => void;
+  onSwipeMark: (id: string, status: RowSwipeMarkAction) => void;
+}
+
+const SwipeableWordRow = memo(function SwipeableWordRow({
+  item,
+  itemStatus,
+  top,
+  height,
+  hapticsEnabled,
+  onOpen,
+  onSwipeMark,
+}: SwipeableWordRowProps) {
+  const [offsetX, setOffsetX] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [readyDir, setReadyDir] = useState<-1 | 0 | 1>(0);
+
+  const gestureRef = useRef<{
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastTime: number;
+    velocityX: number;
+    locked: boolean;
+    cancelled: boolean;
+    moved: boolean;
+    wasReady: boolean;
+  } | null>(null);
+  const suppressNextClickRef = useRef(false);
+
+  const handleTouchStart = useCallback((event: ReactTouchEvent) => {
+    if (event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    const now = performance.now();
+    gestureRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      lastX: touch.clientX,
+      lastTime: now,
+      velocityX: 0,
+      locked: false,
+      cancelled: false,
+      moved: false,
+      wasReady: false,
+    };
+  }, []);
+
+  const handleTouchMove = useCallback(
+    (event: ReactTouchEvent) => {
+      const g = gestureRef.current;
+      if (!g || g.cancelled || event.touches.length !== 1) return;
+
+      const touch = event.touches[0];
+      const result = evaluateRowSwipeMove({
+        startX: g.startX,
+        startY: g.startY,
+        currentX: touch.clientX,
+        currentY: touch.clientY,
+        locked: g.locked,
+      });
+
+      if (result.cancelled) {
+        g.cancelled = true;
+        if (g.locked) {
+          setIsDragging(false);
+          setOffsetX(0);
+          setReadyDir(0);
+        }
+        return;
+      }
+
+      if (!result.active) return;
+
+      const now = performance.now();
+      const dt = Math.max(1, now - g.lastTime);
+      g.velocityX = (touch.clientX - g.lastX) / dt;
+      g.lastX = touch.clientX;
+      g.lastTime = now;
+      g.locked = true;
+      g.moved = true;
+
+      if (result.ready && !g.wasReady) {
+        g.wasReady = true;
+        triggerHaptic("tap", hapticsEnabled);
+      } else if (!result.ready && g.wasReady) {
+        g.wasReady = false;
+      }
+
+      setIsDragging(true);
+      setOffsetX(result.offsetX);
+      setReadyDir(result.ready ? result.direction : 0);
+    },
+    [hapticsEnabled]
+  );
+
+  const finishTouch = useCallback(
+    (commitAllowed: boolean) => {
+      const g = gestureRef.current;
+      gestureRef.current = null;
+      if (!g) return;
+
+      if (g.moved) {
+        suppressNextClickRef.current = true;
+        window.setTimeout(() => {
+          suppressNextClickRef.current = false;
+        }, 320);
+
+        if (commitAllowed && !g.cancelled) {
+          const dx = g.lastX - g.startX;
+          const decision = shouldCommitRowSwipe({
+            dx,
+            velocityX: g.velocityX,
+          });
+          if (decision) {
+            triggerHaptic(
+              decision === "biliyorum" ? "known" : "unknown",
+              hapticsEnabled
+            );
+            onSwipeMark(item.id, decision);
+          }
+        }
+      }
+
+      setIsDragging(false);
+      setOffsetX(0);
+      setReadyDir(0);
+    },
+    [hapticsEnabled, item.id, onSwipeMark]
+  );
+
+  const handleClick = useCallback(() => {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      return;
+    }
+    triggerHaptic("tap", hapticsEnabled);
+    onOpen(item);
+  }, [hapticsEnabled, item, onOpen]);
+
+  const showUnderlay = offsetX !== 0;
+  const isRightReveal = offsetX > 0;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        top: 0,
+        left: 0,
+        width: "100%",
+        height: `${height}px`,
+        transform: `translate3d(0, ${top}px, 0)`,
+        contain: "layout style paint",
+      }}
+      className="overflow-hidden border-b border-border/60"
+    >
+      {/* Kaydırma arkasındaki hızlı işaretleme katmanı */}
+      {showUnderlay ? (
+        <div
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute inset-0 flex items-center px-4 text-xs font-semibold tracking-wide text-white transition-colors",
+            isRightReveal
+              ? "justify-start bg-emerald-600 dark:bg-emerald-500"
+              : "justify-end bg-rose-600 dark:bg-rose-500"
+          )}
+        >
+          <span
+            className={cn(
+              "inline-flex items-center gap-1.5 transition-transform duration-150",
+              readyDir !== 0 ? "scale-105 opacity-100" : "scale-95 opacity-80"
+            )}
+          >
+            {isRightReveal ? (
+              <>
+                <Check className="h-4 w-4" />
+                <span>Biliyorum</span>
+              </>
+            ) : (
+              <>
+                <span>Bilmiyorum</span>
+                <X className="h-4 w-4" />
+              </>
+            )}
+          </span>
+        </div>
+      ) : null}
+
+      {/* Ön yüz satır */}
+      <button
+        type="button"
+        data-testid="word-list-row"
+        data-item-id={item.id}
+        data-status={itemStatus}
+        onClick={handleClick}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={() => finishTouch(true)}
+        onTouchCancel={() => finishTouch(false)}
+        style={{
+          transform:
+            offsetX !== 0 ? `translate3d(${offsetX}px, 0, 0)` : undefined,
+          transition: isDragging
+            ? "none"
+            : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+        }}
+        className={cn(
+          "relative flex h-full w-full items-center justify-between gap-3 px-4 text-left touch-pan-y select-none transition-colors hover:bg-muted/50 focus-visible:bg-muted/60 focus-visible:outline-none",
+          showUnderlay && "bg-card"
+        )}
+      >
+        <span className="min-w-0 max-w-[44%] shrink-0 truncate text-[15px] font-medium text-foreground">
+          {item.w}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-right text-sm text-muted-foreground">
+          {item.tr}
+        </span>
+        <span
+          aria-label={
+            itemStatus === "biliyorum"
+              ? "Biliyorum"
+              : itemStatus === "bilmiyorum"
+                ? "Bilmiyorum"
+                : "Bakılmadı"
+          }
+          className={cn(
+            "h-2.5 w-2.5 shrink-0 rounded-full transition-colors",
+            itemStatus === "biliyorum" && "bg-emerald-600 dark:bg-emerald-400",
+            itemStatus === "bilmiyorum" && "bg-rose-600 dark:bg-rose-400",
+            itemStatus === "none" &&
+              "border border-muted-foreground/45 bg-transparent"
+          )}
+        />
+      </button>
+    </div>
+  );
+});
 
 export const WordList = memo(function WordList({
   bundle,
@@ -76,6 +326,7 @@ export const WordList = memo(function WordList({
   const [sheetTrail, setSheetTrail] = useState<NetworkTrailState | null>(null);
   const sheetBodyRef = useRef<HTMLDivElement | null>(null);
   const wordLookup = useWordLookup();
+  const isRangeSelecting = useIsRangeSelecting();
   const sheetDragControls = useDragControls();
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
     typeof window !== "undefined"
@@ -101,6 +352,10 @@ export const WordList = memo(function WordList({
     stopSpeech();
     setSheetTrail(null);
   }, [wordLookup]);
+
+  const handleOpenRow = useCallback((item: LexiconItem) => {
+    setSheetTrail(createNetworkTrail(item));
+  }, []);
 
   const handleOpenNetworkCard = useCallback(
     (targetItem: LexiconItem, via: NetworkJumpReason) => {
@@ -172,8 +427,8 @@ export const WordList = memo(function WordList({
     ) {
       return undefined;
     }
-    return bundle.items.filter((it) => it.t === selectedTrack);
-  }, [bundle.items, selectedTrack]);
+    return getTrackItems(bundle, selectedTrack);
+  }, [bundle, selectedTrack]);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -222,19 +477,22 @@ export const WordList = memo(function WordList({
       className="flex h-full w-full flex-col overflow-hidden"
     >
       {/* Üst başlık */}
-      <header className="mx-auto flex h-15 w-full max-w-[680px] shrink-0 items-center justify-between px-3 sm:px-4">
+      <header className="pt-safe mx-auto flex min-h-15 w-full max-w-[680px] shrink-0 items-center justify-between px-4">
         <div className="flex items-center gap-2.5">
-          <button
+          <m.button
             type="button"
+            whileTap={{ scale: 0.92 }}
+            transition={SPRING_BUTTON}
             data-testid="list-back-btn"
             onClick={onBack}
             aria-label="Destelere dön"
-            className="glass-control inline-flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-foreground/85 hover:text-foreground active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="glass-control hidden h-11 w-11 min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-full text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:inline-flex"
           >
             <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-          </button>
-          <h1 className="text-[17px] font-semibold tracking-tight text-foreground">
-            Kelime listesi
+          </m.button>
+          <h1 className="text-[19px] font-semibold tracking-tight text-foreground lg:text-[17px]">
+            <span className="lg:hidden">Sözlük</span>
+            <span className="hidden lg:inline">Kelime listesi</span>
           </h1>
         </div>
 
@@ -246,88 +504,122 @@ export const WordList = memo(function WordList({
         </span>
       </header>
 
-      {/* Arama ve tek satırda iki açılır menü */}
-      <div className="mx-auto w-full max-w-[680px] shrink-0 space-y-2.5 px-4 pt-1 pb-3">
+      {/* Arama ve yatay kaydırılabilir dokunmatik filtre çipleri */}
+      <div className="mx-auto w-full max-w-[680px] shrink-0 space-y-2 px-4 pt-1 pb-2.5">
         <div className="relative flex items-center">
           <Search
-            className="pointer-events-none absolute left-3.5 h-4 w-4 text-muted-foreground"
+            className="pointer-events-none absolute left-3.5 z-10 h-4 w-4 text-muted-foreground"
             aria-hidden="true"
           />
           <input
-            type="search"
+            type="text"
+            role="searchbox"
+            inputMode="search"
+            enterKeyHint="search"
+            autoComplete="off"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Kelime veya anlam ara..."
             aria-label="Kelime veya anlam ara"
             data-testid="word-list-search"
-            className="glass-control h-12 w-full rounded-2xl pr-10 pl-10 text-sm text-foreground placeholder:text-muted-foreground focus:border-amber-600 focus:outline-none dark:focus:border-amber-400"
+            className="glass-control h-11 w-full rounded-2xl pr-10 pl-10 text-sm text-foreground placeholder:text-muted-foreground focus:border-foreground/40 focus:outline-none"
           />
           {query ? (
             <button
               type="button"
               onClick={() => setQuery("")}
               aria-label="Aramayı temizle"
-              className="absolute right-1 inline-flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground"
+              className="absolute right-1 z-10 inline-flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           ) : null}
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
-          <select
-            aria-label="Deste filtresi"
-            data-testid="word-list-deck-select"
-            value={deck}
-            onChange={(event) =>
-              setDeck(event.target.value as LexiconTrack | "ALL")
-            }
-            className="glass-control h-11 w-full rounded-2xl px-3.5 text-sm text-foreground focus:border-amber-600 focus:outline-none dark:focus:border-amber-400"
-          >
-            <option value="ALL" className="bg-background text-foreground">
-              Tüm desteler
-            </option>
-            {LEXICON_TRACKS.map((track) => (
-              <option
-                key={track}
-                value={track}
-                className="bg-background text-foreground"
+        {/* Durum filtre çipleri */}
+        <div
+          role="group"
+          aria-label="Durum filtresi"
+          data-testid="word-list-status-chips"
+          className="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 py-0.5"
+        >
+          {WORD_LIST_STATUS_CHIPS.map((chip) => {
+            const active = status === chip.value;
+            return (
+              <button
+                key={chip.value}
+                type="button"
+                data-testid={`status-chip-${chip.value}`}
+                aria-pressed={active}
+                aria-label={chip.ariaLabel}
+                onClick={() => {
+                  triggerHaptic("tap", settings.haptics);
+                  setStatus(chip.value);
+                }}
+                className={cn(
+                  "inline-flex h-9 min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors active:scale-[0.97] touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  active
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border/75 bg-background/60 text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground"
+                )}
               >
-                {TRACK_META[track].label}
-              </option>
-            ))}
-          </select>
+                {chip.value === "biliyorum" ? (
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 rounded-full bg-emerald-600 dark:bg-emerald-400"
+                  />
+                ) : chip.value === "bilmiyorum" ? (
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 rounded-full bg-rose-600 dark:bg-rose-400"
+                  />
+                ) : null}
+                <span>{chip.label}</span>
+              </button>
+            );
+          })}
+        </div>
 
-          <select
-            aria-label="Durum filtresi"
-            data-testid="word-list-status-select"
-            value={status}
-            onChange={(event) =>
-              setStatus(event.target.value as MasteryStatus | "ALL")
-            }
-            className="glass-control h-11 w-full rounded-2xl px-3.5 text-sm text-foreground focus:border-amber-600 focus:outline-none dark:focus:border-amber-400"
-          >
-            <option value="ALL" className="bg-background text-foreground">
-              Tümü
-            </option>
-            <option value="bilmiyorum" className="bg-background text-foreground">
-              Bilmiyorum
-            </option>
-            <option value="biliyorum" className="bg-background text-foreground">
-              Biliyorum
-            </option>
-            <option value="none" className="bg-background text-foreground">
-              Bakılmadı
-            </option>
-          </select>
+        {/* Deste yatay kaydırılabilir çip şeridi */}
+        <div
+          role="group"
+          aria-label="Deste filtresi"
+          data-testid="word-list-deck-chips"
+          className="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 py-0.5"
+        >
+          {WORD_LIST_DECK_CHIPS.map((chip) => {
+            const active = deck === chip.value;
+            return (
+              <button
+                key={chip.value}
+                type="button"
+                data-testid={`deck-chip-${chip.value}`}
+                aria-pressed={active}
+                aria-label={chip.ariaLabel}
+                onClick={() => {
+                  triggerHaptic("tap", settings.haptics);
+                  setDeck(chip.value);
+                }}
+                className={cn(
+                  "inline-flex h-9 min-h-[36px] shrink-0 items-center justify-center rounded-xl border px-3 text-xs font-semibold transition-colors active:scale-[0.97] touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  chip.value !== "ALL" && "font-mono",
+                  active
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border/75 bg-background/60 text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground"
+                )}
+              >
+                {chip.shortLabel}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Sanallaştırılmış liste */}
+      {/* Sanallaştırılmış liste (sağa/sola kaydırarak hızlı işaretleme destekli) */}
       <div
         ref={scrollRef}
         data-testid="word-list-scroll"
-        className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+        className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-6"
       >
         <div className="mx-auto w-full max-w-[680px]">
           {filtered.length === 0 ? (
@@ -336,7 +628,7 @@ export const WordList = memo(function WordList({
             </div>
           ) : (
             <div
-              className="glass-card relative w-full overflow-hidden rounded-[26px]"
+              className="virtual-list-surface relative w-full overflow-hidden rounded-[26px]"
               style={{ height: `${virtualizer.getTotalSize()}px` }}
             >
               {virtualizer.getVirtualItems().map((vRow) => {
@@ -344,47 +636,16 @@ export const WordList = memo(function WordList({
                 const itemStatus = progress[item.id]?.status ?? "none";
 
                 return (
-                  <button
+                  <SwipeableWordRow
                     key={item.id}
-                    type="button"
-                    data-testid="word-list-row"
-                    onClick={() => setSheetTrail(createNetworkTrail(item))}
-                    style={{
-                      position: "absolute",
-                      top: 0,
-                      left: 0,
-                      width: "100%",
-                      height: `${vRow.size}px`,
-                      transform: `translate3d(0, ${vRow.start}px, 0)`,
-                      contain: "layout style paint",
-                    }}
-                    className="flex items-center justify-between gap-3 border-b border-border/60 px-4 text-left transition-colors hover:bg-muted/50 focus-visible:bg-muted/60 focus-visible:outline-none"
-                  >
-                    <span className="min-w-0 shrink-0 max-w-[44%] truncate text-[15px] font-medium text-foreground">
-                      {item.w}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-right text-sm text-muted-foreground">
-                      {item.tr}
-                    </span>
-                    <span
-                      aria-label={
-                        itemStatus === "biliyorum"
-                          ? "Biliyorum"
-                          : itemStatus === "bilmiyorum"
-                            ? "Bilmiyorum"
-                            : "Bakılmadı"
-                      }
-                      className={cn(
-                        "h-2.5 w-2.5 shrink-0 rounded-full",
-                        itemStatus === "biliyorum" &&
-                          "bg-emerald-600 dark:bg-emerald-400",
-                        itemStatus === "bilmiyorum" &&
-                          "bg-rose-600 dark:bg-rose-400",
-                        itemStatus === "none" &&
-                          "border border-muted-foreground/45 bg-transparent"
-                      )}
-                    />
-                  </button>
+                    item={item}
+                    itemStatus={itemStatus}
+                    top={vRow.start}
+                    height={vRow.size}
+                    hapticsEnabled={settings.haptics}
+                    onOpen={handleOpenRow}
+                    onSwipeMark={onMarkItem}
+                  />
                 );
               })}
             </div>
@@ -415,7 +676,7 @@ export const WordList = memo(function WordList({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 28, scale: 0.98 }}
               transition={SPRING_SHEET}
-              drag={isMobileViewport ? "y" : false}
+              drag={isMobileViewport && !isRangeSelecting ? "y" : false}
               dragControls={sheetDragControls}
               dragListener={false}
               dragConstraints={{ top: 0, bottom: 0 }}
@@ -427,7 +688,7 @@ export const WordList = memo(function WordList({
               {/* Mobil sürükleme tutamacı */}
               <div
                 onPointerDown={(event) => {
-                  if (isMobileViewport) {
+                  if (isMobileViewport && !isRangeSelecting) {
                     sheetDragControls.start(event);
                   }
                 }}
@@ -484,6 +745,7 @@ export const WordList = memo(function WordList({
                   transition={SPRING_BUTTON}
                   data-testid="word-sheet-unknown"
                   onClick={() => {
+                    triggerHaptic("unknown", settings.haptics);
                     onMarkItem(selectedItem.id, "bilmiyorum");
                     if (!isTrailExploring) {
                       closeSheet();
@@ -507,6 +769,7 @@ export const WordList = memo(function WordList({
                   transition={SPRING_BUTTON}
                   data-testid="word-sheet-known"
                   onClick={() => {
+                    triggerHaptic("known", settings.haptics);
                     onMarkItem(selectedItem.id, "biliyorum");
                     if (!isTrailExploring) {
                       closeSheet();

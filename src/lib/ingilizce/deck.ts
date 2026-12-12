@@ -99,6 +99,40 @@ export function isDeckId(value: string | null | undefined): value is DeckId {
   return (LEXICON_TRACKS as readonly string[]).includes(value);
 }
 
+type TrackBucketMap = Record<LexiconTrack, LexiconItem[]>;
+
+const trackBucketCache = new WeakMap<LexiconBundle, TrackBucketMap>();
+
+/**
+ * 9.452 maddelik sözlüğü deste (track) bazında tek seferde indeksler (WeakMap).
+ * Sonraki oturum kurulumları, bölüm aramaları ve sayaçlar O(trackSize) hızında çalışır.
+ */
+export function getTrackItems(
+  bundle: LexiconBundle,
+  track: LexiconTrack
+): readonly LexiconItem[] {
+  let buckets = trackBucketCache.get(bundle);
+  if (!buckets) {
+    buckets = {
+      A1: [],
+      A2: [],
+      B1: [],
+      B2: [],
+      C1: [],
+      C2: [],
+      PV: [],
+      GK: [],
+      ED: [],
+    };
+    for (let i = 0; i < bundle.items.length; i += 1) {
+      const item = bundle.items[i];
+      buckets[item.t].push(item);
+    }
+    trackBucketCache.set(bundle, buckets);
+  }
+  return buckets[track];
+}
+
 export function getDeckMeta(deckId: DeckId): DeckMeta {
   if (deckId === "WEAK") {
     return {
@@ -122,38 +156,33 @@ export function computeDeckSummaries(
   bundle: LexiconBundle,
   progress: Record<string, ProgressRecord>
 ): { decks: DeckSummary[]; weakCount: number } {
-  const knownByTrack = {} as Record<LexiconTrack, number>;
-  const unknownByTrack = {} as Record<LexiconTrack, number>;
-  const totalByTrack = {} as Record<LexiconTrack, number>;
-
-  for (const track of LEXICON_TRACKS) {
-    knownByTrack[track] = 0;
-    unknownByTrack[track] = 0;
-    totalByTrack[track] = 0;
-  }
-
+  const decks: DeckSummary[] = [];
   let weakCount = 0;
 
-  for (let i = 0; i < bundle.items.length; i += 1) {
-    const item = bundle.items[i];
-    totalByTrack[item.t] += 1;
-    const status = progress[item.id]?.status;
-    if (status === "biliyorum") {
-      knownByTrack[item.t] += 1;
-    } else if (status === "bilmiyorum") {
-      unknownByTrack[item.t] += 1;
-      weakCount += 1;
-    }
-  }
+  for (const track of LEXICON_TRACKS) {
+    const items = getTrackItems(bundle, track);
+    let knownCount = 0;
+    let unknownCount = 0;
 
-  const decks: DeckSummary[] = LEXICON_TRACKS.map((track) => ({
-    id: track,
-    label: TRACK_META[track].label,
-    shortLabel: TRACK_META[track].shortLabel,
-    knownCount: knownByTrack[track],
-    unknownCount: unknownByTrack[track],
-    totalCount: totalByTrack[track],
-  }));
+    for (let i = 0; i < items.length; i += 1) {
+      const status = progress[items[i].id]?.status;
+      if (status === "biliyorum") {
+        knownCount += 1;
+      } else if (status === "bilmiyorum") {
+        unknownCount += 1;
+        weakCount += 1;
+      }
+    }
+
+    decks.push({
+      id: track,
+      label: TRACK_META[track].label,
+      shortLabel: TRACK_META[track].shortLabel,
+      knownCount,
+      unknownCount,
+      totalCount: items.length,
+    });
+  }
 
   return { decks, weakCount };
 }
@@ -207,14 +236,7 @@ export function buildDeckSession(
     };
   }
 
-  const allDeckItems: LexiconItem[] = [];
-  for (let i = 0; i < bundle.items.length; i += 1) {
-    const item = bundle.items[i];
-    if (item.t === deckId) {
-      allDeckItems.push(item);
-    }
-  }
-
+  const allDeckItems = getTrackItems(bundle, deckId);
   const totalInDeck = allDeckItems.length;
   const rawQueue: DeckQueueItem[] = [];
 
@@ -272,14 +294,11 @@ export function findSectionStartCursor(
 ): number {
   if (deckId === "WEAK" || !section) return 0;
 
-  let deckIndex = 0;
-  for (let i = 0; i < bundle.items.length; i += 1) {
-    const item = bundle.items[i];
-    if (item.t !== deckId) continue;
-    if (item.s === section) {
-      return deckIndex;
+  const items = getTrackItems(bundle, deckId);
+  for (let i = 0; i < items.length; i += 1) {
+    if (items[i].s === section) {
+      return i;
     }
-    deckIndex += 1;
   }
   return 0;
 }
@@ -302,23 +321,22 @@ export function computeSingleDeckCounts(
 ): { known: number; unknown: number; total: number } {
   let known = 0;
   let unknown = 0;
-  let total = 0;
 
-  for (let i = 0; i < bundle.items.length; i += 1) {
-    const item = bundle.items[i];
-    if (deckId !== "WEAK" && item.t !== deckId) continue;
-    const status = progress[item.id]?.status;
-    if (deckId === "WEAK") {
-      if (status === "bilmiyorum") {
+  if (deckId === "WEAK") {
+    for (let i = 0; i < bundle.items.length; i += 1) {
+      if (progress[bundle.items[i].id]?.status === "bilmiyorum") {
         unknown += 1;
-        total += 1;
       }
-      continue;
     }
-    total += 1;
+    return { known: 0, unknown, total: unknown };
+  }
+
+  const items = getTrackItems(bundle, deckId);
+  for (let i = 0; i < items.length; i += 1) {
+    const status = progress[items[i].id]?.status;
     if (status === "biliyorum") known += 1;
     else if (status === "bilmiyorum") unknown += 1;
   }
 
-  return { known, unknown, total };
+  return { known, unknown, total: items.length };
 }

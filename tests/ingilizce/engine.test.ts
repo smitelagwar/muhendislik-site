@@ -20,9 +20,55 @@ import {
   tokenizeTurkishSentence,
 } from "../../src/lib/ingilizce/turkish-alignment";
 import {
+  cleanTextForRangeSpeech,
+  normalizeTokenRange,
+  RANGE_LONG_PRESS_CANCEL_PX,
+  RANGE_LONG_PRESS_MS,
+  translateEnglishRange,
+  translateTurkishRange,
+} from "../../src/lib/ingilizce/range-translation";
+import {
+  findNearestWordIndexForStart,
+  groupTokenRectsIntoLines,
+  LINE_OVERSHOOT_SNAP_PX,
+  resolveWordIndexAtPoint,
+  shouldCancelLongPress,
+  START_WORD_SNAP_PX,
+  type TokenBox,
+} from "../../src/lib/ingilizce/range-selection-geometry";
+import {
+  advanceWelcomeDeckIndex,
+  computeNextAutoSwipeDirection,
+  computeWelcomeFanSlot,
+  computeWelcomeRevealOrigin,
+  computeWelcomeSwipeThrow,
+  getVisibleWelcomeCards,
+  shouldCommitWelcomeSwipe,
+  shouldDismissWelcomeBySwipeUp,
+  shouldShowWelcomeIntro,
+  WELCOME_SHOWCASE_CARDS,
+  WELCOME_VISIBLE_STACK_COUNT,
+} from "../../src/lib/ingilizce/welcome-stack";
+import {
+  advanceEntryPhase,
+  computePortalBufferDimensions,
+  computePortalMaxRadius,
+  DEFAULT_PORTAL_ORIGIN,
+  easePortalExpansion,
+  evaluatePortalRevealFrame,
+  PORTAL_INTERACTIVE_THRESHOLD,
+  PORTAL_REDUCED_DURATION_MS,
+  PORTAL_TRANSITION_DURATION_MS,
+  resolveInitialEntryPhase,
+  resolvePortalOriginFromPoint,
+  resolvePortalOriginFromRect,
+} from "../../src/lib/ingilizce/portal-transition";
+import {
   buildDeckSession,
   computeDeckSummaries,
+  computeSingleDeckCounts,
   findSectionStartCursor,
+  getTrackItems,
   nextShuffleSeed,
 } from "../../src/lib/ingilizce/deck";
 import {
@@ -42,18 +88,76 @@ import {
   getSpeechSafetyTimeoutMs,
 } from "../../src/lib/ingilizce/listening";
 import {
+  canUndoQueueEntry,
   CAROUSEL_SLIDE_TRANSITION,
   computeCardExitTrajectory,
   computeCardUndoEntry,
+  computeFreshLoaderDurations,
   computeScreenTransitionVariants,
+  computeSettingsDrillVariants,
   computeStackSlotPose,
   SCREEN_VARIANTS,
+  shouldCloseOnViewportResize,
   shouldDismissSheetDrag,
   SPRING_CARD_REVEAL,
   SPRING_CAROUSEL_SLIDE,
+  SPRING_MICRO_POP,
+  SPRING_OVERLAY,
   SPRING_POPOVER,
+  SPRING_SETTINGS_DRILL,
   SPRING_STACK_BREATHE,
 } from "../../src/lib/ingilizce/motion-presets";
+import {
+  buildSettingsCategorySummaries,
+  canGoBackSettings,
+  computeSettingsProgressStats,
+  createInitialSettingsNav,
+  getCurrentSettingsRoute,
+  getSettingsBackLabel,
+  getSettingsRouteTitle,
+  normalizeTurkishSearchText,
+  popSettingsCategory,
+  pushSettingsCategory,
+  searchSettingsEntries,
+} from "../../src/lib/ingilizce/settings-navigation";
+import {
+  resolveMobileBottomNavTab,
+  resolveResumeDeckSuggestion,
+  shouldShowMobileBottomNav,
+} from "../../src/lib/ingilizce/resume-deck";
+import {
+  HAPTIC_PATTERNS,
+  isHapticsSupported,
+  triggerHaptic,
+} from "../../src/lib/ingilizce/haptics";
+import {
+  buildStudyMediaMetadata,
+  isMediaSessionSupported,
+  isWakeLockSupported,
+  shouldKeepScreenAwake,
+} from "../../src/lib/ingilizce/device-media";
+import {
+  canStartEdgeSwipe,
+  EDGE_SWIPE_COMMIT_DX,
+  EDGE_SWIPE_START_ZONE_PX,
+  evaluateEdgeSwipeMove,
+  shouldCommitEdgeSwipe,
+  shouldShowStudyGestureHint,
+} from "../../src/lib/ingilizce/edge-swipe";
+import {
+  evaluateRowSwipeMove,
+  ROW_SWIPE_ACTIVATION_DX,
+  ROW_SWIPE_COMMIT_DX,
+  ROW_SWIPE_COMMIT_VELOCITY,
+  ROW_SWIPE_MAX_DX,
+  shouldCommitRowSwipe,
+  WORD_LIST_DECK_CHIPS,
+  WORD_LIST_STATUS_CHIPS,
+} from "../../src/lib/ingilizce/row-swipe";
+import {
+  DARK_THEME_COLOR,
+  LIGHT_THEME_COLOR,
+} from "../../src/lib/ingilizce/theme";
 import {
   buildClozeDrills,
   getPhraseDna,
@@ -67,16 +171,24 @@ import {
 } from "../../src/lib/ingilizce/sentence-blocks";
 import {
   computeBlockPauseMs,
+  configureSpeechPreferences,
   detectValidatedAudioMime,
   getNextAlternatingSpeakMode,
   getRateForSpeakMode,
+  getSpeechPreferences,
   isSpeechSupported,
   NORMAL_SPEAK_RATE,
   normalizeSpeechLang,
   selectBestVoice,
   SLOW_SPEAK_RATE,
+  speakText,
+  stopSpeech,
 } from "../../src/lib/ingilizce/speech";
-import { sanitizeTextForLocalNeural } from "../../src/lib/ingilizce/local-neural-tts";
+import { doesSnapshotMatchSentence } from "../../src/components/ingilizce/use-speech-progress";
+import {
+  parsePhonemizerRunResult,
+  sanitizeTextForLocalNeural,
+} from "../../src/lib/ingilizce/local-neural-tts";
 import {
   classifyUtterance,
   encodePhonemesToIds,
@@ -100,6 +212,7 @@ import {
   LOCAL_NEURAL_TR_VOICES,
   resolveLocalNeuralTurkishVoiceId,
   resolveLocalNeuralVoiceId,
+  resolveVoiceForAccentSwitch,
   resolveVoiceForEngine,
   summarizeDownloadedVoices,
   TTS_ENGINES,
@@ -2980,8 +3093,15 @@ test("tts: yalnızca çevrimdışı motorlar, anında önizleme örnekleri, ses 
     "en_US-lessac-medium"
   );
   assert.equal(
-    resolveLocalNeuralVoiceId("en_GB-alan-medium", "en-US", ["en_US-lessac-medium"]),
+    resolveLocalNeuralVoiceId("en_GB-alan-medium", "en-US", [
+      "en_US-lessac-medium",
+      "en_GB-alan-medium",
+    ]),
     "en_GB-alan-medium"
+  );
+  assert.equal(
+    resolveLocalNeuralVoiceId("en_GB-alan-medium", "en-US", ["en_US-lessac-medium"]),
+    "en_US-lessac-medium"
   );
   assert.equal(resolveLocalNeuralTurkishVoiceId(undefined, []), "tr_TR-dfki-medium");
   assert.equal(
@@ -5065,6 +5185,63 @@ test("Stage 3 sentence-blocks (Blok Röntgeni): B2–C2 anlam blokları, EN→TR
     "Boşluklu uzun çizgi (—) blok sınırında kaybolmamalı"
   );
 
+  // 6c) Yeni başlayan anlaşılırlığı: "inexplicably" örneklerinde Özne | Eylem | Yer-Zaman ayrımı,
+  // tamlama başının ("kuşları") sonraki bloğa çalınmaması, "ten minutes before" süre bütünlüğü ve sade Türkçe etiketler
+  const inexplicably = findCard("inexplicably");
+  assert.ok(inexplicably);
+  const warblerXray = analyzeSentenceBlocks({
+    englishSentence:
+      "Migrating warblers arrived inexplicably early in northern wetlands this March.",
+    turkishSentence:
+      "Göçmen ötleğen kuşları bu Mart ayında kuzey sulak alanlarına açıklanamaz derecede erken ulaştı.",
+    targetWord: inexplicably.w,
+    bundle: fullBundle,
+    contextItem: inexplicably,
+  });
+  assert.equal(warblerXray.blocks.length, 3);
+  assert.equal(warblerXray.blocks[0].enText, "Migrating warblers");
+  assert.equal(warblerXray.blocks[1].enText, "arrived inexplicably early");
+  assert.equal(warblerXray.blocks[2].enText, "in northern wetlands this March.");
+  assert.equal(warblerXray.blocks[0].roleLabel, "Kim / Ne?");
+  assert.equal(warblerXray.blocks[1].roleLabel, "Ne oldu?");
+  assert.equal(warblerXray.blocks[2].roleLabel, "Nerede / Nereye?");
+  assert.ok(
+    warblerXray.blocks[0].trText.toLowerCase().includes("kuşları"),
+    `Tamlama başı 'kuşları' 1. blokta kalmalı, gelen: "${warblerXray.blocks[0].trText}"`
+  );
+  assert.ok(
+    !warblerXray.blocks[2].trText.toLowerCase().startsWith("kuşları"),
+    `3. blok 'kuşları' kelimesini çalmamalı, gelen: "${warblerXray.blocks[2].trText}"`
+  );
+  for (const b of warblerXray.blocks) {
+    assert.ok(
+      !b.trText.includes("…"),
+      `Blok bölünmeden kesintisiz Türkçe anlam üretmeli: "${b.trText}"`
+    );
+  }
+
+  const portalXray = analyzeSentenceBlocks({
+    englishSentence: inexplicably.ex ?? "",
+    turkishSentence: inexplicably.ext ?? "",
+    targetWord: inexplicably.w,
+    bundle: fullBundle,
+    contextItem: inexplicably,
+  });
+  assert.equal(portalXray.blocks.length, 3);
+  assert.equal(portalXray.blocks[0].enText, "The regional booking portal");
+  assert.equal(portalXray.blocks[1].enText, "went inexplicably offline");
+  assert.equal(
+    portalXray.blocks[2].enText,
+    "ten minutes before ticket sales opened."
+  );
+  assert.equal(portalXray.blocks[2].roleLabel, "Ne zaman?");
+  for (const b of portalXray.blocks) {
+    assert.ok(
+      !b.trText.includes("…"),
+      `"ten minutes before" bütünlüğü sayesinde '…' kopması olmamalı: "${b.trText}"`
+    );
+  }
+
   // 7) 400 gerçek B1–C2 cümlede kalite kapısı
   const corpusSlice = fullBundle.items
     .filter(
@@ -5113,6 +5290,1353 @@ test("Stage 3 sentence-blocks (Blok Röntgeni): B2–C2 anlam blokları, EN→TR
     `Türkçe blok eşleşme oranı %95 üstünde olmalı (${((alignedBlocks / totalBlocks) * 100).toFixed(1)}%)`
   );
 });
+
+test("stabilizasyon & performans: WeakMap track önbelleği, hızlı fonetik audio-quiz indeksi, resize/undo/loader ve speech onCancel", () => {
+  const lexiconPath = path.resolve(
+    process.cwd(),
+    "public",
+    "data",
+    "ingilizce-lexicon.v1.json"
+  );
+  const fullBundle = JSON.parse(
+    fs.readFileSync(lexiconPath, "utf8")
+  ) as LexiconBundle;
+
+  // 1) WeakMap track önbelleği referans kararlılığı ve veri doğruluğu
+  const a1First = getTrackItems(fullBundle, "A1");
+  const a1Second = getTrackItems(fullBundle, "A1");
+  assert.strictEqual(a1First, a1Second, "getTrackItems aynı bundle için aynı önbellek dizisini dönmeli");
+  assert.equal(
+    a1First.length,
+    fullBundle.items.filter((i) => i.t === "A1").length,
+    "A1 önbellek uzunluğu tam eşleşmeli"
+  );
+  const singleCounts = computeSingleDeckCounts(fullBundle, {}, "PV");
+  assert.ok(singleCounts && singleCounts.total === getTrackItems(fullBundle, "PV").length);
+
+  // 2) Audio Quiz WeakMap fonetik indeksi: 25 'similar' sorusu hatasız ve hızlı üretilmeli
+  const t0 = performance.now();
+  const sampleTargets = getTrackItems(fullBundle, "B1").slice(0, 25);
+  for (let i = 0; i < sampleTargets.length; i++) {
+    const q = buildAudioQuizQuestion(sampleTargets[i], fullBundle.items, {
+      difficulty: "similar",
+      seed: 1000 + i * 37,
+      preferredDeckItems: sampleTargets,
+    });
+    assert.equal(q.options.length, 4);
+    assert.equal(q.options.filter((o) => o.isCorrect).length, 1);
+    for (const opt of q.options) {
+      if (!opt.isCorrect) {
+        assert.equal(
+          areEnglishHomophones(q.target.w, opt.item.w),
+          false,
+          `Çeldirici '${opt.item.w}' hedef '${q.target.w}' ile eşsesli olmamalı`
+        );
+      }
+    }
+  }
+  const elapsedMs = performance.now() - t0;
+  assert.ok(
+    elapsedMs < 2500,
+    `25 fonetik quiz sorusu hızlı üretilmeli (ölçülen: ${elapsedMs.toFixed(1)}ms)`
+  );
+
+  // 3) Mobil URL çubuğu resize filtresi: küçük dikey değişimler popover'ı kapatmamalı
+  assert.equal(
+    shouldCloseOnViewportResize(
+      { width: 390, height: 844 },
+      { width: 390, height: 780 }
+    ),
+    false,
+    "64px mobil adres çubuğu değişimi popover'ı kapatmamalı"
+  );
+  assert.equal(
+    shouldCloseOnViewportResize(
+      { width: 390, height: 844 },
+      { width: 398, height: 844 }
+    ),
+    false,
+    "8px mikro genişlik oynaması popover'ı kapatmamalı"
+  );
+  assert.equal(
+    shouldCloseOnViewportResize(
+      { width: 390, height: 844 },
+      { width: 844, height: 390 }
+    ),
+    true,
+    "Ekran döndürme (yatay/dikey) popover'ı kapatmalı"
+  );
+  assert.equal(
+    shouldCloseOnViewportResize(
+      { width: 390, height: 844 },
+      { width: 390, height: 520 }
+    ),
+    true,
+    "Büyük yükseklik değişimi (sanal klavye/bölünmüş ekran) popover'ı kapatmalı"
+  );
+
+  // 4) Uyarlanabilir açılış koreografisi: sıcak önbellekte hızlı, soğuk yüklemede dengeli, reduced-motion'da minimum
+  const warm = computeFreshLoaderDurations(45, false);
+  const cold = computeFreshLoaderDurations(620, false);
+  const reduced = computeFreshLoaderDurations(620, true);
+  assert.ok(
+    warm.readyDelayMs + warm.exitDelayMs < cold.readyDelayMs + cold.exitDelayMs,
+    "Sıcak önbellek açılışı soğuk yüklemeden belirgin şekilde daha kısa olmalı"
+  );
+  assert.ok(
+    warm.readyDelayMs + warm.exitDelayMs <= 260,
+    "Sıcak önbellek açılışı <= 260ms olmalı"
+  );
+  assert.ok(
+    reduced.readyDelayMs + reduced.exitDelayMs <= 140,
+    "Reduced-motion açılışı <= 140ms olmalı"
+  );
+
+  // 5) Bölüm filtresi değişiminde güvenli geri al (canUndoQueueEntry)
+  const sampleLastUndo = {
+    id: "PV-005",
+    deckId: "PV" as const,
+  };
+  assert.equal(
+    canUndoQueueEntry({
+      lastUndo: sampleLastUndo,
+      deckId: "PV",
+      queueIndex: 1,
+      previousQueueItemId: "PV-005",
+    }),
+    true
+  );
+  assert.equal(
+    canUndoQueueEntry({
+      lastUndo: sampleLastUndo,
+      deckId: "PV",
+      queueIndex: 1,
+      previousQueueItemId: "PV-001",
+    }),
+    false,
+    "Önceki sıradaki kart ID'si son undo kaydıyla uyuşmuyorsa geri alma engellenmeli"
+  );
+  assert.equal(
+    canUndoQueueEntry({
+      lastUndo: sampleLastUndo,
+      deckId: "PV",
+      queueIndex: 0,
+      previousQueueItemId: "PV-005",
+    }),
+    false
+  );
+  assert.equal(
+    canUndoQueueEntry({
+      lastUndo: sampleLastUndo,
+      deckId: "A1",
+      queueIndex: 1,
+      previousQueueItemId: "PV-005",
+    }),
+    false
+  );
+
+  // 6) Yeni spring presetleri fiziksel tutarlılık kontrolü
+  const overlaySpring = SPRING_OVERLAY as { stiffness: number; damping: number };
+  const microPopSpring = SPRING_MICRO_POP as { stiffness: number; damping: number };
+  assert.ok(overlaySpring.stiffness > 300 && overlaySpring.damping >= 28);
+  assert.ok(microPopSpring.stiffness > 350 && microPopSpring.damping >= 24);
+
+  // 7) Cümle kapsamlı konuşma takip eşleştiricisi (gereksiz re-render engeli)
+  const activeSnap = {
+    sessionId: 1,
+    status: "playing" as const,
+    trackingId: "card-1:slide-0",
+    text: "Keep up the good work.",
+    activeWordIndex: 2,
+    totalWords: 5,
+    progress: 0.4,
+    speedMode: "normal" as const,
+    timingSource: "audio" as const,
+  };
+  assert.equal(
+    doesSnapshotMatchSentence(activeSnap, "card-1:slide-0", "keep up the good work."),
+    true
+  );
+  assert.equal(
+    doesSnapshotMatchSentence(activeSnap, "card-2:slide-0", "keep up the good work."),
+    false,
+    "Farklı trackingId'li bileşen aynı metne sahip olsa bile tetiklenmemeli"
+  );
+  assert.equal(
+    doesSnapshotMatchSentence(
+      { ...activeSnap, trackingId: undefined },
+      undefined,
+      "keep up the good work."
+    ),
+    true
+  );
+  assert.equal(
+    doesSnapshotMatchSentence(null, "card-1:slide-0", "keep up the good work."),
+    false
+  );
+
+  // 8) speech.ts onCancel sözleşmesi: stopSpeech() aktif oturumu iptal edince onCancel çalışmalı, onEnd çalışmamalı
+  const prevWindow = (globalThis as Record<string, unknown>).window;
+  const prevUtterance = (globalThis as Record<string, unknown>).SpeechSynthesisUtterance;
+  let cancelCalled = 0;
+  let endCalled = 0;
+  try {
+    class MockUtterance {
+      text: string;
+      lang = "";
+      rate = 1;
+      pitch = 1;
+      volume = 1;
+      voice: unknown = null;
+      onstart: (() => void) | null = null;
+      onend: (() => void) | null = null;
+      onerror: ((ev: { error?: string }) => void) | null = null;
+      onboundary: ((ev: { charIndex?: number; name?: string }) => void) | null = null;
+      constructor(t: string) {
+        this.text = t;
+      }
+    }
+    const mockSynth = {
+      speaking: false,
+      pending: false,
+      paused: false,
+      getVoices: () => [],
+      cancel: () => {
+        mockSynth.speaking = false;
+      },
+      speak: () => {
+        mockSynth.speaking = true;
+      },
+      resume: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    (globalThis as Record<string, unknown>).SpeechSynthesisUtterance = MockUtterance;
+    (globalThis as Record<string, unknown>).window = {
+      speechSynthesis: mockSynth,
+    };
+
+    const started = speakText("testing", {
+      accent: "en-US",
+      rate: 1,
+      onEnd: () => {
+        endCalled += 1;
+      },
+      onCancel: () => {
+        cancelCalled += 1;
+      },
+    });
+    assert.equal(started, true);
+    stopSpeech();
+    assert.equal(cancelCalled, 1, "stopSpeech() aktif oturumun onCancel geri çağrısını tetiklemeli");
+    assert.equal(endCalled, 0, "İptal edilen oturumda onEnd çağrılmamalı");
+  } finally {
+    stopSpeech();
+    if (prevWindow === undefined) {
+      delete (globalThis as Record<string, unknown>).window;
+    } else {
+      (globalThis as Record<string, unknown>).window = prevWindow;
+    }
+    if (prevUtterance === undefined) {
+      delete (globalThis as Record<string, unknown>).SpeechSynthesisUtterance;
+    } else {
+      (globalThis as Record<string, unknown>).SpeechSynthesisUtterance = prevUtterance;
+    }
+  }
+});
+
+test("Offline Piper TTS & Türkçe ses tutarlılığı: WASM bütünlüğü, ses eşleme, aksan geçişi, stderr toleransı ve yedekleme", () => {
+  // 1) Piper WASM çalışma zamanı ikili dosyalarının eksiksiz ve geçerli olduğunu doğrula
+  const piperDir = path.resolve(process.cwd(), "public", "piper-wasm");
+  const expectedFiles = [
+    "ort-wasm-simd-threaded.mjs",
+    "ort-wasm-simd-threaded.wasm",
+    "piper_phonemize.mjs",
+    "piper_phonemize.wasm",
+    "piper_phonemize.data",
+  ];
+  for (const filename of expectedFiles) {
+    const fullPath = path.join(piperDir, filename);
+    assert.ok(fs.existsSync(fullPath), `Eksik Piper çalışma zamanı dosyası: ${filename}`);
+    const stat = fs.statSync(fullPath);
+    assert.ok(stat.size > 10_000, `${filename} boş veya bozuk (${stat.size} bayt)`);
+    if (filename.endsWith(".wasm")) {
+      const head = fs.readFileSync(fullPath).subarray(0, 4);
+      assert.equal(
+        head.toString("hex"),
+        "0061736d",
+        `${filename} geçerli WebAssembly (\\0asm) başlığına sahip olmalı`
+      );
+    }
+  }
+  const piperDataSize = fs.statSync(path.join(piperDir, "piper_phonemize.data")).size;
+  assert.equal(
+    piperDataSize,
+    18077249,
+    "piper_phonemize.data boyutu piper_phonemize.mjs remote_package_size ile birebir eşleşmeli"
+  );
+
+  // 2) Türkçe ses çözümleme: UI (VoiceManager/Settings) ve çalışma zamanı %100 aynı sesi seçmeli
+  assert.equal(
+    resolveLocalNeuralTurkishVoiceId("tr_TR-fahrettin-medium", []),
+    "tr_TR-fahrettin-medium",
+    "OPFS listesi henüz yokken kayıtlı tercih korunmalı"
+  );
+  assert.equal(
+    resolveLocalNeuralTurkishVoiceId("tr_TR-dfki-medium", ["tr_TR-fahrettin-medium"]),
+    "tr_TR-fahrettin-medium",
+    "Varsayılan DFKI yüklü değilse yalnızca indirilmiş Fahrettin sesi seçilmeli"
+  );
+  assert.equal(
+    resolveLocalNeuralTurkishVoiceId("tr_TR-fettah-medium", [
+      "tr_TR-dfki-medium",
+      "tr_TR-fettah-medium",
+    ]),
+    "tr_TR-fettah-medium",
+    "Birden fazla Türkçe ses yüklüyse kullanıcının seçtiği Fettah korunmalı"
+  );
+  assert.equal(
+    resolveLocalNeuralTurkishVoiceId("tr_TR-fettah-medium", ["tr_TR-fahrettin-medium"]),
+    "tr_TR-fahrettin-medium",
+    "Seçili Türkçe ses silindiyse kalan indirilmiş Türkçe sese geçilmeli"
+  );
+
+  // 3) İngilizce ses çözümleme + Aksan (US ↔ UK) geçişi tutarlılığı
+  assert.equal(
+    resolveLocalNeuralVoiceId("en_US-lessac-medium", "en-GB", ["en_GB-alba-medium"]),
+    "en_GB-alba-medium",
+    "Yüklü olmayan US sesi yerine cihazda yüklü UK sesi çözülmeli"
+  );
+  assert.equal(
+    resolveVoiceForAccentSwitch("en_US-lessac-medium", "en-GB", ["en_US-lessac-medium"]),
+    "auto",
+    "UK aksanına geçince yalnızca US yüklüyse ses 'auto'ya geçip US sesinde takılı kalmamalı"
+  );
+  assert.equal(
+    resolveVoiceForAccentSwitch("en_US-lessac-medium", "en-GB", [
+      "en_US-lessac-medium",
+      "en_GB-alan-medium",
+    ]),
+    "en_GB-alan-medium",
+    "UK aksanına geçince cihazda yüklü UK sesi otomatik seçilmeli"
+  );
+  assert.equal(
+    resolveVoiceForAccentSwitch("en_GB-alba-medium", "en-GB", ["en_GB-alba-medium"]),
+    "en_GB-alba-medium",
+    "Aynı aksandaki ses seçimi korunmalı"
+  );
+
+  // 4) eSpeak-ng stderr uyarıları geçerli JSON çıktı varken fonemleştirmeyi bozmamalı
+  const parsedWithWarn = parsePhonemizerRunResult(
+    ['{"phonemes":["m","ˈ","e","ɾ","h","a","b","a"]}'],
+    ["Warning: unknown symbol or locale hint"]
+  );
+  assert.deepEqual(parsedWithWarn.phonemes, ["m", "ˈ", "e", "ɾ", "h", "a", "b", "a"]);
+
+  assert.throws(
+    () => parsePhonemizerRunResult([], ["fatal: espeak data missing"]),
+    /fatal: espeak data missing/,
+    "Geçerli JSON yoksa stderr detayıyla hata fırlatmalı"
+  );
+
+  // 5) Senkron tercih güncellemesi ve yedekleme roundtrip'i Türkçe sesi korumalı
+  configureSpeechPreferences({
+    engine: "local-neural",
+    voice: "en_GB-alba-medium",
+    turkishVoice: "tr_TR-fettah-medium",
+  });
+  const prefs = getSpeechPreferences();
+  assert.equal(prefs.engine, "local-neural");
+  assert.equal(prefs.voice, "en_GB-alba-medium");
+  assert.equal(prefs.turkishVoice, "tr_TR-fettah-medium");
+
+  const exported = exportProgressJson(
+    {},
+    normalizeSettings({
+      ttsEngine: "local-neural",
+      ttsVoice: "en_GB-alba-medium",
+      ttsTurkishVoice: "tr_TR-fahrettin-medium",
+      listeningSpeakTurkish: false,
+    }),
+    createDefaultDeckCursors()
+  );
+  const imported = parseProgressJson(exported);
+  assert.equal(imported.settings?.ttsTurkishVoice, "tr_TR-fahrettin-medium");
+  assert.equal(imported.settings?.listeningSpeakTurkish, false);
+});
+
+test("settings-navigation: kategorili gezinme yığını, canlı özetler, Türkçe arama ve drill-down animasyonu", () => {
+  // 1) Navigation stack push / pop / cycle guard / back labels
+  let nav = createInitialSettingsNav();
+  assert.equal(getCurrentSettingsRoute(nav), "root");
+  assert.equal(canGoBackSettings(nav), false);
+  assert.equal(getSettingsRouteTitle("root"), "Ayarlar");
+
+  // Pop at root is a safe no-op
+  assert.deepEqual(popSettingsCategory(nav), nav);
+
+  // Drill into listening
+  nav = pushSettingsCategory(nav, "listening");
+  assert.equal(getCurrentSettingsRoute(nav), "listening");
+  assert.equal(nav.direction, 1);
+  assert.equal(canGoBackSettings(nav), true);
+  assert.equal(getSettingsBackLabel(nav), "Ayarlar");
+  assert.equal(getSettingsRouteTitle("listening"), "Dinleme Modu");
+
+  // Duplicate push is a no-op
+  assert.equal(pushSettingsCategory(nav, "listening"), nav);
+
+  // Deep-link from listening -> audio (e.g. Turkish AI voice button)
+  nav = pushSettingsCategory(nav, "audio");
+  assert.deepEqual(nav.stack, ["root", "listening", "audio"]);
+  assert.equal(nav.direction, 1);
+  assert.equal(getSettingsBackLabel(nav), "Dinleme");
+
+  // Ancestor jump prevents stack cycles
+  const backToListening = pushSettingsCategory(nav, "listening");
+  assert.deepEqual(backToListening.stack, ["root", "listening"]);
+  assert.equal(backToListening.direction, -1);
+
+  // Standard pop walks back audio -> listening -> root
+  nav = popSettingsCategory(nav);
+  assert.equal(getCurrentSettingsRoute(nav), "listening");
+  assert.equal(nav.direction, -1);
+  nav = popSettingsCategory(nav);
+  assert.equal(getCurrentSettingsRoute(nav), "root");
+  assert.equal(canGoBackSettings(nav), false);
+
+  // 2) Turkish-normalized instant settings search
+  assert.equal(normalizeTurkishSearchText("TÜRKÇE Hız Işık"), "turkce hiz isik");
+
+  const trHits = searchSettingsEntries("turkce", false);
+  assert.ok(trHits.some((h) => h.id === "turkish-voices" && h.category === "audio" && h.voiceTab === "tr"));
+
+  const themeHits = searchSettingsEntries("koyu tema", false);
+  assert.ok(themeHits.some((h) => h.id === "theme" && h.category === "general"));
+
+  const resetHits = searchSettingsEntries("sıfırla", false);
+  assert.ok(resetHits.some((h) => h.id === "reset-progress" && h.category === "data"));
+
+  // Active-deck entries appear only when studying a deck
+  assert.equal(searchSettingsEntries("harf", false).length, 0);
+  assert.ok(searchSettingsEntries("harf", true).some((h) => h.id === "section-jump" && h.category === "deck"));
+  assert.equal(searchSettingsEntries("   ", true).length, 0);
+
+  // 3) Real progress stats & live category summaries
+  const stats = computeSettingsProgressStats({
+    "A1-0001": { id: "A1-0001", status: "biliyorum", updatedAt: 1 },
+    "A1-0002": { id: "A1-0002", status: "biliyorum", updatedAt: 2 },
+    "A1-0003": { id: "A1-0003", status: "bilmiyorum", updatedAt: 3 },
+  });
+  assert.deepEqual(stats, { knownCount: 2, unknownCount: 1, reviewedCount: 3 });
+
+  const summaries = buildSettingsCategorySummaries({
+    settings: normalizeSettings({
+      theme: "dark",
+      direction: "tr-en",
+      order: "shuffle",
+      exampleLayout: "list",
+      sentenceReadingMode: "sync-only",
+      ttsEngine: "local-neural",
+      ttsVoice: "en_GB-alba-medium",
+      accent: "en-GB",
+      rate: 0.75,
+      autoSpeak: true,
+      listeningMode: true,
+      listeningPauseSec: 3,
+      listeningSpeakTurkish: true,
+      listeningSpeakExample: false,
+      revealImmediate: true,
+      skipKnown: true,
+    }),
+    activeDeck: "A1",
+    storedLocalVoices: ["en_GB-alba-medium", "tr_TR-fettah-medium"],
+    lexiconOfflineReady: true,
+    audioCacheCount: 4,
+    audioCacheBytes: 512_000,
+    knownCount: 2,
+    unknownCount: 1,
+  });
+
+  assert.ok(summaries.deck.includes("A1") && summaries.deck.includes("Karışık"));
+  assert.ok(summaries.general.includes("Koyu tema") && summaries.general.includes("Dikey liste"));
+  assert.ok(summaries.study.includes("TR → EN") && summaries.study.includes("Hemen göster"));
+  assert.ok(summaries.audio.includes("Alba") && summaries.audio.includes("UK") && summaries.audio.includes("0.75×"));
+  assert.ok(summaries.listening.includes("Açık") && summaries.listening.includes("3 sn") && summaries.listening.includes("TR anlam"));
+  assert.ok(summaries.data.includes("2 bilinen") && summaries.data.includes("2 ses paketi") && summaries.data.includes("Çevrimdışı hazır"));
+
+  // 4) Drill-down animation variants respect direction & reduced motion
+  const fwd = computeSettingsDrillVariants(1, false);
+  const back = computeSettingsDrillVariants(-1, false);
+  const reduced = computeSettingsDrillVariants(1, true);
+  assert.ok(fwd.initial.x > 0 && fwd.exit.x < 0);
+  assert.ok(back.initial.x < 0 && back.exit.x > 0);
+  assert.equal(reduced.initial.x, 0);
+  assert.equal(reduced.exit.x, 0);
+  assert.equal(SPRING_SETTINGS_DRILL.type, "spring");
+});
+
+test("mobile-phase-1: kaldığın yerden devam et önerisi, mobil alt sekme durumu ve tema rengi uyumu", () => {
+  const miniBundle: LexiconBundle = {
+    v: 1,
+    builtAt: "2026-12-11T00:00:00Z",
+    total: 4,
+    counts: { A1: 2, A2: 1, B1: 1, B2: 0, C1: 0, C2: 0, PV: 0, GK: 0, ED: 0 },
+    sections: { A1: ["A"], A2: ["B"], B1: ["C"], B2: [], C1: [], C2: [], PV: [], GK: [], ED: [] },
+    items: [
+      { id: "A1-0001", t: "A1", c: "A", w: "apple", tr: "elma", s: "A" },
+      { id: "A1-0002", t: "A1", c: "A", w: "ask", tr: "sormak", s: "A" },
+      { id: "A2-0001", t: "A2", c: "B", w: "bridge", tr: "köprü", s: "B" },
+      { id: "B1-0001", t: "B1", c: "C", w: "create", tr: "oluşturmak", s: "C" },
+    ],
+  };
+
+  // 1) Yeni kullanıcı: A1 başlangıç önerisi (isResume = false)
+  const fresh = resolveResumeDeckSuggestion(
+    miniBundle,
+    {},
+    createDefaultDeckCursors(),
+    null
+  );
+  assert.equal(fresh.deckId, "A1");
+  assert.equal(fresh.isResume, false);
+  assert.equal(fresh.currentPosition, 1);
+  assert.equal(fresh.totalCount, 2);
+
+  // 2) Kayıtlı lastActiveDeck önceliklidir ve 1-tabanlı konumu doğru verir
+  const cursorsB1 = { ...createDefaultDeckCursors(), B1: 0, A1: 1 };
+  const fromLast = resolveResumeDeckSuggestion(
+    miniBundle,
+    {
+      "A1-0001": { id: "A1-0001", status: "biliyorum", updatedAt: 100 },
+    },
+    cursorsB1,
+    "A1"
+  );
+  assert.equal(fromLast.deckId, "A1");
+  assert.equal(fromLast.isResume, true);
+  assert.equal(fromLast.currentPosition, 2);
+  assert.equal(fromLast.knownCount, 1);
+  assert.equal(fromLast.progressPct, 50);
+
+  // 3) Eski kullanıcı (lastActiveDeck null): en güncel updatedAt kaydının destesini bulur
+  const inferred = resolveResumeDeckSuggestion(
+    miniBundle,
+    {
+      "A1-0001": { id: "A1-0001", status: "biliyorum", updatedAt: 100 },
+      "B1-0001": { id: "B1-0001", status: "biliyorum", updatedAt: 500 },
+    },
+    createDefaultDeckCursors(),
+    null
+  );
+  assert.equal(inferred.deckId, "B1");
+  assert.equal(inferred.isResume, true);
+
+  // 4) lastActiveDeck "WEAK" ama bilmediklerim boşsa güvenli geri dönüş yapar
+  const emptyWeakFallback = resolveResumeDeckSuggestion(
+    miniBundle,
+    {
+      "A2-0001": { id: "A2-0001", status: "biliyorum", updatedAt: 300 },
+    },
+    createDefaultDeckCursors(),
+    "WEAK"
+  );
+  assert.equal(emptyWeakFallback.deckId, "A2");
+  assert.equal(emptyWeakFallback.isResume, true);
+
+  // 5) Mobil alt sekme aktiflik ve görünürlük kuralları
+  assert.equal(
+    resolveMobileBottomNavTab({ screen: "decks", homeMode: "cards", settingsOpen: false }),
+    "cards"
+  );
+  assert.equal(
+    resolveMobileBottomNavTab({ screen: "decks", homeMode: "audio-quiz", settingsOpen: false }),
+    "audio-quiz"
+  );
+  assert.equal(
+    resolveMobileBottomNavTab({ screen: "list", homeMode: "cards", settingsOpen: false }),
+    "list"
+  );
+  assert.equal(
+    resolveMobileBottomNavTab({ screen: "decks", homeMode: "cards", settingsOpen: true }),
+    "settings"
+  );
+  assert.equal(shouldShowMobileBottomNav("decks"), true);
+  assert.equal(shouldShowMobileBottomNav("list"), true);
+  assert.equal(shouldShowMobileBottomNav("study"), false);
+  assert.equal(shouldShowMobileBottomNav("audio-quiz"), false);
+
+  // 6) Tema durum çubuğu renkleri CSS yüzey renkleriyle birebir uyumlu
+  assert.equal(DARK_THEME_COLOR, "#09090b");
+  assert.equal(LIGHT_THEME_COLOR, "#f7f7f5");
+});
+
+test("mobile-phase-2: dokunsal titreşim, Wake Lock / Media Session, kenar kaydırma geri ve ilk açılış ipucu", () => {
+  // 1) Haptics ayar normalizasyonu ve arama kaydı
+  assert.equal(DEFAULT_ENGLISH_SETTINGS.haptics, true);
+  assert.equal(normalizeSettings({}).haptics, true);
+  assert.equal(normalizeSettings({ haptics: false }).haptics, false);
+  const hapticSearch = searchSettingsEntries("titreşim", false);
+  assert.ok(
+    hapticSearch.some((e) => e.id === "haptics" && e.category === "general"),
+    "Ayarlar aramasında 'titreşim' dokunsal titreşimi bulmalı"
+  );
+
+  // 2) Haptic tetikleme: kapalı/desteksiz sessiz no-op, açıkken doğru ms kalıbı
+  const calls: Array<number | number[]> = [];
+  const fakeNav = {
+    vibrate: (pattern: number | number[]) => {
+      calls.push(pattern);
+      return true;
+    },
+  };
+  assert.equal(isHapticsSupported(fakeNav), true);
+  assert.equal(isHapticsSupported({}), false);
+  assert.equal(
+    triggerHaptic("known", false, { nav: fakeNav, ignoreReducedMotion: true }),
+    false
+  );
+  assert.equal(calls.length, 0);
+  assert.equal(
+    triggerHaptic("known", true, { nav: fakeNav, ignoreReducedMotion: true }),
+    true
+  );
+  assert.equal(
+    triggerHaptic("unknown", true, { nav: fakeNav, ignoreReducedMotion: true }),
+    true
+  );
+  assert.equal(
+    triggerHaptic("success", true, { nav: fakeNav, ignoreReducedMotion: true }),
+    true
+  );
+  assert.deepEqual(calls, [
+    HAPTIC_PATTERNS.known,
+    [...(HAPTIC_PATTERNS.unknown as readonly number[])],
+    [...(HAPTIC_PATTERNS.success as readonly number[])],
+  ]);
+
+  // 3) Wake Lock & Media Session yardımcıları
+  assert.equal(shouldKeepScreenAwake({ listeningActive: true }), true);
+  assert.equal(shouldKeepScreenAwake({ audioQuizActive: true }), true);
+  assert.equal(
+    shouldKeepScreenAwake({ listeningActive: false, audioQuizActive: false }),
+    false
+  );
+  assert.equal(isWakeLockSupported({}), false);
+  assert.equal(isMediaSessionSupported({}), false);
+
+  const enTrMeta = buildStudyMediaMetadata({
+    item: { w: "resilient", tr: "dayanıklı, çabuk toparlanan", t: "B2" },
+    deckLabel: "B2 Orta-İleri",
+    direction: "en-tr",
+  });
+  assert.equal(enTrMeta.title, "resilient");
+  assert.equal(enTrMeta.artist, "dayanıklı, çabuk toparlanan");
+  assert.equal(enTrMeta.album, "İngilizce · B2 Orta-İleri");
+  assert.equal(enTrMeta.artwork.length, 2);
+
+  const trEnMeta = buildStudyMediaMetadata({
+    item: { w: "resilient", tr: "dayanıklı", t: "B2" },
+    deckLabel: "B2 Orta-İleri",
+    direction: "tr-en",
+  });
+  assert.equal(trEnMeta.title, "dayanıklı");
+  assert.equal(trEnMeta.artist, "resilient");
+
+  // 4) Sol kenar geri kaydırma matematiği
+  assert.equal(canStartEdgeSwipe(0, true), true);
+  assert.equal(canStartEdgeSwipe(EDGE_SWIPE_START_ZONE_PX, true), true);
+  assert.equal(canStartEdgeSwipe(EDGE_SWIPE_START_ZONE_PX + 1, true), false);
+  assert.equal(canStartEdgeSwipe(8, false), false);
+
+  // Dikey kaydırma anında iptal eder
+  const verticalCancel = evaluateEdgeSwipeMove({
+    startX: 10,
+    startY: 200,
+    currentX: 20,
+    currentY: 245,
+  });
+  assert.equal(verticalCancel.cancelled, true);
+  assert.equal(verticalCancel.active, false);
+
+  // Sağ yönde yeterli çekme aktif olur ve ilerleme 0..1 arasında kalır
+  const midPull = evaluateEdgeSwipeMove({
+    startX: 10,
+    startY: 200,
+    currentX: 10 + EDGE_SWIPE_COMMIT_DX / 2,
+    currentY: 204,
+  });
+  assert.equal(midPull.active, true);
+  assert.equal(midPull.cancelled, false);
+  assert.equal(midPull.progress, 0.5);
+
+  assert.equal(shouldCommitEdgeSwipe({ dx: EDGE_SWIPE_COMMIT_DX, velocityX: 0.1 }), true);
+  assert.equal(shouldCommitEdgeSwipe({ dx: 52, velocityX: 0.6 }), true);
+  assert.equal(shouldCommitEdgeSwipe({ dx: 52, velocityX: 0.2 }), false);
+
+  // 5) İlk açılış tek seferlik kaydırma ipucu görünürlük kuralları
+  assert.equal(
+    shouldShowStudyGestureHint({
+      hasSeen: false,
+      isFinished: false,
+      isExploring: false,
+      listeningActive: false,
+      revealed: false,
+    }),
+    true
+  );
+  assert.equal(
+    shouldShowStudyGestureHint({
+      hasSeen: true,
+      isFinished: false,
+      isExploring: false,
+      listeningActive: false,
+      revealed: false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldShowStudyGestureHint({
+      hasSeen: false,
+      isFinished: false,
+      isExploring: false,
+      listeningActive: false,
+      revealed: true,
+    }),
+    false
+  );
+  assert.equal(
+    shouldShowStudyGestureHint({
+      hasSeen: false,
+      isFinished: false,
+      isExploring: false,
+      listeningActive: true,
+      revealed: false,
+    }),
+    false
+  );
+});
+
+test("46) Mobil Aşama 3: sözlük satır kaydırma matematiği ve yatay filtre çip eksiksizliği", () => {
+  // 1) Deadzone altındaki küçük hareketler tetiklenmez
+  const micro = evaluateRowSwipeMove({
+    startX: 150,
+    startY: 300,
+    currentX: 150 + ROW_SWIPE_ACTIVATION_DX - 2,
+    currentY: 302,
+  });
+  assert.equal(micro.active, false);
+  assert.equal(micro.cancelled, false);
+  assert.equal(micro.offsetX, 0);
+
+  // 2) Dikey kaydırma anında yatay satır kaydırmayı iptal eder (liste akışını korur)
+  const vertical = evaluateRowSwipeMove({
+    startX: 150,
+    startY: 300,
+    currentX: 162,
+    currentY: 332,
+  });
+  assert.equal(vertical.cancelled, true);
+  assert.equal(vertical.active, false);
+
+  // 3) Sağa çekme (Biliyorum) sönümlenir ve ROW_SWIPE_MAX_DX sınırını aşmaz
+  const rightMid = evaluateRowSwipeMove({
+    startX: 100,
+    startY: 300,
+    currentX: 100 + ROW_SWIPE_COMMIT_DX / 2,
+    currentY: 303,
+  });
+  assert.equal(rightMid.active, true);
+  assert.equal(rightMid.cancelled, false);
+  assert.equal(rightMid.direction, 1);
+  assert.equal(rightMid.ready, false);
+  assert.equal(rightMid.progress, 0.5);
+
+  const rightExtreme = evaluateRowSwipeMove({
+    startX: 100,
+    startY: 300,
+    currentX: 380,
+    currentY: 305,
+    locked: true,
+  });
+  assert.equal(rightExtreme.active, true);
+  assert.equal(rightExtreme.direction, 1);
+  assert.equal(rightExtreme.ready, true);
+  assert.equal(rightExtreme.offsetX, ROW_SWIPE_MAX_DX);
+
+  // 4) Sola çekme (Bilmiyorum) negatif yönde sönümlenir
+  const leftExtreme = evaluateRowSwipeMove({
+    startX: 300,
+    startY: 300,
+    currentX: 20,
+    currentY: 302,
+    locked: true,
+  });
+  assert.equal(leftExtreme.active, true);
+  assert.equal(leftExtreme.direction, -1);
+  assert.equal(leftExtreme.ready, true);
+  assert.equal(leftExtreme.offsetX, -ROW_SWIPE_MAX_DX);
+
+  // 5) Bırakma eşikleri (mesafe + hızlı savurma)
+  assert.equal(
+    shouldCommitRowSwipe({ dx: ROW_SWIPE_COMMIT_DX, velocityX: 0.05 }),
+    "biliyorum"
+  );
+  assert.equal(
+    shouldCommitRowSwipe({ dx: -ROW_SWIPE_COMMIT_DX, velocityX: -0.05 }),
+    "bilmiyorum"
+  );
+  assert.equal(
+    shouldCommitRowSwipe({ dx: 44, velocityX: ROW_SWIPE_COMMIT_VELOCITY + 0.1 }),
+    "biliyorum"
+  );
+  assert.equal(
+    shouldCommitRowSwipe({ dx: -44, velocityX: -(ROW_SWIPE_COMMIT_VELOCITY + 0.1) }),
+    "bilmiyorum"
+  );
+  // Ters yönlü hız yanlışlıkla işaretleme yapmamalı
+  assert.equal(
+    shouldCommitRowSwipe({ dx: 44, velocityX: -0.8 }),
+    null
+  );
+  // Yetersiz mesafe ve düşük hız iptal edilmeli
+  assert.equal(
+    shouldCommitRowSwipe({ dx: 40, velocityX: 0.1 }),
+    null
+  );
+
+  // 6) Yatay filtre çipleri tüm durumları ve tüm lexicon track'lerini kapsamalı
+  assert.deepEqual(
+    WORD_LIST_STATUS_CHIPS.map((c) => c.value),
+    ["ALL", "bilmiyorum", "biliyorum", "none"]
+  );
+  assert.deepEqual(
+    WORD_LIST_DECK_CHIPS.map((c) => c.value),
+    ["ALL", ...LEXICON_TRACKS]
+  );
+  for (const chip of WORD_LIST_DECK_CHIPS) {
+    assert.ok(chip.shortLabel.length > 0 && chip.ariaLabel.length > 0);
+  }
+});
+
+test("range-translation: çift yönlü (EN↔TR) sürükle-seç aralık çevirisi, tam cümle ve telaffuz temizliği", () => {
+  assert.equal(RANGE_LONG_PRESS_MS, 220);
+  assert.equal(RANGE_LONG_PRESS_CANCEL_PX, 14);
+
+  // 1) Ters yönlü sürükleme (sağdan sola) normalize edilmeli
+  const reversed = normalizeTokenRange(10, 5);
+  assert.equal(reversed.start, 5);
+  assert.equal(reversed.end, 10);
+  assert.equal(reversed.count, 6);
+  assert.deepEqual(reversed.indices, [5, 6, 7, 8, 9, 10]);
+
+  // 2) Telaffuz metni baştaki/sondaki tırnak ve noktalama fazlalıklarını temizlemeli
+  assert.equal(
+    cleanTextForRangeSpeech('  “from my childhood by the sea.”  '),
+    "from my childhood by the sea"
+  );
+
+  // Gerçek lexicon paketiyle "childhood" kartı ve ek örnekleri test et
+  const lexiconPath = path.resolve(
+    process.cwd(),
+    "public",
+    "data",
+    "ingilizce-lexicon.v1.json"
+  );
+  const fullBundle = JSON.parse(
+    fs.readFileSync(lexiconPath, "utf8")
+  ) as LexiconBundle;
+  const childhoodItem = fullBundle.items.find((it) => it.w === "childhood");
+  assert.ok(childhoodItem, "childhood kartı sözlükte bulunmalı");
+
+  const enMain = "I have so many happy memories from my childhood by the sea.";
+  const trMain = "Deniz kenarındaki çocukluğumdan çok fazla mutlu anım var.";
+
+  // 3) Kullanıcının birebir örneği (EN → TR): "from my childhood by the sea"
+  // İndeksler: 0:I 1:have 2:so 3:many 4:happy 5:memories 6:from 7:my 8:childhood 9:by 10:the 11:sea
+  const enRangeMain = translateEnglishRange({
+    englishSentence: enMain,
+    turkishSentence: trMain,
+    startWordIndex: 6,
+    endWordIndex: 11,
+    bundle: fullBundle,
+    targetWord: childhoodItem.w,
+    contextItem: childhoodItem,
+  });
+  assert.equal(enRangeMain.direction, "en-to-tr");
+  assert.equal(enRangeMain.enText, "from my childhood by the sea");
+  assert.equal(enRangeMain.speakText, "from my childhood by the sea");
+  assert.deepEqual(enRangeMain.enWordIndices, [6, 7, 8, 9, 10, 11]);
+  assert.equal(enRangeMain.trText, "Deniz kenarındaki çocukluğumdan");
+  assert.deepEqual(enRangeMain.trWordIndices, [0, 1, 2]);
+  assert.equal(enRangeMain.found, true);
+
+  // 4) Aynı cümlede ters sürükleme (11 → 6) birebir aynı sonucu üretmeli
+  const enRangeMainReversed = translateEnglishRange({
+    englishSentence: enMain,
+    turkishSentence: trMain,
+    startWordIndex: 11,
+    endWordIndex: 6,
+    bundle: fullBundle,
+    targetWord: childhoodItem.w,
+    contextItem: childhoodItem,
+  });
+  assert.equal(enRangeMainReversed.enText, enRangeMain.enText);
+  assert.equal(enRangeMainReversed.trText, enRangeMain.trText);
+
+  // 5) Aynı cümlede başka bir dilim (EN → TR): "so many happy memories" (2..5)
+  const enRangeMemories = translateEnglishRange({
+    englishSentence: enMain,
+    turkishSentence: trMain,
+    startWordIndex: 2,
+    endWordIndex: 5,
+    bundle: fullBundle,
+    targetWord: childhoodItem.w,
+    contextItem: childhoodItem,
+  });
+  assert.equal(enRangeMemories.enText, "so many happy memories");
+  assert.equal(enRangeMemories.trText, "çok fazla mutlu anım");
+  assert.equal(enRangeMemories.found, true);
+
+  // 6) Sahiplenilmemiş "bir" ara kelimesinin köprülenmesi (EN → TR): "in a quiet village"
+  // 0:She 1:spent 2:her 3:whole 4:childhood 5:in 6:a 7:quiet 8:village
+  const enVillage = "She spent her whole childhood in a quiet village.";
+  const trVillage = "Bütün çocukluğunu sakin bir köyde geçirdi.";
+  const enRangeVillage = translateEnglishRange({
+    englishSentence: enVillage,
+    turkishSentence: trVillage,
+    startWordIndex: 5,
+    endWordIndex: 8,
+    bundle: fullBundle,
+    targetWord: childhoodItem.w,
+    contextItem: childhoodItem,
+  });
+  assert.equal(enRangeVillage.enText, "in a quiet village");
+  assert.equal(enRangeVillage.trText, "sakin bir köyde");
+  assert.equal(enRangeVillage.found, true);
+
+  // 7) Ters yönlü seçim (TR → EN): "Deniz kenarındaki çocukluğumdan" (0..2)
+  // Türkçe -um-dan ekinden gelen baştaki "from my" İngilizce köprüleri otomatik dahil edilmeli
+  const trRangeMain = translateTurkishRange({
+    englishSentence: enMain,
+    turkishSentence: trMain,
+    startTrWordIndex: 0,
+    endTrWordIndex: 2,
+    bundle: fullBundle,
+    targetWord: childhoodItem.w,
+    contextItem: childhoodItem,
+  });
+  assert.equal(trRangeMain.direction, "tr-to-en");
+  assert.equal(trRangeMain.trText, "Deniz kenarındaki çocukluğumdan");
+  assert.equal(trRangeMain.enText, "from my childhood by the sea");
+  assert.equal(trRangeMain.speakText, "from my childhood by the sea");
+  assert.deepEqual(trRangeMain.trWordIndices, [0, 1, 2]);
+  assert.equal(trRangeMain.found, true);
+
+  // 8) TR → EN ikinci cümle: "sakin bir köyde" (2..4) -> "in a quiet village"
+  const trRangeVillage = translateTurkishRange({
+    englishSentence: enVillage,
+    turkishSentence: trVillage,
+    startTrWordIndex: 2,
+    endTrWordIndex: 4,
+    bundle: fullBundle,
+    targetWord: childhoodItem.w,
+    contextItem: childhoodItem,
+  });
+  assert.equal(trRangeVillage.trText, "sakin bir köyde");
+  assert.equal(trRangeVillage.enText, "in a quiet village");
+  assert.equal(trRangeVillage.found, true);
+
+  // 9) Yalnızca işlev kelimelerinden oluşan parçalar ("from my") hata vermeden kısa sözlük yedeği dönmeli
+  const functionOnly = translateEnglishRange({
+    englishSentence: enMain,
+    turkishSentence: trMain,
+    startWordIndex: 6,
+    endWordIndex: 7,
+    bundle: fullBundle,
+    targetWord: childhoodItem.w,
+    contextItem: childhoodItem,
+  });
+  assert.equal(functionOnly.enText, "from my");
+  assert.equal(functionOnly.speakText, "from my");
+  assert.ok(
+    functionOnly.trText.trim().length >= 2,
+    `İşlev kelimesi aralığı boş olmamalı: "${functionOnly.trText}"`
+  );
+
+  // 10) Komple cümle seçimi (EN → TR: 0..11) tek kelime bile kırpmadan tam Türkçe cümleyi dönmeli
+  const fullEnToTr = translateEnglishRange({
+    englishSentence: enMain,
+    turkishSentence: trMain,
+    startWordIndex: 0,
+    endWordIndex: 11,
+    bundle: fullBundle,
+    targetWord: childhoodItem.w,
+    contextItem: childhoodItem,
+  });
+  assert.equal(
+    fullEnToTr.enText,
+    "I have so many happy memories from my childhood by the sea"
+  );
+  assert.equal(
+    fullEnToTr.trText,
+    "Deniz kenarındaki çocukluğumdan çok fazla mutlu anım var."
+  );
+  assert.deepEqual(fullEnToTr.enWordIndices, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  assert.deepEqual(fullEnToTr.trWordIndices, [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(fullEnToTr.found, true);
+
+  // 11) Komple cümle seçimi (TR → EN: 0..7) tam İngilizce cümleyi ve tüm indeksleri dönmeli
+  const fullTrToEn = translateTurkishRange({
+    englishSentence: enMain,
+    turkishSentence: trMain,
+    startTrWordIndex: 0,
+    endTrWordIndex: 7,
+    bundle: fullBundle,
+    targetWord: childhoodItem.w,
+    contextItem: childhoodItem,
+  });
+  assert.equal(
+    fullTrToEn.enText,
+    "I have so many happy memories from my childhood by the sea"
+  );
+  assert.equal(
+    fullTrToEn.speakText,
+    "I have so many happy memories from my childhood by the sea"
+  );
+  assert.equal(
+    fullTrToEn.trText,
+    "Deniz kenarındaki çocukluğumdan çok fazla mutlu anım var."
+  );
+  assert.deepEqual(fullTrToEn.enWordIndices, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  assert.deepEqual(fullTrToEn.trWordIndices, [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(fullTrToEn.found, true);
+
+  // 12) Uçlarda hizalanmayan akış kelimeleri olan cümlede bile komple seçim eksiksiz dönmeli
+  const unalignedBoundaryEn = "Honestly, she spent her whole childhood there.";
+  const unalignedBoundaryTr = "Açıkçası bütün çocukluğunu orada geçirdi zaten.";
+  const fullBoundaryEn = translateEnglishRange({
+    englishSentence: unalignedBoundaryEn,
+    turkishSentence: unalignedBoundaryTr,
+    startWordIndex: 0,
+    endWordIndex: 6,
+    bundle: fullBundle,
+    targetWord: childhoodItem.w,
+    contextItem: childhoodItem,
+  });
+  assert.equal(fullBoundaryEn.trText, unalignedBoundaryTr);
+  assert.deepEqual(fullBoundaryEn.trWordIndices, [0, 1, 2, 3, 4, 5]);
+  assert.equal(fullBoundaryEn.found, true);
+
+  const fullBoundaryTr = translateTurkishRange({
+    englishSentence: unalignedBoundaryEn,
+    turkishSentence: unalignedBoundaryTr,
+    startTrWordIndex: 0,
+    endTrWordIndex: 5,
+    bundle: fullBundle,
+    targetWord: childhoodItem.w,
+    contextItem: childhoodItem,
+  });
+  assert.equal(
+    fullBoundaryTr.enText,
+    "Honestly, she spent her whole childhood there"
+  );
+  assert.deepEqual(fullBoundaryTr.enWordIndices, [0, 1, 2, 3, 4, 5, 6]);
+  assert.equal(fullBoundaryTr.found, true);
+});
+
+test("range-selection-geometry: 2B çok satırlı sürükleme, aşağı/yukarı tam cümle yakalama, boşluk yapışması ve başparmak toleransı", () => {
+  assert.equal(LINE_OVERSHOOT_SNAP_PX, 14);
+  assert.equal(START_WORD_SNAP_PX, 18);
+
+  // 1) İki satırlı ortalanmış cümle düzeni (childhood ana cümlesinin birebir yerleşimi):
+  // Satır 1 (y: 200..226): 0:I 1:have 2:so 3:many 4:happy 5:memories 6:from 7:my 8:childhood 9:by 10:the
+  // Satır 2 ortalanmış (y: 234..260): 11:sea
+  const twoLineBoxes: TokenBox[] = [
+    { wordIndex: 0, left: 60, right: 68, top: 200, bottom: 226 },
+    { wordIndex: 1, left: 74, right: 110, top: 200, bottom: 226 },
+    { wordIndex: 2, left: 116, right: 134, top: 200, bottom: 226 },
+    { wordIndex: 3, left: 140, right: 180, top: 200, bottom: 226 },
+    { wordIndex: 4, left: 186, right: 230, top: 200, bottom: 226 },
+    { wordIndex: 5, left: 236, right: 306, top: 200, bottom: 226 },
+    { wordIndex: 6, left: 312, right: 348, top: 200, bottom: 226 },
+    { wordIndex: 7, left: 354, right: 378, top: 200, bottom: 226 },
+    { wordIndex: 8, left: 384, right: 454, top: 200, bottom: 226 },
+    { wordIndex: 9, left: 460, right: 478, top: 200, bottom: 226 },
+    { wordIndex: 10, left: 484, right: 510, top: 200, bottom: 226 },
+    // Ortalanmış kısa alt satır:
+    { wordIndex: 11, left: 268, right: 302, top: 234, bottom: 260 },
+  ];
+
+  const twoLines = groupTokenRectsIntoLines(twoLineBoxes);
+  assert.equal(twoLines.length, 2);
+  assert.equal(twoLines[0].tokens.length, 11);
+  assert.equal(twoLines[1].tokens.length, 1);
+  assert.equal(twoLines[1].tokens[0].wordIndex, 11);
+
+  // Yatay kelime içi ve kelime arası boşluk orta noktası
+  assert.equal(resolveWordIndexAtPoint(twoLines, 330, 212), 6); // "from"
+  assert.equal(resolveWordIndexAtPoint(twoLines, 350, 212), 6); // 348..354 arası sol yarı -> 6
+  assert.equal(resolveWordIndexAtPoint(twoLines, 352, 212), 7); // 348..354 arası sağ yarı -> 7
+
+  // Satır 1 sol ve sağ kenar boşlukları
+  assert.equal(resolveWordIndexAtPoint(twoLines, 12, 212), 0);
+  assert.equal(resolveWordIndexAtPoint(twoLines, 590, 212), 10);
+
+  // Satırlar arası dikey boşluk (y: 226..234, orta = 230) -> ölü bölge yok
+  assert.equal(resolveWordIndexAtPoint(twoLines, 330, 229), 6);
+  assert.equal(resolveWordIndexAtPoint(twoLines, 330, 231), 11);
+
+  // Ortalanmış 2. satırda hem sol boşlukta hem sağ boşlukta tek kelimeye ("sea") kilitlenmeli
+  assert.equal(resolveWordIndexAtPoint(twoLines, 80, 248), 11);
+  assert.equal(resolveWordIndexAtPoint(twoLines, 500, 248), 11);
+
+  // 2) Aşağı doğru bastırarak sürükleme (> 14 px son satır altı): X nerede olursa olsun son kelimeye (11) kilitlenir
+  assert.equal(resolveWordIndexAtPoint(twoLines, 64, 260 + 15), 11);
+  assert.equal(resolveWordIndexAtPoint(twoLines, 10, 340), 11);
+
+  // 3) Yukarı doğru bastırarak sürükleme (< ilk satır üstü - 14 px): X nerede olursa olsun ilk kelimeye (0) kilitlenir
+  assert.equal(resolveWordIndexAtPoint(twoLines, 490, 200 - 15), 0);
+  assert.equal(resolveWordIndexAtPoint(twoLines, 520, 120), 0);
+
+  // 4) Üç satırlı uzun cümle + son satır altında başparmak ofset toleransı (<= 14 px yatay seçimi korur)
+  const threeLineBoxes: TokenBox[] = [
+    // Satır 0 (y: 100..124): 0..2
+    { wordIndex: 0, left: 40, right: 110, top: 100, bottom: 124 },
+    { wordIndex: 1, left: 118, right: 190, top: 100, bottom: 124 },
+    { wordIndex: 2, left: 198, right: 270, top: 100, bottom: 124 },
+    // Satır 1 (y: 132..156): 3..5
+    { wordIndex: 3, left: 40, right: 110, top: 132, bottom: 156 },
+    { wordIndex: 4, left: 118, right: 190, top: 132, bottom: 156 },
+    { wordIndex: 5, left: 198, right: 270, top: 132, bottom: 156 },
+    // Satır 2 (y: 164..188): 6..8
+    { wordIndex: 6, left: 40, right: 110, top: 164, bottom: 188 },
+    { wordIndex: 7, left: 118, right: 190, top: 164, bottom: 188 },
+    { wordIndex: 8, left: 198, right: 270, top: 164, bottom: 188 },
+  ];
+  const threeLines = groupTokenRectsIntoLines(threeLineBoxes);
+  assert.equal(threeLines.length, 3);
+  assert.equal(resolveWordIndexAtPoint(threeLines, 150, 144), 4); // Orta satır orta kelime
+  assert.equal(resolveWordIndexAtPoint(threeLines, 150, 160), 4); // Satır 1-2 boşluk üst yarısı
+  assert.equal(resolveWordIndexAtPoint(threeLines, 150, 161), 7); // Satır 1-2 boşluk alt yarısı
+
+  // Son satırın 10 px altında (<= 14 px): hâlâ yatay kelime (6 ve 7) seçilebilir
+  assert.equal(resolveWordIndexAtPoint(threeLines, 70, 198), 6);
+  assert.equal(resolveWordIndexAtPoint(threeLines, 150, 198), 7);
+  // Son satırın 15 px altında (> 14 px): sol kenarda bile olsa son kelimeye (8) atlar (komple cümle!)
+  assert.equal(resolveWordIndexAtPoint(threeLines, 50, 203), 8);
+  // İlk satırın 10 px üstünde (<= 14 px): hâlâ yatay kelime (2) seçilebilir
+  assert.equal(resolveWordIndexAtPoint(threeLines, 230, 90), 2);
+  // İlk satırın 15 px üstünde (> 14 px): sağ kenarda bile olsa ilk kelimeye (0) atlar
+  assert.equal(resolveWordIndexAtPoint(threeLines, 260, 85), 0);
+
+  // 5) Boşluk / tırnak / dar kelime kenarı başlangıç yapışması (18 px)
+  assert.equal(findNearestWordIndexForStart(twoLineBoxes, 50, 212), 0); // "I" solundaki tırnak (10 px)
+  assert.equal(findNearestWordIndexForStart(twoLineBoxes, 71, 212), 0); // "I" ile "have" arasındaki boşluk
+  assert.equal(findNearestWordIndexForStart(twoLineBoxes, 20, 212), null); // 40 px uzak -> yakalamamalı
+
+  // 6) Uzun basma iptal yarıçapı (14 px başparmak titremesi toleransı)
+  assert.equal(shouldCancelLongPress(100, 100, 108, 108, 14), false); // ~11.3 px <= 14
+  assert.equal(shouldCancelLongPress(100, 100, 114, 100, 14), false); // tam 14 px
+  assert.equal(shouldCancelLongPress(100, 100, 115, 100, 14), true); // 15 px -> kaydırma niyeti
+});
+
+test("welcome-stack: 3D metalik kart yelpazesi, sağa/sola kaydırma yörüngesi ve açılış kuralları", () => {
+  assert.equal(WELCOME_SHOWCASE_CARDS.length, 5);
+  assert.equal(WELCOME_VISIBLE_STACK_COUNT, 5);
+
+  // 1) 3D yelpaze geometrisi: arkadaki kartlar sola-aşağı, küçülerek ve derinleşerek sıralanmalı
+  const mobileSlots = Array.from({ length: 5 }, (_, i) =>
+    computeWelcomeFanSlot(i, true)
+  );
+  for (let i = 1; i < mobileSlots.length; i += 1) {
+    assert.ok(mobileSlots[i].x < mobileSlots[i - 1].x, "Arka kart daha solda olmalı");
+    assert.ok(mobileSlots[i].y > mobileSlots[i - 1].y, "Arka kart daha aşağıda olmalı");
+    assert.ok(mobileSlots[i].scale < mobileSlots[i - 1].scale, "Arka kart daha küçük olmalı");
+    assert.ok(mobileSlots[i].zIndex < mobileSlots[i - 1].zIndex, "Ön kart en yüksek z-index'te olmalı");
+    assert.ok(mobileSlots[i].rotateZ < mobileSlots[i - 1].rotateZ, "Yelpaze açısı kademeli azalmalı");
+  }
+
+  // Masaüstü yelpazesi mobilden daha geniş açılmalı
+  const desktopFront = computeWelcomeFanSlot(0, false);
+  const desktopBack = computeWelcomeFanSlot(4, false);
+  assert.ok(desktopFront.x - desktopBack.x > mobileSlots[0].x - mobileSlots[4].x);
+
+  // 2) Başlangıç sıkışık pozisyonu opaklık 0 ile alttan gelmeli
+  const origin0 = computeWelcomeRevealOrigin(0, true);
+  assert.equal(origin0.opacity, 0);
+  assert.ok(origin0.y > mobileSlots[0].y);
+
+  // 3) Sağa (Biliyorum) ve Sola (Tekrarla) atış yörüngeleri simetrik zıt işaretli olmalı
+  const throwRight = computeWelcomeSwipeThrow(1, 280, false);
+  const throwLeft = computeWelcomeSwipeThrow(-1, 280, false);
+  assert.ok(throwRight.targetX >= 300);
+  assert.ok(throwLeft.targetX <= -300);
+  assert.ok(throwRight.targetRotateZ > 20);
+  assert.ok(throwLeft.targetRotateZ < 0);
+  assert.ok(throwRight.peakY < 0);
+
+  // Reduced motion güvenli kısa geçiş üretmeli
+  const reducedThrow = computeWelcomeSwipeThrow(1, 280, true);
+  assert.ok(reducedThrow.duration <= 0.2);
+
+  // 4) Otomatik koreografi sırayla Sağa (+1) ve Sola (-1) dönmeli
+  assert.equal(computeNextAutoSwipeDirection(0), 1);
+  assert.equal(computeNextAutoSwipeDirection(1), -1);
+  assert.equal(computeNextAutoSwipeDirection(2), 1);
+  assert.equal(computeNextAutoSwipeDirection(3), -1);
+
+  // 5) Döngüsel deste ilerlemesi ve görünür kart dilimi
+  assert.equal(advanceWelcomeDeckIndex(0, 5), 1);
+  assert.equal(advanceWelcomeDeckIndex(4, 5), 0);
+  const shifted = getVisibleWelcomeCards(2);
+  assert.equal(shifted.length, 5);
+  assert.equal(shifted[0].id, WELCOME_SHOWCASE_CARDS[2].id);
+  assert.equal(shifted[4].id, WELCOME_SHOWCASE_CARDS[1].id);
+
+  // 6) Etkileşimli sürükleme ve yukarı kaydırarak giriş eşikleri
+  assert.equal(shouldCommitWelcomeSwipe(72, 10), 1);
+  assert.equal(shouldCommitWelcomeSwipe(-72, -10), -1);
+  assert.equal(shouldCommitWelcomeSwipe(24, 420), 1);
+  assert.equal(shouldCommitWelcomeSwipe(-24, -420), -1);
+  assert.equal(shouldCommitWelcomeSwipe(28, 80), 0);
+
+  assert.equal(shouldDismissWelcomeBySwipeUp(-70, -50), true);
+  assert.equal(shouldDismissWelcomeBySwipeUp(-22, -450), true);
+  assert.equal(shouldDismissWelcomeBySwipeUp(-20, -100), false);
+  assert.equal(shouldDismissWelcomeBySwipeUp(40, 300), false);
+
+  // 7) Açılış görünürlük kuralları: kök URL'de açılır, derin bağlantıda ve autostart'ta doğrudan geçer
+  assert.equal(shouldShowWelcomeIntro(""), true);
+  assert.equal(shouldShowWelcomeIntro("?ref=home"), true);
+  assert.equal(shouldShowWelcomeIntro("?autostart=1"), false);
+  assert.equal(shouldShowWelcomeIntro("?deck=C1"), false);
+  assert.equal(shouldShowWelcomeIntro("?mode=audio-quiz"), false);
+});
+
+test("portal-transition: Shopify Editions tarzı organik genişleyen açılış fazları, eğri ve cihaz geometrisi", () => {
+  // 1) Aşama durum makinesi: welcome -> transitioning -> ready
+  assert.equal(resolveInitialEntryPhase(true), "welcome");
+  assert.equal(resolveInitialEntryPhase(false), "ready");
+  assert.equal(advanceEntryPhase("welcome", "ENTER_REQUESTED"), "transitioning");
+  assert.equal(advanceEntryPhase("transitioning", "PORTAL_COMPLETE"), "ready");
+  assert.equal(advanceEntryPhase("ready", "ENTER_REQUESTED"), "ready");
+  assert.equal(advanceEntryPhase("welcome", "SKIP_IMMEDIATE"), "ready");
+
+  // 2) Genişleme eğrisi monotonik artan, 0->1 sınırlı olmalı
+  assert.equal(easePortalExpansion(0), 0);
+  assert.equal(easePortalExpansion(1), 1);
+  let prev = 0;
+  for (let i = 1; i <= 20; i += 1) {
+    const val = easePortalExpansion(i / 20);
+    assert.ok(val >= prev, `Genişleme eğrisi monotonik olmalı: ${val} >= ${prev}`);
+    prev = val;
+  }
+
+  // 3) Zaman çizelgesi kanalları (anında yırtılma ateşlemesi, parlak kenar, derinlik ölçeği, erken tıklama kilidi açılması)
+  const fStart = evaluatePortalRevealFrame(0, PORTAL_TRANSITION_DURATION_MS, false);
+  assert.equal(fStart.expansion, 0);
+  assert.equal(fStart.interactivePassThrough, false);
+  assert.ok(fStart.appScale > 1.02);
+
+  // Bastırıldığı anda beklemeden hemen yırtılmaya başlamalı (gecikme yok)
+  const fEarly = evaluatePortalRevealFrame(
+    PORTAL_TRANSITION_DURATION_MS * 0.05,
+    PORTAL_TRANSITION_DURATION_MS,
+    false
+  );
+  assert.ok(fEarly.expansion > 0.03, `İlk %5'te yırtılma anında başlamalı: ${fEarly.expansion}`);
+  assert.ok(fEarly.rimIntensity >= 0.35);
+
+  const fMid = evaluatePortalRevealFrame(
+    PORTAL_TRANSITION_DURATION_MS * 0.42,
+    PORTAL_TRANSITION_DURATION_MS,
+    false
+  );
+  assert.ok(fMid.expansion > 0.35 && fMid.expansion < 0.72);
+  assert.equal(fMid.rimIntensity, 1);
+  assert.equal(fMid.interactivePassThrough, false);
+
+  const fSweep = evaluatePortalRevealFrame(
+    PORTAL_TRANSITION_DURATION_MS * 0.64,
+    PORTAL_TRANSITION_DURATION_MS,
+    false
+  );
+  assert.ok(fSweep.expansion > 0.68 && fSweep.expansion < 0.96);
+  assert.equal(fSweep.rimIntensity, 1);
+
+  const fPass = evaluatePortalRevealFrame(
+    PORTAL_TRANSITION_DURATION_MS * (PORTAL_INTERACTIVE_THRESHOLD + 0.05),
+    PORTAL_TRANSITION_DURATION_MS,
+    false
+  );
+  assert.equal(fPass.interactivePassThrough, true);
+
+  const fEnd = evaluatePortalRevealFrame(
+    PORTAL_TRANSITION_DURATION_MS,
+    PORTAL_TRANSITION_DURATION_MS,
+    false
+  );
+  assert.equal(fEnd.expansion, 1);
+  assert.equal(fEnd.draftingOpacity, 0);
+  assert.equal(fEnd.rimIntensity, 0);
+  assert.equal(fEnd.appScale, 1);
+  assert.equal(fEnd.appOpacity, 1);
+
+  // Reduced motion güvenli kısa geçiş
+  const fReduced = evaluatePortalRevealFrame(
+    PORTAL_REDUCED_DURATION_MS * 0.5,
+    PORTAL_REDUCED_DURATION_MS,
+    true
+  );
+  assert.equal(fReduced.rimIntensity, 0);
+  assert.equal(fReduced.draftingOpacity, 0);
+  assert.equal(fReduced.appScale, 1);
+  assert.equal(fReduced.interactivePassThrough, true);
+
+  // 4) Basılan nokta ve Başla düğmesi merkezinden köken (origin) normalizasyonu
+  const tapOrigin = resolvePortalOriginFromPoint(195, 742, 390, 844);
+  assert.equal(tapOrigin.x, 0.5);
+  assert.ok(tapOrigin.y > 0.87 && tapOrigin.y < 0.89);
+
+  const clampedOrigin = resolvePortalOriginFromPoint(-40, 1200, 390, 844);
+  assert.deepEqual(clampedOrigin, { x: 0, y: 1 });
+
+  const invalidOrigin = resolvePortalOriginFromPoint(100, 100, 0, 844);
+  assert.deepEqual(invalidOrigin, DEFAULT_PORTAL_ORIGIN);
+
+  const btnOrigin = resolvePortalOriginFromRect(
+    { left: 167, top: 714, width: 56, height: 56 },
+    390,
+    844
+  );
+  assert.equal(btnOrigin.x, 0.5);
+  assert.ok(btnOrigin.y > 0.87 && btnOrigin.y < 0.89);
+
+  // 5) Telefon, tablet ve yüksek DPI masaüstü için akıcı tampon boyutu ve merkez dışı köşe kapsama yarıçapı
+  const phoneBuf = computePortalBufferDimensions(390, 844, 3);
+  assert.ok(Math.max(phoneBuf.width, phoneBuf.height) <= 960);
+  const tabletBuf = computePortalBufferDimensions(768, 1024, 2);
+  assert.ok(Math.max(tabletBuf.width, tabletBuf.height) <= 960);
+  const desktopBuf = computePortalBufferDimensions(1440, 900, 2);
+  assert.ok(Math.max(desktopBuf.width, desktopBuf.height) <= 960);
+
+  // Alt Başla düğmesinden yırtıldığında en uzak üst köşeyi gürültü payıyla aşmalı ve merkez yarıçapından büyük olmalı
+  const phoneCenterR = computePortalMaxRadius(390, 844, 0.28, { x: 0.5, y: 0.5 });
+  const phoneBottomR = computePortalMaxRadius(390, 844, 0.28, tapOrigin);
+  const phoneTopCornerFromBottom = Math.hypot(0.5, tapOrigin.y / (390 / 844));
+  assert.ok(phoneBottomR > phoneTopCornerFromBottom + 0.35);
+  assert.ok(phoneBottomR > phoneCenterR + 0.5);
+
+  const desktopCenterR = computePortalMaxRadius(1440, 900, 0.28, { x: 0.5, y: 0.5 });
+  const desktopCornerR = computePortalMaxRadius(1440, 900, 0.28, { x: 0.92, y: 0.9 });
+  const desktopFarCorner = Math.hypot(0.92 * (1440 / 900), 0.9);
+  assert.ok(desktopCornerR > desktopFarCorner + 0.35);
+  assert.ok(desktopCornerR > desktopCenterR + 0.5);
+});
+
+
+
 
 test("cooperative context indexing preserves the synchronous word network", async () => {
   const file = path.join(process.cwd(), "public/data/ingilizce-lexicon.v1.json");

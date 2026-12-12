@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, m, useIsPresent, useReducedMotion } from "motion/react";
+import { AnimatePresence, animate, m, useIsPresent, useReducedMotion } from "motion/react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -23,10 +23,17 @@ import {
   type AudioQuizDifficulty,
   type AudioQuizLength,
 } from "@/lib/ingilizce/audio-quiz";
-import { getDeckMeta } from "@/lib/ingilizce/deck";
+import { getDeckMeta, getTrackItems } from "@/lib/ingilizce/deck";
+import {
+  shouldKeepScreenAwake,
+  useWakeLock,
+} from "@/lib/ingilizce/device-media";
+import { useEdgeSwipeBack } from "@/lib/ingilizce/edge-swipe";
+import { triggerHaptic } from "@/lib/ingilizce/haptics";
 import {
   EASE_OUT_EXPO,
   SPRING_BUTTON,
+  SPRING_MICRO_POP,
 } from "@/lib/ingilizce/motion-presets";
 import {
   getNextAlternatingSpeakMode,
@@ -46,6 +53,7 @@ import type {
   ProgressRecord,
 } from "@/lib/ingilizce/types";
 import { cn } from "@/lib/utils";
+import { EdgeSwipeIndicator } from "./edge-swipe-indicator";
 
 const numberFmt = new Intl.NumberFormat("tr-TR");
 
@@ -93,8 +101,8 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
 
   const deckItems = useMemo(() => {
     if (deckId === "QUICK" || deckId === "WEAK") return queue;
-    return bundle.items.filter((i) => i.t === deckId);
-  }, [bundle.items, deckId, queue]);
+    return getTrackItems(bundle, deckId);
+  }, [bundle, deckId, queue]);
 
   const [index, setIndex] = useState(0);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
@@ -112,10 +120,28 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
   const [speakingOptionId, setSpeakingOptionId] = useState<string | null>(null);
   const [savedWeakIds, setSavedWeakIds] = useState<Record<string, boolean>>({});
 
+  const quizRootRef = useRef<HTMLDivElement | null>(null);
   const lastSpeedModeRef = useRef<SpeakSpeedMode | null>(null);
   const isPresent = useIsPresent();
   const mountedRef = useRef(true);
   const autoPlayedKeyRef = useRef<string | null>(null);
+  const accuracyTextRef = useRef<HTMLDivElement | null>(null);
+
+  useWakeLock(
+    shouldKeepScreenAwake({
+      audioQuizActive: !finished && !settingsOpen && queue.length > 0,
+    })
+  );
+
+  const edgeSwipe = useEdgeSwipeBack({
+    containerRef: quizRootRef,
+    enabled: !settingsOpen,
+    onBack: () => {
+      triggerHaptic("tap", settings.haptics);
+      stopSpeech();
+      onBackToDecks();
+    },
+  });
 
   const currentItem = !finished ? queue[index] ?? null : null;
   const nextItem = !finished ? queue[index + 1] ?? null : null;
@@ -157,6 +183,8 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
       const started = speakText(currentItem.w, {
         accent: settings.accent,
         rate: getRateForSpeakMode(mode),
+        engine: settings.ttsEngine,
+        voice: settings.ttsVoice,
         partOfSpeech: currentItem.p,
         onLoading: () => {
           if (mountedRef.current) setAudioState("loading");
@@ -165,6 +193,9 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
           if (mountedRef.current) setAudioState("speaking");
         },
         onEnd: () => {
+          if (mountedRef.current) setAudioState("idle");
+        },
+        onCancel: () => {
           if (mountedRef.current) setAudioState("idle");
         },
         onError: (msg) => {
@@ -176,7 +207,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
         setAudioState("idle");
       }
     },
-    [currentItem, settings.accent]
+    [currentItem, settings.accent, settings.ttsEngine, settings.ttsVoice]
   );
 
   // Her yeni soruda hedef kelimeyi otomatik olarak normal öğretmen hızında seslendir
@@ -199,7 +230,15 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
 
     const controller = new AbortController();
     const prefetchTimer = setTimeout(() => {
-      if (nextItem) prefetchSpeech(nextItem.w, settings.accent, nextItem.p, controller.signal);
+      if (nextItem) {
+        prefetchSpeech(
+          nextItem.w,
+          settings.accent,
+          nextItem.p,
+          settings.rate,
+          controller.signal
+        );
+      }
     }, 350);
 
     return () => {
@@ -207,12 +246,13 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
       clearTimeout(prefetchTimer);
       controller.abort();
     };
-  }, [currentItem, finished, index, isPresent, nextItem, seed, settings.accent, settingsOpen, speakTarget]);
+  }, [currentItem, finished, index, isPresent, nextItem, seed, settings.accent, settings.rate, settingsOpen, speakTarget]);
 
   const handlePlayToggle = useCallback(() => {
+    triggerHaptic("tap", settings.haptics);
     const nextMode = getNextAlternatingSpeakMode(lastSpeedModeRef.current);
     speakTarget(nextMode);
-  }, [speakTarget]);
+  }, [settings.haptics, speakTarget]);
 
   const handleSpeakOption = useCallback(
     (item: LexiconItem, e: React.MouseEvent) => {
@@ -223,8 +263,15 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
       speakText(item.w, {
         accent: settings.accent,
         rate: 1,
+        engine: settings.ttsEngine,
+        voice: settings.ttsVoice,
         partOfSpeech: item.p,
         onEnd: () => {
+          if (mountedRef.current) {
+            setSpeakingOptionId((prev) => (prev === item.id ? null : prev));
+          }
+        },
+        onCancel: () => {
           if (mountedRef.current) {
             setSpeakingOptionId((prev) => (prev === item.id ? null : prev));
           }
@@ -235,8 +282,31 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
         },
       });
     },
-    [settings.accent]
+    [settings.accent, settings.ttsEngine, settings.ttsVoice]
   );
+
+  // Özet ekranında doğruluk yüzdesini React re-render tetiklemeden yumuşakça say
+  useEffect(() => {
+    if (!finished) return;
+    const targetAccuracy =
+      answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0;
+    const node = accuracyTextRef.current;
+    if (!node) return;
+    if (prefersReduced) {
+      node.textContent = `%${targetAccuracy}`;
+      return;
+    }
+    const controls = animate(0, targetAccuracy, {
+      duration: 0.55,
+      ease: EASE_OUT_EXPO,
+      onUpdate: (latest) => {
+        if (accuracyTextRef.current) {
+          accuracyTextRef.current.textContent = `%${Math.round(latest)}`;
+        }
+      },
+    });
+    return () => controls.stop();
+  }, [answeredCount, correctCount, finished, prefersReduced]);
 
   const handleSelectOption = useCallback(
     (optionIdx: number) => {
@@ -246,6 +316,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
 
       setSelectedIdx(optionIdx);
       const isRight = picked.isCorrect;
+      triggerHaptic(isRight ? "success" : "error", settings.haptics);
 
       const nextAnswered = answeredCount + 1;
       const nextCorrect = isRight ? correctCount + 1 : correctCount;
@@ -280,12 +351,14 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
       currentQuestion,
       deckId,
       selectedIdx,
+      settings.haptics,
       streak,
     ]
   );
 
   const handleNext = useCallback(() => {
     if (selectedIdx === null) return;
+    triggerHaptic("tap", settings.haptics);
     stopSpeech();
     setAudioState("idle");
     setSpeakingOptionId(null);
@@ -297,15 +370,16 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
 
     setSelectedIdx(null);
     setIndex((prev) => prev + 1);
-  }, [index, queue.length, selectedIdx]);
+  }, [index, queue.length, selectedIdx, settings.haptics]);
 
   const handleSaveWeak = useCallback(
     (item: LexiconItem) => {
+      triggerHaptic("tap", settings.haptics);
       onMarkStatus(item.id, "bilmiyorum");
       setSavedWeakIds((prev) => ({ ...prev, [item.id]: true }));
       toast.success(`"${item.w}" Bilmediklerim destesine eklendi.`);
     },
-    [onMarkStatus]
+    [onMarkStatus, settings.haptics]
   );
 
   const handleSaveAllMissed = useCallback(() => {
@@ -391,10 +465,12 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
   if (queue.length === 0) {
     return (
       <div
+        ref={quizRootRef}
         data-testid="audio-quiz-screen"
         className="flex h-full w-full flex-col overflow-hidden"
       >
-        <header className="mx-auto flex h-16 w-full max-w-[640px] shrink-0 items-center justify-between px-4">
+        <EdgeSwipeIndicator state={edgeSwipe} />
+        <header className="pt-safe mx-auto flex min-h-16 w-full max-w-[640px] shrink-0 items-center justify-between px-4">
           <button
             type="button"
             data-testid="audio-quiz-back-btn"
@@ -424,7 +500,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
             <button
               type="button"
               onClick={onBackToDecks}
-              className="mt-5 inline-flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-amber-500 px-5 text-sm font-semibold text-stone-950 transition-colors hover:bg-amber-400"
+              className="mt-5 inline-flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
             >
               Ana sayfaya dön
             </button>
@@ -441,10 +517,12 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
 
     return (
       <div
+        ref={quizRootRef}
         data-testid="audio-quiz-summary"
         className="flex h-full w-full flex-col overflow-hidden"
       >
-        <header className="mx-auto flex h-16 w-full max-w-[640px] shrink-0 items-center justify-between px-4">
+        <EdgeSwipeIndicator state={edgeSwipe} />
+        <header className="pt-safe mx-auto flex min-h-16 w-full max-w-[640px] shrink-0 items-center justify-between px-4">
           <m.button
             type="button"
             whileTap={{ scale: 0.92 }}
@@ -483,14 +561,34 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
               transition={{ type: "spring", stiffness: 320, damping: 28 }}
               className="glass-card rounded-[28px] p-6 text-center"
             >
+              <m.div
+                initial={{ scale: 0.7, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ ...SPRING_MICRO_POP, delay: 0.04 }}
+                className="mx-auto mb-3 inline-flex h-11 w-11 items-center justify-center rounded-full border border-emerald-500/35 bg-emerald-500/14 text-emerald-600 dark:border-emerald-400/35 dark:text-emerald-300"
+              >
+                <svg viewBox="0 0 24 24" fill="none" className="h-5 w-5" aria-hidden="true">
+                  <m.path
+                    d="M5 13l4 4L19 7"
+                    stroke="currentColor"
+                    strokeWidth={2.5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    initial={{ pathLength: 0, opacity: 0 }}
+                    animate={{ pathLength: 1, opacity: 1 }}
+                    transition={{ duration: 0.36, delay: 0.12, ease: EASE_OUT_EXPO }}
+                  />
+                </svg>
+              </m.div>
               <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
                 Duy ve Seç Tamamlandı
               </p>
               <m.div
+                ref={accuracyTextRef}
                 initial={{ opacity: 0, scale: 0.86 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ type: "spring", stiffness: 360, damping: 26, delay: 0.06 }}
-                className="mt-3 font-mono text-4xl font-semibold tracking-tight text-foreground tabular-nums"
+                className="mt-2 font-mono text-4xl font-semibold tracking-tight text-foreground tabular-nums"
               >
                 %{accuracy}
               </m.div>
@@ -533,21 +631,24 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
                           {item.tr}
                         </div>
                       </div>
-                      <button
+                      <m.button
                         type="button"
+                        whileTap={{ scale: 0.9 }}
+                        transition={SPRING_BUTTON}
                         onClick={(e) => handleSpeakOption(item, e)}
                         aria-label={`${item.w} telaffuzunu dinle`}
-                        className="inline-flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full border border-border/75 bg-background/70 text-foreground/85 hover:text-foreground"
+                        className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border border-border/75 bg-background/70 text-foreground/85 hover:text-foreground"
                       >
-                        <Volume2
-                          className={cn(
-                            "h-4 w-4",
-                            speakingOptionId === item.id &&
-                              "animate-pulse text-amber-500"
-                          )}
-                          aria-hidden="true"
-                        />
-                      </button>
+                        {speakingOptionId === item.id ? (
+                          <span className="audio-eq-wave text-amber-500" aria-hidden="true">
+                            <span className="audio-eq-bar" />
+                            <span className="audio-eq-bar" />
+                            <span className="audio-eq-bar" />
+                          </span>
+                        ) : (
+                          <Volume2 className="h-4 w-4" aria-hidden="true" />
+                        )}
+                      </m.button>
                     </div>
                   ))}
                 </div>
@@ -565,7 +666,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
                 transition={SPRING_BUTTON}
                 data-testid="audio-quiz-restart-btn"
                 onClick={onRestartRound}
-                className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-amber-500 px-4 text-sm font-semibold text-stone-950 transition-colors hover:bg-amber-400"
+                className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
               >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
                 <span>Yeni tur</span>
@@ -598,11 +699,13 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
 
   return (
     <div
+      ref={quizRootRef}
       data-testid="audio-quiz-screen"
       className="flex h-full w-full flex-col overflow-hidden"
     >
+      <EdgeSwipeIndicator state={edgeSwipe} />
       {/* Üst başlık: tek satır, sıfır kalabalık */}
-      <header className="mx-auto flex h-16 w-full max-w-[640px] shrink-0 items-center justify-between gap-2 px-4">
+      <header className="pt-safe mx-auto flex min-h-16 w-full max-w-[640px] shrink-0 items-center justify-between gap-2 px-4">
         <m.button
           type="button"
           whileTap={{ scale: 0.92 }}
@@ -636,7 +739,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 transition={SPRING_BUTTON}
                 data-testid="audio-quiz-streak"
-                className="shrink-0 font-medium text-amber-700 dark:text-amber-300"
+                className="shrink-0 font-medium text-teal-700 dark:text-teal-400"
               >
                 Seri {streak}
               </m.span>
@@ -664,7 +767,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
             initial={false}
             animate={{ scaleX: progressRatio }}
             transition={{ duration: 0.35, ease: EASE_OUT_EXPO }}
-            className="h-full w-full origin-left bg-gradient-to-r from-amber-500 to-emerald-500"
+            className="h-full w-full origin-left bg-teal-600 dark:bg-teal-400"
           />
         </div>
       </div>
@@ -676,23 +779,26 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
           <div className="glass-card relative flex flex-col items-center justify-center rounded-[28px] px-6 py-7 text-center">
             <div className="relative flex items-center justify-center">
               {!prefersReduced && audioState === "speaking" ? (
-                <m.span
-                  aria-hidden="true"
-                  initial={{ scale: 0.95, opacity: 0.5 }}
-                  animate={{ scale: 1.38, opacity: 0 }}
-                  transition={{
-                    duration: 1.15,
-                    repeat: Infinity,
-                    ease: "easeOut",
-                  }}
-                  style={{ willChange: "transform, opacity" }}
-                  className={cn(
-                    "pointer-events-none absolute inset-0 rounded-full border-2",
-                    isSlowPlaying
-                      ? "border-sky-400/70"
-                      : "border-amber-400/70"
-                  )}
-                />
+                <>
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "audio-ripple-ring pointer-events-none absolute inset-0 rounded-full border-2",
+                      isSlowPlaying
+                        ? "border-sky-400/70"
+                        : "border-foreground/35"
+                    )}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "audio-ripple-ring audio-ripple-ring-delayed pointer-events-none absolute inset-0 rounded-full border-2",
+                      isSlowPlaying
+                        ? "border-sky-400/45"
+                        : "border-foreground/20"
+                    )}
+                  />
+                </>
               ) : null}
 
               <m.button
@@ -713,8 +819,8 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
                   isSlowPlaying
                     ? "border-sky-500/65 bg-sky-500/18 text-sky-700 dark:text-sky-200"
                     : audioState === "speaking" || audioState === "loading"
-                      ? "border-amber-500/75 bg-amber-500/20 text-amber-800 dark:text-amber-200"
-                      : "border-amber-500/45 bg-amber-500/12 text-amber-800 hover:bg-amber-500/20 dark:text-amber-200"
+                      ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                      : "border-foreground/20 bg-primary text-primary-foreground hover:opacity-92 shadow-sm"
                 )}
               >
                 {audioState === "loading" ? (
@@ -724,11 +830,22 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
                   />
                 ) : (
                   <span className="flex flex-col items-center justify-center leading-none">
-                    <Volume2 className="h-9 w-9" aria-hidden="true" />
+                    {audioState === "speaking" ? (
+                      <span
+                        className="audio-eq-wave audio-eq-wave-lg"
+                        aria-hidden="true"
+                      >
+                        <span className="audio-eq-bar" />
+                        <span className="audio-eq-bar" />
+                        <span className="audio-eq-bar" />
+                      </span>
+                    ) : (
+                      <Volume2 className="h-9 w-9" aria-hidden="true" />
+                    )}
                     {isSlowPlaying ? (
                       <span
                         data-testid="audio-quiz-slow-label"
-                        className="mt-1 font-mono text-[10px] font-semibold tracking-tight"
+                        className="mt-1.5 font-mono text-[10px] font-semibold tracking-tight"
                       >
                         yavaş
                       </span>
@@ -738,7 +855,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
               </m.button>
             </div>
 
-            <AnimatePresence mode="wait" initial={false}>
+            <AnimatePresence mode="popLayout" initial={false}>
               {!isAnswered ? (
                 <m.div
                   key="quiz-prompt-hint"
@@ -821,7 +938,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
           </div>
 
           {/* 4 Benzer Seçenek (sorular arası yatay akıcı geçiş + doğru/yanlış dokunsal tepki) */}
-          <AnimatePresence mode="wait" initial={false}>
+          <AnimatePresence mode="popLayout" initial={false}>
             {currentQuestion ? (
               <m.div
                 key={`quiz-q-${seed}-${index}-${currentQuestion.target.id}`}
@@ -864,7 +981,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
                       className={cn(
                         "relative flex min-h-[66px] items-center justify-between gap-2 rounded-[22px] border transition-colors",
                         !isAnswered &&
-                          "glass-card border-border/75 hover:border-amber-500/55",
+                          "quiz-option-surface border-border/75 hover:border-foreground/30",
                         showCorrect &&
                           "border-emerald-500/70 bg-emerald-500/14 text-foreground",
                         showWrong &&
@@ -944,14 +1061,15 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
                           title={`${opt.item.w} telaffuzunu karşılaştır`}
                           className="mr-2 inline-flex h-10 w-10 min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground touch-manipulation"
                         >
-                          <Volume2
-                            className={cn(
-                              "h-4 w-4",
-                              speakingOptionId === opt.item.id &&
-                                "animate-pulse text-amber-500"
-                            )}
-                            aria-hidden="true"
-                          />
+                          {speakingOptionId === opt.item.id ? (
+                            <span className="audio-eq-wave text-foreground" aria-hidden="true">
+                              <span className="audio-eq-bar" />
+                              <span className="audio-eq-bar" />
+                              <span className="audio-eq-bar" />
+                            </span>
+                          ) : (
+                            <Volume2 className="h-4 w-4" aria-hidden="true" />
+                          )}
                         </m.button>
                       ) : null}
                     </m.div>
@@ -972,7 +1090,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
                 transition={SPRING_BUTTON}
                 data-testid="audio-quiz-next-btn"
                 onClick={handleNext}
-                className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-amber-500 px-5 text-sm font-semibold text-stone-950 shadow-sm transition-colors hover:bg-amber-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch-manipulation"
+                className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch-manipulation"
               >
                 <span>
                   {index + 1 >= queue.length ? "Turu bitir" : "Sonraki kelime"}

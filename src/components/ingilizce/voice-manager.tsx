@@ -20,7 +20,9 @@ import {
 } from "@/lib/ingilizce/local-neural-tts";
 import { SPRING_TAB } from "@/lib/ingilizce/motion-presets";
 import {
+  clearCachedAudioForVoice,
   playVoiceSample,
+  speakText,
   stopSpeech,
   unlockAudioPlayback,
 } from "@/lib/ingilizce/speech";
@@ -30,6 +32,8 @@ import {
   resolveLocalNeuralTurkishVoiceId,
   resolveLocalNeuralVoiceId,
   summarizeDownloadedVoices,
+  TTS_PREVIEW_SINGLE_TEXT,
+  TTS_PREVIEW_TURKISH_TEXT,
   type TtsAccent,
   type TtsVoiceOption,
 } from "@/lib/ingilizce/tts-catalog";
@@ -70,6 +74,13 @@ export const VoiceManager = memo(function VoiceManager({
     useState<LocalNeuralDownloadProgress | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const mountedRef = useRef(true);
+  const onStoredVoicesChangeRef = useRef(onStoredVoicesChange);
+  const onSelectEnglishVoiceRef = useRef(onSelectEnglishVoice);
+  const onSelectTurkishVoiceRef = useRef(onSelectTurkishVoice);
+
+  onStoredVoicesChangeRef.current = onStoredVoicesChange;
+  onSelectEnglishVoiceRef.current = onSelectEnglishVoice;
+  onSelectTurkishVoiceRef.current = onSelectTurkishVoice;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -110,33 +121,64 @@ export const VoiceManager = memo(function VoiceManager({
     setPreviewLoadingId(voice.id);
     setPreviewingId(null);
 
-    const started = playVoiceSample(voice.id, {
-      rate: 1,
-      onLoading: () => {
-        if (mountedRef.current) {
-          setPreviewLoadingId(voice.id);
-        }
-      },
-      onStart: () => {
-        if (mountedRef.current) {
-          setPreviewLoadingId(null);
-          setPreviewingId(voice.id);
-        }
-      },
-      onEnd: () => {
-        if (mountedRef.current) {
-          setPreviewLoadingId((prev) => (prev === voice.id ? null : prev));
-          setPreviewingId((prev) => (prev === voice.id ? null : prev));
-        }
-      },
-      onError: (message) => {
-        if (mountedRef.current) {
-          setPreviewLoadingId(null);
-          setPreviewingId(null);
-        }
-        toast.error(message);
-      },
-    });
+    const clearPreview = () => {
+      if (mountedRef.current) {
+        setPreviewLoadingId((prev) => (prev === voice.id ? null : prev));
+        setPreviewingId((prev) => (prev === voice.id ? null : prev));
+      }
+    };
+
+    const isInstalled = storedVoices.includes(voice.id);
+    const started = isInstalled
+      ? speakText(
+          voice.lang === "tr-TR"
+            ? TTS_PREVIEW_TURKISH_TEXT
+            : TTS_PREVIEW_SINGLE_TEXT,
+          {
+            accent: voice.lang ?? accent,
+            rate: 1,
+            engine: "local-neural",
+            voice: voice.id,
+            strict: true,
+            onLoading: () => {
+              if (mountedRef.current) {
+                setPreviewLoadingId(voice.id);
+              }
+            },
+            onStart: () => {
+              if (mountedRef.current) {
+                setPreviewLoadingId(null);
+                setPreviewingId(voice.id);
+              }
+            },
+            onEnd: clearPreview,
+            onCancel: clearPreview,
+            onError: (message) => {
+              clearPreview();
+              toast.error(message);
+            },
+          }
+        )
+      : playVoiceSample(voice.id, {
+          rate: 1,
+          onLoading: () => {
+            if (mountedRef.current) {
+              setPreviewLoadingId(voice.id);
+            }
+          },
+          onStart: () => {
+            if (mountedRef.current) {
+              setPreviewLoadingId(null);
+              setPreviewingId(voice.id);
+            }
+          },
+          onEnd: clearPreview,
+          onCancel: clearPreview,
+          onError: (message) => {
+            clearPreview();
+            toast.error(message);
+          },
+        });
 
     if (!started) {
       setPreviewLoadingId(null);
@@ -146,10 +188,10 @@ export const VoiceManager = memo(function VoiceManager({
 
   const handleSelectVoice = (voice: TtsVoiceOption) => {
     if (voice.lang === "tr-TR") {
-      onSelectTurkishVoice(voice.id);
+      onSelectTurkishVoiceRef.current(voice.id);
     } else {
       const nextAccent: TtsAccent = voice.lang === "en-GB" ? "en-GB" : "en-US";
-      onSelectEnglishVoice(voice.id, nextAccent);
+      onSelectEnglishVoiceRef.current(voice.id, nextAccent);
     }
   };
 
@@ -177,9 +219,10 @@ export const VoiceManager = memo(function VoiceManager({
       const ids = await listStoredLocalNeuralVoices();
       if (mountedRef.current) {
         setDownloadProgress(null);
-        onStoredVoicesChange(ids);
-        handleSelectVoice(voice);
+        onStoredVoicesChangeRef.current(ids);
       }
+      // Ayarlar penceresi indirme bitmeden kapatılsa bile indirilen sesi etkinleştir.
+      handleSelectVoice(voice);
       toast.success(`${voice.shortName} indirildi ve aktif edildi.`);
     } catch (err: unknown) {
       if (mountedRef.current) {
@@ -193,37 +236,39 @@ export const VoiceManager = memo(function VoiceManager({
 
   const handleDeleteVoice = async (voice: TtsVoiceOption) => {
     if (deletingId) return;
-    if (previewingId === voice.id) {
+    if (previewingId === voice.id || previewLoadingId === voice.id) {
       stopSpeech();
       setPreviewingId(null);
+      setPreviewLoadingId(null);
     }
 
     setDeletingId(voice.id);
     try {
       await removeLocalNeuralVoice(voice.id);
+      await clearCachedAudioForVoice(voice.id);
       discardPiperWorker();
       const ids = await listStoredLocalNeuralVoices();
       if (mountedRef.current) {
-        onStoredVoicesChange(ids);
+        onStoredVoicesChangeRef.current(ids);
+      }
 
-        if (voice.lang === "tr-TR") {
-          const remainingTr = ids.filter((id) => id.startsWith("tr_TR-"));
-          if (activeTurkishVoice === voice.id) {
-            onSelectTurkishVoice(
-              resolveLocalNeuralTurkishVoiceId(undefined, remainingTr)
-            );
-          }
-        } else {
-          const remainingEn = ids.filter((id) => !id.startsWith("tr_TR-"));
-          if (activeEnglishVoice === voice.id) {
-            const fallbackId = remainingEn[0] ?? "auto";
-            const fallbackAccent: TtsAccent = fallbackId.startsWith("en_GB-")
-              ? "en-GB"
-              : fallbackId.startsWith("en_US-")
-                ? "en-US"
-                : accent;
-            onSelectEnglishVoice(fallbackId, fallbackAccent);
-          }
+      if (voice.lang === "tr-TR") {
+        const remainingTr = ids.filter((id) => id.startsWith("tr_TR-"));
+        if (activeTurkishVoice === voice.id || resolvedActiveTr === voice.id) {
+          onSelectTurkishVoiceRef.current(
+            resolveLocalNeuralTurkishVoiceId(undefined, remainingTr)
+          );
+        }
+      } else {
+        const remainingEn = ids.filter((id) => !id.startsWith("tr_TR-"));
+        if (activeEnglishVoice === voice.id || resolvedActiveEn === voice.id) {
+          const fallbackId = remainingEn[0] ?? "auto";
+          const fallbackAccent: TtsAccent = fallbackId.startsWith("en_GB-")
+            ? "en-GB"
+            : fallbackId.startsWith("en_US-")
+              ? "en-US"
+              : accent;
+          onSelectEnglishVoiceRef.current(fallbackId, fallbackAccent);
         }
       }
       toast.success(`${voice.shortName} cihazdan silindi.`);

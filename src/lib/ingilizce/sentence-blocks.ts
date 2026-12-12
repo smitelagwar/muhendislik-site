@@ -32,17 +32,17 @@ export type SentenceBlockRole =
   | "complement";
 
 export const BLOCK_ROLE_LABELS: Record<SentenceBlockRole, string> = {
-  time: "Zaman",
-  condition: "Koşul",
-  "contrast-reason": "Neden / Bağlaç",
-  purpose: "Amaç",
-  place: "Yer / Kaynak",
-  context: "Bağlam",
-  clause: "Açıklama",
-  "subject-action": "Özne + Eylem",
-  action: "Eylem",
-  subject: "Özne",
-  complement: "Nesne / Tamlayıcı",
+  time: "Ne zaman?",
+  condition: "Hangi durumda?",
+  "contrast-reason": "Neden / Ama?",
+  purpose: "Ne için?",
+  place: "Nerede / Nereye?",
+  context: "Nasıl / Neyle?",
+  clause: "Ek bilgi",
+  "subject-action": "Kim ne yapıyor?",
+  action: "Ne oldu?",
+  subject: "Kim / Ne?",
+  complement: "Neyi / Kimi?",
 };
 
 export interface SentenceBlock {
@@ -138,6 +138,50 @@ const PRE_CONJUNCTION_MODIFIERS = new Set([
   "especially",
   "particularly",
   "well",
+]);
+
+const TIME_DURATION_UNITS = new Set([
+  "second",
+  "seconds",
+  "minute",
+  "minutes",
+  "hour",
+  "hours",
+  "day",
+  "days",
+  "week",
+  "weeks",
+  "month",
+  "months",
+  "year",
+  "years",
+  "decade",
+  "decades",
+  "moment",
+  "moments",
+]);
+
+const TIME_QUANTITY_WORDS = new Set([
+  "a",
+  "an",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+  "fifteen",
+  "twenty",
+  "thirty",
+  "several",
+  "few",
+  "many",
+  "couple",
+  "half",
 ]);
 
 const RELATIVE_OPENERS = new Set(["which", "who", "whom", "whose", "where"]);
@@ -1169,6 +1213,7 @@ function buildAtomicSpanMap(
 
     const prev = slots[i - 1].lower;
     const curr = slots[i].lower;
+    const prev2 = i >= 2 ? slots[i - 2].lower : "";
     if (
       PRE_CONJUNCTION_MODIFIERS.has(prev) &&
       (SUBORDINATING_CONJUNCTIONS.has(curr) ||
@@ -1177,6 +1222,19 @@ function buildAtomicSpanMap(
         curr === "to")
     ) {
       forbiddenSplits.add(i);
+    }
+    // "ten minutes before", "two hours after", "a few days before" zaman ölçüsü bağlaçtan kopmaz
+    if (
+      (curr === "before" || curr === "after" || curr === "until" || curr === "since") &&
+      TIME_DURATION_UNITS.has(prev)
+    ) {
+      forbiddenSplits.add(i);
+      if (
+        i >= 2 &&
+        (TIME_QUANTITY_WORDS.has(prev2) || /^\d+$/.test(prev2))
+      ) {
+        forbiddenSplits.add(i - 1);
+      }
     }
     if (
       (prev === "so" && curr === "that") ||
@@ -1276,10 +1334,26 @@ function collectCandidateSplits(
       }
     }
 
-    // 2) Yan cümle açıcı bağlaçlar (öncesinde zarf varsa zarfın önünden böl!)
+    // 2) Yan cümle açıcı bağlaçlar (öncesinde zarf veya "ten minutes" gibi süre ölçüsü varsa onun önünden böl!)
     if (SUBORDINATING_CONJUNCTIONS.has(curr.lower)) {
-      const openerStart =
-        i >= 2 && PRE_CONJUNCTION_MODIFIERS.has(prev.lower) ? i - 1 : i;
+      let openerStart = i;
+      if (i >= 2 && PRE_CONJUNCTION_MODIFIERS.has(prev.lower)) {
+        openerStart = i - 1;
+      } else if (
+        (curr.lower === "before" || curr.lower === "after" || curr.lower === "until") &&
+        TIME_DURATION_UNITS.has(prev.lower)
+      ) {
+        openerStart = i - 1;
+        if (
+          i >= 2 &&
+          (TIME_QUANTITY_WORDS.has(slots[i - 2].lower) || /^\d+$/.test(slots[i - 2].lower))
+        ) {
+          openerStart = i - 2;
+          if (i >= 3 && (slots[i - 3].lower === "a" || slots[i - 3].lower === "an")) {
+            openerStart = i - 3;
+          }
+        }
+      }
       if (openerStart >= 2 && n - openerStart >= 2) {
         push(openerStart, 92, "subord");
       }
@@ -1443,7 +1517,9 @@ function selectBalancedSplits(
     }
   }
 
-  // İkinci geçiş: hâlâ 6+ kelimelik uzun blok varsa ikincil sınırlarla (of / verb-obj / subj-verb) böl
+  // İkinci geçiş: hâlâ 6+ kelimelik uzun blok varsa ikincil sınırlarla (of / verb-obj / subj-verb) böl;
+  // ayrıca 5 kelimelik "Özne + Eylem" bloklarında net bir Özne | Eylem sınırı varsa ayır
+  // (Türkçede özne başta, yüklem sonda yer aldığı için araya giren yer/zaman bloğu "…" kırılması yaratmasın).
   for (let pass = 0; pass < 3; pass += 1) {
     if (chosen.length + 1 >= maxBlocks) break;
     const boundaries = [0, ...chosen, wordCount].sort((a, b) => a - b);
@@ -1454,13 +1530,17 @@ function selectBalancedSplits(
         longestSpan = { start: boundaries[b], end: boundaries[b + 1], len };
       }
     }
-    if (longestSpan.len < 6) break;
+    const allowFiveWordSubjVerb = chosen.length <= 1;
+    if (longestSpan.len < (allowFiveWordSubjVerb ? 5 : 6)) break;
 
     const mid = (longestSpan.start + longestSpan.end) / 2;
     const inner = candidates
       .filter(
         (c) =>
-          c.index >= longestSpan.start + 2 && c.index <= longestSpan.end - 2
+          c.index >= longestSpan.start + 2 &&
+          c.index <= longestSpan.end - 2 &&
+          (longestSpan.len >= 6 ||
+            (allowFiveWordSubjVerb && c.kind === "subj-verb"))
       )
       .sort((a, b) => {
         const balanceA = a.score - Math.abs(a.index - mid) * 2.5;
@@ -1494,7 +1574,9 @@ function classifyBlockRole(
   if (
     TIME_PREPOSITIONS.has(first) ||
     (PRE_CONJUNCTION_MODIFIERS.has(first) && TIME_PREPOSITIONS.has(second)) ||
-    (first === "as" && second === "soon")
+    (first === "as" && second === "soon") ||
+    ((TIME_QUANTITY_WORDS.has(first) || /^\d+$/.test(first)) &&
+      blockSlots.some((s, idx) => idx >= 1 && idx <= 3 && TIME_PREPOSITIONS.has(s.lower)))
   ) {
     return "time";
   }
@@ -1865,7 +1947,25 @@ function alignBlocksToTurkish(
           /(?:ıyor|iyor|uyor|üyor|dı|di|du|dü|tı|ti|tu|tü|mış|miş|muş|müş|acak|ecek|malı|meli|abilir|ebilir|ır|ir|ur|ür|ar|er)$/.test(
             norm
           );
-        ownerOfTr.set(i, looksFiniteTurkishVerb ? leftOwner : rightOwner);
+        const rightNorm =
+          i + 1 < trWords.length
+            ? normalizeTurkish(trWords[i + 1].stemBeforeApostrophe)
+            : "";
+        // Sağdaki kelime yeni bir Türkçe öbek başlatıyorsa ("bu", "o", "her", "bir", "tüm"...)
+        // veya mevcut kelime Türkçe belirtisiz isim tamlaması başıysa ("ötleğen kuşları", "sulak alanları")
+        // solundaki tamlama bloğuna bağlanır, sonraki bloğa çalınmaz.
+        const rightStartsNewPhrase =
+          TURKISH_RIGHT_ATTACH_MODIFIERS.has(rightNorm);
+        const looksTurkishCompoundHead =
+          norm.length >= 5 &&
+          /(?:ları|leri|sını|sini|sunu|sünü|sına|sine|sında|sinde|sından|sinden|ları?n|leri?n|sı|si|su|sü)$/.test(
+            norm
+          );
+        const attachLeft =
+          looksFiniteTurkishVerb ||
+          rightStartsNewPhrase ||
+          looksTurkishCompoundHead;
+        ownerOfTr.set(i, attachLeft ? leftOwner : rightOwner);
         changed = true;
       }
     }

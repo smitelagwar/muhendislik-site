@@ -369,3 +369,120 @@ export function shouldDismissSheetDrag(
   if (velocityY > velocityThreshold && offsetY >= 16) return true;
   return false;
 }
+
+/** Smooth critically-damped spring for in-card overlays (Hint, Word Network, X-Ray) */
+export const SPRING_OVERLAY: Transition = {
+  type: "spring",
+  stiffness: 430,
+  damping: 36,
+  mass: 0.82,
+};
+
+/** Snappy tactile pop for checkmarks, badges, and micro-confirmations */
+export const SPRING_MICRO_POP: Transition = {
+  type: "spring",
+  stiffness: 560,
+  damping: 30,
+  mass: 0.65,
+};
+
+/**
+ * Mobil tarayıcı adres çubuğu gizlenip açıldığında yaşanan küçük dikey
+ * yükseklik oynamalarında kelime sözlüğü popover'ının yanlışlıkla kapanmasını önler.
+ * Yalnızca yatay genişlik değiştiğinde veya 120px'ten büyük dikey boyut değişiminde kapatır.
+ */
+export function shouldCloseOnViewportResize(
+  prev: { width: number; height: number },
+  next: { width: number; height: number }
+): boolean {
+  if (Math.abs(next.width - prev.width) >= 12) return true;
+  if (Math.abs(next.height - prev.height) >= 120) return true;
+  return false;
+}
+
+/**
+ * Önbellekten hızlı açılan sıcak başlatmalarda (elapsedMs <= 160ms) yapay bekleme
+ * süresini dramatik biçimde kısaltır; soğuk açılışlarda akıcı geçişi korur.
+ */
+export function computeFreshLoaderDurations(
+  elapsedSinceMountMs: number,
+  reducedMotion = false
+): { readyDelayMs: number; exitDelayMs: number } {
+  if (reducedMotion) {
+    return { readyDelayMs: 0, exitDelayMs: 90 };
+  }
+  if (elapsedSinceMountMs <= 160) {
+    return { readyDelayMs: 55, exitDelayMs: 170 };
+  }
+  return { readyDelayMs: 120, exitDelayMs: 260 };
+}
+
+/**
+ * Geri al (Undo) yığınındaki son kaydın gerçekten aktif kuyruktaki bir önceki kartla
+ * eşleştiğini doğrular (bölüm filtresi değiştirildikten sonra yanlış kartı geri almayı önler).
+ */
+export function canUndoQueueEntry(params: {
+  lastUndo: { id: string; deckId?: string } | undefined;
+  deckId: string;
+  queueIndex: number;
+  previousQueueItemId: string | undefined;
+}): boolean {
+  if (!params.lastUndo) return false;
+  if (params.queueIndex <= 0) return false;
+  if (params.lastUndo.deckId !== params.deckId) return false;
+  if (
+    params.previousQueueItemId !== undefined &&
+    params.lastUndo.id !== params.previousQueueItemId
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Critically damped push/pop spring for native-feeling categorized settings
+ * drill-down transitions. Zero bounce, GPU-only (transform + opacity).
+ */
+export const SPRING_SETTINGS_DRILL: Transition = {
+  type: "spring",
+  stiffness: 460,
+  damping: 35,
+  mass: 0.7,
+  restDelta: 0.5,
+  restSpeed: 10,
+};
+
+export interface SettingsDrillVariants {
+  initial: { x: number; opacity: number };
+  animate: { x: number; opacity: number };
+  exit: { x: number; opacity: number };
+}
+
+/**
+ * Pure directional push/pop variants for settings category drill-down.
+ * Forward (+1): enters from right, exits subtly left.
+ * Back (-1): enters from left, exits subtly right.
+ */
+export function computeSettingsDrillVariants(
+  direction: 1 | -1,
+  reducedMotion: boolean
+): SettingsDrillVariants {
+  if (reducedMotion) {
+    return {
+      initial: { x: 0, opacity: 0 },
+      animate: { x: 0, opacity: 1 },
+      exit: { x: 0, opacity: 0 },
+    };
+  }
+  return {
+    initial: { x: direction * 28, opacity: 0 },
+    animate: { x: 0, opacity: 1 },
+    exit: { x: direction * -20, opacity: 0 },
+  };
+}
+
+export const SETTINGS_DRILL_VARIANTS = {
+  initial: (direction: 1 | -1) => ({ x: direction * 28, opacity: 0 }),
+  animate: { x: 0, opacity: 1 },
+  exit: (direction: 1 | -1) => ({ x: direction * -20, opacity: 0 }),
+};

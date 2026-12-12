@@ -262,8 +262,12 @@ export function summarizeDownloadedVoices(storedVoiceIds: readonly string[]): {
 }
 
 /**
- * Yerel Nöral (Piper) motorunda "auto" seçiliyse hedef aksana ve cihazda
- * indirilmiş ses paketlerine göre en uygun gerçek model kimliğini döndürür.
+ * Yerel Nöral (Piper) motorunda hedef aksana ve cihazda indirilmiş ses
+ * paketlerine göre gerçekten kullanılacak model kimliğini döndürür.
+ *
+ * `storedVoices` boş değilse (OPFS'de indirilmiş İngilizce modeller biliniyorsa)
+ * ve seçili model cihazda yüklü değilse, arayüz ile oynatma motorunun %100 aynı
+ * sesi göstermesi ve kullanması için yüklü en uygun modele döner.
  */
 export function resolveLocalNeuralVoiceId(
   voice: string | undefined,
@@ -271,8 +275,14 @@ export function resolveLocalNeuralVoiceId(
   storedVoices: readonly string[] = []
 ): string {
   const normalized = resolveVoiceForEngine("local-neural", voice);
+  const storedSupported = storedVoices.filter((id) =>
+    DOWNLOADABLE_LOCAL_NEURAL_VOICES.some((v) => v.id === id)
+  );
+
   if (normalized !== "auto") {
-    return normalized;
+    if (storedSupported.length === 0 || storedSupported.includes(normalized)) {
+      return normalized;
+    }
   }
 
   const preferred =
@@ -280,46 +290,88 @@ export function resolveLocalNeuralVoiceId(
       ? DEFAULT_LOCAL_NEURAL_GB_VOICE
       : DEFAULT_LOCAL_NEURAL_US_VOICE;
 
-  if (storedVoices.includes(preferred)) {
+  if (storedSupported.includes(preferred)) {
     return preferred;
   }
 
   const prefix = accent === "en-GB" ? "en_GB-" : "en_US-";
-  const sameAccentStored = storedVoices.find((id) => id.startsWith(prefix));
+  const sameAccentStored = storedSupported.find((id) => id.startsWith(prefix));
   if (sameAccentStored) {
     return sameAccentStored;
   }
 
-  const anySupportedStored = storedVoices.find((id) =>
-    DOWNLOADABLE_LOCAL_NEURAL_VOICES.some((v) => v.id === id)
-  );
-  if (anySupportedStored) {
-    return anySupportedStored;
+  if (storedSupported.length > 0) {
+    return storedSupported[0];
   }
 
   return preferred;
 }
 
 /**
- * Yerel Nöral (Piper) Türkçe ses kimliğini doğrular; tercih geçersizse cihazda
- * indirilmiş Türkçe modele veya varsayılan DFKI (tr_TR-dfki-medium) sesine döner.
+ * Kullanıcı Ayarlar'dan Aksan'ı (US ↔ UK) değiştirdiğinde, yerel nöral ses
+ * diğer aksana sabitlenmişse yeni aksana uygun indirilmiş sesi veya "auto"yu
+ * döndürür; böylece aksan seçimi her zaman gerçek sese yansır.
+ */
+export function resolveVoiceForAccentSwitch(
+  currentVoice: string | undefined,
+  nextAccent: TtsAccent,
+  storedEnglishVoices: readonly string[] = []
+): string {
+  const normalized = resolveVoiceForEngine("local-neural", currentVoice);
+  if (normalized === "auto") {
+    return "auto";
+  }
+  const expectedPrefix = nextAccent === "en-GB" ? "en_GB-" : "en_US-";
+  if (normalized.startsWith(expectedPrefix)) {
+    return normalized;
+  }
+
+  const preferred =
+    nextAccent === "en-GB"
+      ? DEFAULT_LOCAL_NEURAL_GB_VOICE
+      : DEFAULT_LOCAL_NEURAL_US_VOICE;
+  const storedMatching = storedEnglishVoices.filter(
+    (id) =>
+      id.startsWith(expectedPrefix) &&
+      DOWNLOADABLE_LOCAL_NEURAL_VOICES.some((v) => v.id === id)
+  );
+  if (storedMatching.includes(preferred)) {
+    return preferred;
+  }
+  if (storedMatching.length > 0) {
+    return storedMatching[0];
+  }
+  return "auto";
+}
+
+/**
+ * Yerel Nöral (Piper) Türkçe ses kimliğini doğrular.
+ *
+ * `storedVoices` boş değilse ve tercih edilen Türkçe model cihazda yüklü
+ * değilse, indirilmiş Türkçe modellere öncelik verir; böylece Ayarlar,
+ * Ses Yönetimi, Dinleme Modu ve ön-yükleme her zaman aynı Türkçe seste
+ * mutabık kalır.
  */
 export function resolveLocalNeuralTurkishVoiceId(
   voice: string | undefined,
   storedVoices: readonly string[] = []
 ): string {
   const clean = typeof voice === "string" ? voice.trim() : "";
-  if (LOCAL_NEURAL_TR_VOICES.some((v) => v.id === clean)) {
-    return clean;
-  }
-  if (storedVoices.includes(DEFAULT_LOCAL_NEURAL_TR_VOICE)) {
-    return DEFAULT_LOCAL_NEURAL_TR_VOICE;
-  }
-  const anyStoredTr = storedVoices.find((id) =>
+  const isKnownTr = LOCAL_NEURAL_TR_VOICES.some((v) => v.id === clean);
+  const storedSupportedTr = storedVoices.filter((id) =>
     LOCAL_NEURAL_TR_VOICES.some((v) => v.id === id)
   );
-  if (anyStoredTr) {
-    return anyStoredTr;
+
+  if (isKnownTr) {
+    if (storedSupportedTr.length === 0 || storedSupportedTr.includes(clean)) {
+      return clean;
+    }
+  }
+  if (storedSupportedTr.includes(DEFAULT_LOCAL_NEURAL_TR_VOICE)) {
+    return DEFAULT_LOCAL_NEURAL_TR_VOICE;
+  }
+  if (storedSupportedTr.length > 0) {
+    return storedSupportedTr[0];
   }
   return DEFAULT_LOCAL_NEURAL_TR_VOICE;
 }

@@ -1,17 +1,28 @@
 "use client";
 
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AnimatePresence,
   m,
   useDragControls,
+  useReducedMotion,
   type PanInfo,
 } from "motion/react";
 import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  Database,
   HardDrive,
+  Headphones,
+  Layers,
   Loader2,
   Monitor,
   Moon,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
   Square,
   Sun,
   Volume2,
@@ -20,6 +31,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { getDeckMeta, getDeckSections } from "@/lib/ingilizce/deck";
+import { triggerHaptic } from "@/lib/ingilizce/haptics";
 import { isLexiconCachedOffline } from "@/lib/ingilizce/lexicon-loader";
 import {
   isLocalNeuralSupported,
@@ -27,13 +39,31 @@ import {
   subscribeLocalNeuralStorage,
 } from "@/lib/ingilizce/local-neural-tts";
 import {
+  computeSettingsDrillVariants,
   EASE_OUT_EXPO,
   shouldDismissSheetDrag,
   SPRING_BUTTON,
+  SPRING_SETTINGS_DRILL,
   SPRING_SHEET,
   SPRING_TAB,
 } from "@/lib/ingilizce/motion-presets";
 import { useOnlineStatus } from "@/lib/ingilizce/pwa";
+import {
+  buildSettingsCategorySummaries,
+  canGoBackSettings,
+  computeSettingsProgressStats,
+  createInitialSettingsNav,
+  getCurrentSettingsRoute,
+  getSettingsBackLabel,
+  getSettingsRouteTitle,
+  MAIN_SETTINGS_CATEGORY_ORDER,
+  popSettingsCategory,
+  pushSettingsCategory,
+  searchSettingsEntries,
+  SETTINGS_CATEGORIES,
+  type SettingsCategoryId,
+  type SettingsNavState,
+} from "@/lib/ingilizce/settings-navigation";
 import {
   clearCachedAudio,
   getCachedAudioStats,
@@ -49,6 +79,7 @@ import {
   getDefaultVoiceForEngine,
   getLocalNeuralVoiceMeta,
   resolveLocalNeuralTurkishVoiceId,
+  resolveVoiceForAccentSwitch,
   resolveVoiceForEngine,
   TTS_ENGINES,
   TTS_PREVIEW_SINGLE_TEXT,
@@ -58,15 +89,21 @@ import type {
   DeckId,
   EnglishSettings,
   LexiconBundle,
+  ProgressRecord,
 } from "@/lib/ingilizce/types";
 import { cn } from "@/lib/utils";
 import { PWAInstallButton } from "./pwa-controls";
+import {
+  SectionPickerSheet,
+  type SectionPickerOption,
+} from "./section-picker-sheet";
 import { VoiceManager, type VoiceManagerTab } from "./voice-manager";
 
 export interface SettingsSheetProps {
   open: boolean;
   onClose: () => void;
   bundle: LexiconBundle | null;
+  progress?: Record<string, ProgressRecord>;
   activeDeck: DeckId | null;
   settings: EnglishSettings;
   onUpdateSettings: (patch: Partial<EnglishSettings>) => void;
@@ -97,33 +134,73 @@ const ToggleRow = memo(function ToggleRow({
       aria-checked={checked}
       data-testid={testId}
       onClick={() => onChange(!checked)}
-      className="flex min-h-[52px] w-full items-center justify-between gap-4 py-2 text-left touch-manipulation"
+      className="flex min-h-[54px] w-full items-center justify-between gap-4 px-3.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.025] active:bg-foreground/[0.05] touch-manipulation"
     >
       <div className="min-w-0">
         <div className="text-sm font-medium text-foreground">{label}</div>
         {description ? (
-          <div className="text-xs text-muted-foreground">{description}</div>
+          <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+            {description}
+          </div>
         ) : null}
       </div>
       <span
         aria-hidden="true"
         className={cn(
           "relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200",
-          checked
-            ? "bg-amber-500 shadow-[0_0_12px_var(--dial-glow)]"
-            : "bg-foreground/14"
+          checked ? "bg-primary" : "bg-foreground/15"
         )}
       >
         <m.span
           initial={false}
           animate={{ x: checked ? 20 : 0 }}
           transition={SPRING_TAB}
-          className="inline-block h-6 w-6 rounded-full bg-white shadow-sm"
+          className={cn(
+            "inline-block h-6 w-6 rounded-full shadow-sm",
+            checked ? "bg-primary-foreground" : "bg-white"
+          )}
         />
       </span>
     </button>
   );
 });
+
+const CATEGORY_VISUALS: Record<
+  SettingsCategoryId,
+  {
+    Icon: typeof SlidersHorizontal;
+    iconBoxClass: string;
+  }
+> = {
+  deck: {
+    Icon: Compass,
+    iconBoxClass: "bg-secondary text-foreground/85",
+  },
+  general: {
+    Icon: SlidersHorizontal,
+    iconBoxClass: "bg-secondary text-foreground/85",
+  },
+  study: {
+    Icon: Layers,
+    iconBoxClass:
+      "bg-indigo-500/12 text-indigo-700 dark:bg-indigo-400/15 dark:text-indigo-300",
+  },
+  audio: {
+    Icon: Volume2,
+    iconBoxClass:
+      "bg-sky-500/12 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300",
+  },
+  listening: {
+    Icon: Headphones,
+    iconBoxClass:
+      "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300",
+  },
+  data: {
+    Icon: Database,
+    iconBoxClass:
+      "bg-slate-500/12 text-slate-700 dark:bg-slate-400/15 dark:text-slate-200",
+  },
+};
 
 export function SettingsSheet(props: SettingsSheetProps) {
   return (
@@ -138,6 +215,7 @@ export function SettingsSheet(props: SettingsSheetProps) {
 function SettingsSheetContent({
   onClose,
   bundle,
+  progress,
   activeDeck,
   settings,
   onUpdateSettings,
@@ -145,6 +223,11 @@ function SettingsSheetContent({
   onRestartDeck,
   onResetAll,
 }: SettingsSheetProps) {
+  const prefersReducedMotion = useReducedMotion();
+  const [nav, setNav] = useState<SettingsNavState>(() =>
+    createInitialSettingsNav()
+  );
+  const [searchQuery, setSearchQuery] = useState("");
   const [confirmReset, setConfirmReset] = useState(false);
   const [browserPreviewState, setBrowserPreviewState] = useState<
     "idle" | "loading" | "playing"
@@ -159,42 +242,51 @@ function SettingsSheetContent({
     bytes: 0,
   });
   const [lexiconOfflineReady, setLexiconOfflineReady] = useState(false);
+  const [voicePickerOpen, setVoicePickerOpen] = useState(false);
+  const [sectionPickerOpen, setSectionPickerOpen] = useState(false);
   const isOnline = useOnlineStatus();
   const localNeuralSupported = isLocalNeuralSupported();
   const mountedRef = useRef(true);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const voiceManagerAnchorRef = useRef<HTMLDivElement | null>(null);
   const dragControls = useDragControls();
-  const [isMobileViewport, setIsMobileViewport] = useState(() =>
-    typeof window !== "undefined"
-      ? window.matchMedia("(max-width: 767px)").matches
-      : true
+
+  const currentRoute = getCurrentSettingsRoute(nav);
+  const canGoBack = canGoBackSettings(nav);
+  const routeTitle = getSettingsRouteTitle(currentRoute);
+  const backLabel = getSettingsBackLabel(nav);
+
+  const navigateToCategory = useCallback(
+    (category: SettingsCategoryId, options?: { voiceTab?: VoiceManagerTab }) => {
+      if (options?.voiceTab) {
+        setVoiceManagerTab(options.voiceTab);
+      }
+      setSearchQuery("");
+      setConfirmReset(false);
+      setNav((prev) => pushSettingsCategory(prev, category));
+    },
+    []
   );
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const mq = window.matchMedia("(max-width: 767px)");
-    const onChange = (event: MediaQueryListEvent) =>
-      setIsMobileViewport(event.matches);
-    const syncTimer = window.setTimeout(() => {
-      setIsMobileViewport(mq.matches);
-    }, 0);
-    mq.addEventListener("change", onChange);
-    return () => {
-      window.clearTimeout(syncTimer);
-      mq.removeEventListener("change", onChange);
-    };
+  const navigateBack = useCallback(() => {
+    setConfirmReset(false);
+    setNav((prev) => popSettingsCategory(prev));
   }, []);
 
-  const handleSheetDragEnd = (
+  // Reset scroll to top cleanly when switching between root and subcategories
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = 0;
+    }
+  }, [currentRoute]);
+
+  // Drag-to-dismiss on mobile sheet handle
+  const handleDragEnd = (
     _event: MouseEvent | TouchEvent | PointerEvent,
     info: PanInfo
   ) => {
-    if (
-      shouldDismissSheetDrag(info.offset.y, info.velocity.y, {
-        distanceThreshold: 90,
-        velocityThreshold: 420,
-      })
-    ) {
+    if (shouldDismissSheetDrag(info.offset.y, info.velocity.y)) {
+      stopSpeech();
       onClose();
     }
   };
@@ -217,546 +309,1104 @@ function SettingsSheetContent({
     };
   }, [settings.accent]);
 
-  // Yerel indirilen Nöral sesleri ve çevrimdışı depolama istatistiklerini yükle.
+  // Refresh offline storage & cache metrics
   useEffect(() => {
     let active = true;
-
-    const refreshLocalState = () => {
-      void listStoredLocalNeuralVoices().then((ids) => {
-        if (active) setStoredLocalVoices(ids);
-      });
-      void getCachedAudioStats().then((stats) => {
-        if (active) setAudioCacheStats(stats);
-      });
-      void isLexiconCachedOffline().then((ready) => {
-        if (active) setLexiconOfflineReady(ready);
-      });
-    };
-
-    refreshLocalState();
-    const unsubStorage = subscribeLocalNeuralStorage(refreshLocalState);
-
+    void Promise.all([getCachedAudioStats(), isLexiconCachedOffline()]).then(
+      ([stats, cached]) => {
+        if (!active) return;
+        setAudioCacheStats(stats);
+        setLexiconOfflineReady(cached);
+      }
+    );
     return () => {
       active = false;
-      unsubStorage();
+    };
+  }, [settings.ttsEngine, settings.ttsVoice]);
+
+  // Track installed Piper neural voices (for live summaries & Turkish voice status)
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      void listStoredLocalNeuralVoices()
+        .then((ids) => {
+          if (active) setStoredLocalVoices(ids);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    const unsub = subscribeLocalNeuralStorage(refresh);
+    return () => {
+      active = false;
+      unsub();
     };
   }, []);
 
+  const handleClearAudioCache = async () => {
+    await clearCachedAudio();
+    const nextStats = await getCachedAudioStats();
+    if (mountedRef.current) {
+      setAudioCacheStats(nextStats);
+    }
+    toast.success("Ses önbelleği temizlendi.");
+  };
+
+  // Subscribe to browser SpeechSynthesis voice list updates
+  useEffect(() => {
+    const refresh = () => {
+      setBrowserVoices(listBrowserEnglishVoices(settings.accent));
+    };
+    refresh();
+    const unsub = subscribeSpeechVoices(refresh);
+    return () => {
+      unsub();
+    };
+  }, [settings.accent]);
+
+  // Escape key: pop subcategory first -> clear search -> close sheet
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      if (canGoBack) {
+        navigateBack();
+      } else if (searchQuery.trim().length > 0) {
+        setSearchQuery("");
+      } else {
+        stopSpeech();
         onClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [canGoBack, navigateBack, onClose, searchQuery]);
 
-  const handleSelectEngine = (nextEngine: TtsEngineId) => {
-    if (nextEngine === settings.ttsEngine) return;
+  const deckMeta = activeDeck ? getDeckMeta(activeDeck) : null;
+  const deckSections = useMemo(
+    () => (bundle && activeDeck ? getDeckSections(bundle, activeDeck) : []),
+    [bundle, activeDeck]
+  );
+  const isCefrDeck = Boolean(
+    activeDeck && ["A1", "A2", "B1", "B2", "C1", "C2"].includes(activeDeck)
+  );
+
+  const progressStats = useMemo(
+    () => computeSettingsProgressStats(progress),
+    [progress]
+  );
+  const totalLexiconCount = bundle?.items.length ?? 9452;
+
+  const summaries = useMemo(
+    () =>
+      buildSettingsCategorySummaries({
+        settings,
+        activeDeck,
+        storedLocalVoices,
+        lexiconOfflineReady,
+        audioCacheCount: audioCacheStats.count,
+        audioCacheBytes: audioCacheStats.bytes,
+        knownCount: progressStats.knownCount,
+        unknownCount: progressStats.unknownCount,
+      }),
+    [
+      activeDeck,
+      audioCacheStats.bytes,
+      audioCacheStats.count,
+      lexiconOfflineReady,
+      progressStats.knownCount,
+      progressStats.unknownCount,
+      settings,
+      storedLocalVoices,
+    ]
+  );
+
+  const searchResults = useMemo(
+    () => searchSettingsEntries(searchQuery, Boolean(activeDeck && deckMeta)),
+    [activeDeck, deckMeta, searchQuery]
+  );
+
+  // Audio helpers
+  const activeEngine: TtsEngineId = settings.ttsEngine;
+  const isLocalNeuralEngine = activeEngine === "local-neural";
+  const effectiveBrowserVoice = resolveVoiceForEngine(
+    "browser",
+    settings.ttsVoice
+  );
+
+  const handleEngineChange = (nextEngine: TtsEngineId) => {
+    if (nextEngine === activeEngine) return;
     stopSpeech();
     setBrowserPreviewState("idle");
+
+    if (nextEngine === "local-neural" && !localNeuralSupported) {
+      toast.error(
+        "Bu tarayıcı yerel nöral ses (WebAssembly/OPFS) desteklemiyor."
+      );
+      return;
+    }
+
+    const nextVoice =
+      nextEngine === "local-neural"
+        ? resolveVoiceForEngine("local-neural", settings.ttsVoice)
+        : getDefaultVoiceForEngine("browser");
+
     onUpdateSettings({
       ttsEngine: nextEngine,
-      ttsVoice: getDefaultVoiceForEngine(nextEngine),
+      ttsVoice: nextVoice,
     });
   };
 
-  const handleClearAudioCache = async () => {
-    await clearCachedAudio();
-    if (mountedRef.current) {
-      setAudioCacheStats({ count: 0, bytes: 0 });
-    }
-    toast.success("Ses önbelleği temizlendi.");
+  const handleAccentChange = (nextAccent: "en-US" | "en-GB") => {
+    if (nextAccent === settings.accent) return;
+    stopSpeech();
+    setBrowserPreviewState("idle");
+    const nextVoice =
+      activeEngine === "local-neural"
+        ? resolveVoiceForAccentSwitch(
+            settings.ttsVoice,
+            nextAccent,
+            storedLocalVoices
+          )
+        : "auto";
+    onUpdateSettings({
+      accent: nextAccent,
+      ttsVoice: nextVoice,
+    });
   };
 
-  const handlePreviewBrowserVoice = () => {
+  const handleBrowserPreview = () => {
+    unlockAudioPlayback();
     if (browserPreviewState !== "idle") {
       stopSpeech();
       setBrowserPreviewState("idle");
       return;
     }
-
-    unlockAudioPlayback();
+    setBrowserPreviewState("loading");
     const started = speakText(TTS_PREVIEW_SINGLE_TEXT, {
+      engine: "browser",
+      voice: effectiveBrowserVoice,
       accent: settings.accent,
       rate: settings.rate,
-      engine: "browser",
-      voice: settings.ttsVoice,
       strict: true,
-      onLoading: () => {
-        if (mountedRef.current) {
-          setBrowserPreviewState("loading");
-        }
-      },
       onStart: () => {
-        if (mountedRef.current) {
-          setBrowserPreviewState("playing");
-        }
+        if (mountedRef.current) setBrowserPreviewState("playing");
       },
       onEnd: () => {
-        if (mountedRef.current) {
-          setBrowserPreviewState("idle");
-        }
+        if (mountedRef.current) setBrowserPreviewState("idle");
       },
-      onError: (message) => {
-        if (mountedRef.current) {
-          setBrowserPreviewState("idle");
-        }
-        toast.error(message);
+      onCancel: () => {
+        if (mountedRef.current) setBrowserPreviewState("idle");
+      },
+      onError: (msg) => {
+        if (mountedRef.current) setBrowserPreviewState("idle");
+        if (msg) toast.error(msg);
       },
     });
-
-    if (started) {
-      setBrowserPreviewState((prev) => (prev === "idle" ? "playing" : prev));
-    } else {
+    if (!started && mountedRef.current) {
       setBrowserPreviewState("idle");
+      toast.error("Bu tarayıcıda seslendirme başlatılamadı.");
     }
   };
 
-  const handleOpenTurkishVoicesInManager = () => {
-    if (settings.ttsEngine !== "local-neural") {
-      onUpdateSettings({ ttsEngine: "local-neural" });
-    }
-    setVoiceManagerTab("tr");
-    requestAnimationFrame(() => {
-      voiceManagerAnchorRef.current?.scrollIntoView({
-        behavior: "smooth",
-        block: "nearest",
-      });
-    });
-  };
-
-  const storedTurkishVoices = storedLocalVoices.filter((id) =>
-    id.startsWith("tr_TR-")
+  const storedTurkishVoices = useMemo(
+    () =>
+      storedLocalVoices.filter(
+        (id) => getLocalNeuralVoiceMeta(id)?.lang === "tr-TR"
+      ),
+    [storedLocalVoices]
   );
-  const resolvedTurkishId = resolveLocalNeuralTurkishVoiceId(
-    settings.ttsTurkishVoice,
-    storedTurkishVoices
-  );
-  const resolvedTurkishMeta = getLocalNeuralVoiceMeta(resolvedTurkishId);
-  const isTurkishVoiceStored = storedTurkishVoices.includes(resolvedTurkishId);
+  const resolvedTrNeuralId =
+    storedTurkishVoices.length > 0
+      ? resolveLocalNeuralTurkishVoiceId(
+          settings.ttsTurkishVoice,
+          storedTurkishVoices
+        )
+      : null;
+  const activeTrNeuralMeta = resolvedTrNeuralId
+    ? getLocalNeuralVoiceMeta(resolvedTrNeuralId)
+    : null;
+  const usingTrNeuralInListening =
+    isLocalNeuralEngine && Boolean(activeTrNeuralMeta);
+  const trStatusText = usingTrNeuralInListening
+    ? `${activeTrNeuralMeta!.label} (Nöral Türkçe · Çevrimdışı)`
+    : activeTrNeuralMeta
+      ? `Cihaz sesi (${activeTrNeuralMeta.label} indirili — Nöral motora geçin)`
+      : "Cihaz sesi (Türkçe AI sesi indirilmedi)";
 
-  const resolvedBrowserVoice = resolveVoiceForEngine(
-    "browser",
-    settings.ttsVoice
+  const drillVariants = computeSettingsDrillVariants(
+    nav.direction,
+    Boolean(prefersReducedMotion)
   );
-  const activeEngineMeta = TTS_ENGINES.find((e) => e.id === settings.ttsEngine);
-
-  const deckSections =
-    bundle && activeDeck && activeDeck !== "WEAK"
-      ? getDeckSections(bundle, activeDeck)
-      : [];
-  const isCefrDeck =
-    activeDeck !== null &&
-    activeDeck !== "WEAK" &&
-    activeDeck !== "PV" &&
-    activeDeck !== "GK" &&
-    activeDeck !== "ED";
-  const deckMeta = activeDeck ? getDeckMeta(activeDeck) : null;
 
   return (
     <m.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      transition={{ duration: 0.18 }}
-      className="fixed inset-0 z-[130] flex items-end justify-center bg-black/45 md:items-stretch md:justify-end md:bg-black/40 md:backdrop-blur-[6px]"
-      onClick={onClose}
+      transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+      className="fixed inset-0 z-[130] flex items-end justify-center bg-black/50 p-0 backdrop-blur-[4px] sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settings-sheet-title"
+      onClick={() => {
+        stopSpeech();
+        onClose();
+      }}
     >
       <m.div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Ayarlar"
         data-testid="settings-sheet"
-        initial={isMobileViewport ? { opacity: 0, y: 44 } : { opacity: 0, x: 40 }}
-        animate={{ opacity: 1, y: 0, x: 0 }}
-        exit={isMobileViewport ? { opacity: 0, y: 36 } : { opacity: 0, x: 32 }}
+        initial={{ y: 36, opacity: 0, scale: 0.985 }}
+        animate={{ y: 0, opacity: 1, scale: 1 }}
+        exit={{ y: 28, opacity: 0, scale: 0.985 }}
         transition={SPRING_SHEET}
-        drag={isMobileViewport ? "y" : false}
+        drag="y"
         dragControls={dragControls}
         dragListener={false}
         dragConstraints={{ top: 0, bottom: 0 }}
-        dragElastic={{ top: 0.05, bottom: 0.48 }}
-        onDragEnd={handleSheetDragEnd}
-        onClick={(event) => event.stopPropagation()}
-        className="glass-sheet flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-[30px] md:h-full md:max-h-none md:w-[412px] md:rounded-l-[28px] md:rounded-tr-none"
+        dragElastic={{ top: 0, bottom: 0.45 }}
+        onDragEnd={handleDragEnd}
+        className="glass-sheet flex max-h-[88dvh] w-full max-w-[540px] flex-col overflow-hidden rounded-t-3xl sm:max-h-[84dvh] sm:rounded-3xl"
+        onClick={(e) => e.stopPropagation()}
       >
-        {/* Sürüklenebilir başlık ve tutamaç */}
+        {/* Mobile grab handle */}
         <div
-          onPointerDown={(event) => {
-            if (isMobileViewport) {
-              dragControls.start(event);
-            }
-          }}
-          className="shrink-0 touch-none md:touch-auto"
+          onPointerDown={(e) => dragControls.start(e)}
+          className="flex cursor-grab justify-center pt-2.5 pb-1 active:cursor-grabbing sm:hidden touch-none"
         >
-          <div
-            aria-hidden="true"
-            className="mx-auto mt-2.5 h-1.5 w-11 shrink-0 rounded-full bg-foreground/20 md:hidden"
-          />
-          <div className="flex h-14 shrink-0 items-center justify-between border-b border-border/75 px-5">
-            <h2 className="text-[17px] font-semibold tracking-tight text-foreground">
-              Ayarlar
-            </h2>
-            <m.button
-              type="button"
-              whileTap={{ scale: 0.9 }}
-              transition={SPRING_BUTTON}
-              data-testid="settings-close-btn"
-              onClick={onClose}
-              aria-label="Ayarları kapat"
-              className="glass-control inline-flex h-10 w-10 min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
-            >
-              <X className="h-4.5 w-4.5" aria-hidden="true" />
-            </m.button>
-          </div>
+          <span className="h-1 w-10 rounded-full bg-foreground/20" />
         </div>
 
-        {/* İçerik */}
-        <div className="app-scroll min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-y-contain px-5 py-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-          {/* Görünüm (Tema: Sistem / Açık / Koyu) */}
-          <section className="space-y-3">
-            <h3 className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
-              Görünüm
-            </h3>
-            <div
-              role="radiogroup"
-              aria-label="Tema seçimi"
-              className="glass-track relative grid grid-cols-3 gap-1 rounded-2xl p-1 text-xs"
+        {/* Dynamic Sticky Navigation Header */}
+        <div
+          onPointerDown={(e) => dragControls.start(e)}
+          className="relative flex min-h-[56px] shrink-0 items-center justify-between gap-2 border-b border-border/70 px-4 py-2 sm:px-5"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <AnimatePresence mode="wait" initial={false}>
+              {canGoBack ? (
+                <m.button
+                  key={`back-${backLabel}`}
+                  type="button"
+                  data-testid="settings-back-btn"
+                  aria-label={`${backLabel} ekranına dön`}
+                  initial={{ opacity: 0, x: -8 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -6 }}
+                  transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={navigateBack}
+                  className="-ml-1.5 inline-flex min-h-[44px] shrink-0 items-center gap-0.5 rounded-xl px-2 text-sm font-medium text-foreground transition-colors hover:bg-foreground/[0.06] active:scale-[0.97]"
+                >
+                  <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+                  <span>{backLabel}</span>
+                </m.button>
+              ) : null}
+            </AnimatePresence>
+
+            <AnimatePresence mode="wait" initial={false}>
+              <m.h2
+                key={`title-${currentRoute}`}
+                id="settings-sheet-title"
+                initial={{
+                  opacity: 0,
+                  x: prefersReducedMotion ? 0 : nav.direction * 10,
+                }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{
+                  opacity: 0,
+                  x: prefersReducedMotion ? 0 : nav.direction * -8,
+                }}
+                transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
+                className={cn(
+                  "truncate font-semibold tracking-tight text-foreground",
+                  canGoBack ? "text-base" : "text-lg"
+                )}
+              >
+                {canGoBack ? routeTitle : "Ayarlar"}
+              </m.h2>
+            </AnimatePresence>
+          </div>
+
+          <m.button
+            type="button"
+            data-testid="settings-close-btn"
+            whileTap={{ scale: 0.92 }}
+            transition={SPRING_BUTTON}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => {
+              stopSpeech();
+              onClose();
+            }}
+            aria-label="Ayarları kapat"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+          >
+            <X className="h-5 w-5" />
+          </m.button>
+        </div>
+
+        {/* Animated Drill-Down Body */}
+        <div
+          ref={scrollRef}
+          className="relative flex-1 overflow-x-hidden overflow-y-auto px-4 pt-3.5 pb-6 sm:px-5"
+        >
+          <AnimatePresence
+            mode="popLayout"
+            initial={false}
+            custom={nav.direction}
+          >
+            <m.div
+              key={currentRoute}
+              custom={nav.direction}
+              initial={drillVariants.initial}
+              animate={{
+                ...drillVariants.animate,
+                transition: SPRING_SETTINGS_DRILL,
+              }}
+              exit={{
+                ...drillVariants.exit,
+                transition: { duration: 0.14, ease: EASE_OUT_EXPO },
+              }}
+              className="w-full"
             >
-              {(
-                [
-                  { id: "system", label: "Sistem", Icon: Monitor },
-                  { id: "light", label: "Açık", Icon: Sun },
-                  { id: "dark", label: "Koyu", Icon: Moon },
-                ] as const
-              ).map(({ id, label, Icon }) => {
-                const active = settings.theme === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    data-testid={`setting-theme-${id}`}
-                    onClick={() => onUpdateSettings({ theme: id })}
-                    className={cn(
-                      "relative z-10 inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl px-2 font-medium whitespace-nowrap transition-colors touch-manipulation select-none",
-                      active
-                        ? "text-foreground"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {active ? (
-                      <m.span
-                        layoutId="setting-theme-pill"
-                        transition={SPRING_TAB}
-                        className="absolute inset-0 -z-10 rounded-xl bg-background/95 shadow-xs ring-1 ring-border/90 dark:bg-white/12 dark:ring-white/14"
-                      />
-                    ) : null}
-                    <Icon
-                      className={cn(
-                        "h-3.5 w-3.5 shrink-0",
-                        active && "text-amber-600 dark:text-amber-300"
-                      )}
+              {/* ================= ROOT MENU ================= */}
+              {currentRoute === "root" ? (
+                <div className="space-y-4">
+                  {/* Compact instant search bar */}
+                  <div className="relative">
+                    <Search
+                      className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground"
                       aria-hidden="true"
                     />
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* Ses */}
-          <section className="space-y-4 border-t border-border/70 pt-4">
-            <h3 className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
-              Ses
-            </h3>
-
-            {/* Çevrimdışı Ses Motoru Seçimi (yalnızca internetsiz & anahtarsız 2 motor) */}
-            <div className="space-y-2">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-sm text-foreground">Ses motoru</span>
-                {activeEngineMeta ? (
-                  <span className="font-mono text-[11px] text-muted-foreground">
-                    {activeEngineMeta.shortBadge}
-                  </span>
-                ) : null}
-              </div>
-
-              <div
-                role="radiogroup"
-                aria-label="Ses motoru"
-                className="grid grid-cols-2 gap-2"
-              >
-                {TTS_ENGINES.map((engine) => {
-                  const selected = settings.ttsEngine === engine.id;
-                  return (
-                    <button
-                      key={engine.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      data-testid={`setting-tts-engine-${engine.id}`}
-                      onClick={() => handleSelectEngine(engine.id)}
-                      className={cn(
-                        "flex min-h-[76px] flex-col items-start justify-between rounded-2xl border px-3.5 py-2.5 text-left transition-all touch-manipulation active:scale-[0.985]",
-                        selected
-                          ? "border-amber-500/65 bg-amber-500/14 text-foreground shadow-xs"
-                          : "glass-panel text-foreground/90 hover:border-foreground/20"
-                      )}
-                    >
-                      <div className="flex w-full items-center justify-between gap-1.5">
-                        <span className="text-[13px] font-semibold leading-tight">
-                          {engine.label}
-                        </span>
-                        {engine.id === "local-neural" ? (
-                          <WifiOff
-                            className={cn(
-                              "h-3.5 w-3.5 shrink-0",
-                              storedLocalVoices.length > 0
-                                ? "text-emerald-600 dark:text-emerald-400"
-                                : "text-muted-foreground/75"
-                            )}
-                            aria-hidden="true"
-                          />
-                        ) : null}
-                      </div>
-                      <span className="mt-1 text-[11px] leading-snug text-muted-foreground">
-                        {engine.description}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Nöral Çevrimdışı için tam Ses Yönetimi / Cihaz Sesi için ses seçici */}
-            <div ref={voiceManagerAnchorRef}>
-              {settings.ttsEngine === "local-neural" ? (
-                <VoiceManager
-                  activeTab={voiceManagerTab}
-                  onTabChange={setVoiceManagerTab}
-                  activeEnglishVoice={settings.ttsVoice}
-                  activeTurkishVoice={settings.ttsTurkishVoice}
-                  accent={settings.accent}
-                  storedVoices={storedLocalVoices}
-                  onStoredVoicesChange={setStoredLocalVoices}
-                  onSelectEnglishVoice={(voiceId, nextAccent) => {
-                    stopSpeech();
-                    onUpdateSettings({
-                      ttsVoice: voiceId,
-                      accent: nextAccent,
-                    });
-                  }}
-                  onSelectTurkishVoice={(voiceId) => {
-                    stopSpeech();
-                    onUpdateSettings({ ttsTurkishVoice: voiceId });
-                  }}
-                  isOnline={isOnline}
-                  isSupported={localNeuralSupported}
-                />
-              ) : (
-                <div className="space-y-2">
-                  <label
-                    htmlFor="tts-voice-select"
-                    className="block text-sm text-foreground"
-                  >
-                    Cihaz sesi
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <select
-                      id="tts-voice-select"
-                      data-testid="setting-tts-voice"
-                      value={resolvedBrowserVoice}
-                      onChange={(event) => {
-                        stopSpeech();
-                        setBrowserPreviewState("idle");
-                        onUpdateSettings({ ttsVoice: event.target.value });
-                      }}
-                      className="glass-control h-11 min-h-[44px] min-w-0 flex-1 rounded-2xl px-3.5 text-sm text-foreground outline-none focus-visible:border-amber-500/80"
-                    >
-                      <option
-                        value="auto"
-                        className="bg-background text-foreground"
-                      >
-                        Otomatik (en doğal ses)
-                      </option>
-                      {browserVoices.map((voice) => (
-                        <option
-                          key={voice.name}
-                          value={voice.name}
-                          className="bg-background text-foreground"
-                        >
-                          {voice.name} ({voice.lang})
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      data-testid="setting-tts-preview-btn"
-                      onClick={handlePreviewBrowserVoice}
-                      aria-busy={browserPreviewState === "loading"}
-                      className={cn(
-                        "inline-flex h-11 min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-2xl px-3.5 text-xs font-medium whitespace-nowrap transition-colors touch-manipulation active:scale-95",
-                        browserPreviewState !== "idle"
-                          ? "border border-amber-500/65 bg-amber-500/16 text-amber-800 dark:text-amber-300"
-                          : "glass-control text-foreground"
-                      )}
-                    >
-                      {browserPreviewState === "loading" ? (
-                        <Loader2
-                          className="h-3.5 w-3.5 animate-spin"
-                          aria-hidden="true"
-                        />
-                      ) : browserPreviewState === "playing" ? (
-                        <>
-                          <Square
-                            className="h-3.5 w-3.5 fill-current"
-                            aria-hidden="true"
-                          />
-                          <span>Durdur</span>
-                        </>
-                      ) : (
-                        <>
-                          <Volume2 className="h-4 w-4" aria-hidden="true" />
-                          <span>Sesi dene</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-sm text-foreground">Aksan</span>
-              <div className="glass-track relative inline-flex rounded-2xl p-1 font-mono text-xs">
-                {(
-                  [
-                    { id: "en-US" as const, label: "US" },
-                    { id: "en-GB" as const, label: "UK" },
-                  ] as const
-                ).map((opt) => {
-                  const active = settings.accent === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => onUpdateSettings({ accent: opt.id })}
-                      aria-pressed={active}
-                      className={cn(
-                        "relative z-10 min-h-[36px] min-w-[48px] rounded-xl px-3 font-medium transition-colors",
-                        active
-                          ? "text-foreground"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      {active ? (
-                        <m.span
-                          layoutId="setting-accent-pill"
-                          transition={SPRING_TAB}
-                          className="absolute inset-0 -z-10 rounded-xl bg-background/95 shadow-xs ring-1 ring-border/90 dark:bg-white/12 dark:ring-white/12"
-                        />
-                      ) : null}
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm text-foreground">Dinleme hızı</span>
-                <div className="glass-track relative inline-flex rounded-2xl p-1 font-mono text-xs">
-                  {(
-                    [
-                      { value: 0.75 as const, label: "0.75×" },
-                      { value: 1 as const, label: "1×" },
-                    ] as const
-                  ).map((opt) => {
-                    const active = settings.rate === opt.value;
-                    return (
+                    <input
+                      type="text"
+                      role="searchbox"
+                      inputMode="search"
+                      enterKeyHint="search"
+                      autoComplete="off"
+                      data-testid="settings-search-input"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Ayarlarda ara (tema, türkçe ses, hız...)"
+                      aria-label="Ayarlarda ara"
+                      className="min-h-[44px] w-full rounded-2xl border border-border/75 bg-background/65 pr-10 pl-10 text-sm text-foreground placeholder:text-muted-foreground/80 transition-colors focus:border-foreground/40 focus:bg-background/90 focus:outline-none"
+                    />
+                    {searchQuery.length > 0 ? (
                       <button
-                        key={opt.value}
                         type="button"
-                        onClick={() => onUpdateSettings({ rate: opt.value })}
-                        aria-pressed={active}
-                        className={cn(
-                          "relative z-10 min-h-[36px] min-w-[54px] rounded-xl px-3 font-medium transition-colors",
-                          active
-                            ? "text-foreground"
-                            : "text-muted-foreground hover:text-foreground"
-                        )}
+                        onClick={() => setSearchQuery("")}
+                        aria-label="Aramayı temizle"
+                        className="absolute top-1/2 right-1.5 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
                       >
-                        {active ? (
-                          <m.span
-                            layoutId="setting-rate-pill"
-                            transition={SPRING_TAB}
-                            className="absolute inset-0 -z-10 rounded-xl bg-background/95 shadow-xs ring-1 ring-border/90 dark:bg-white/12 dark:ring-white/12"
-                          />
-                        ) : null}
-                        {opt.label}
+                        <X className="h-4 w-4" />
                       </button>
-                    );
-                  })}
-                </div>
-              </div>
-              <p className="text-[11px] leading-snug text-muted-foreground">
-                Karttaki hoparlör simgesi her dokunuşta otomatik olarak normal ve
-                yavaş telaffuz arasında geçiş yapar.
-              </p>
-            </div>
+                    ) : null}
+                  </div>
 
-            <ToggleRow
-              label="Otomatik seslendir"
-              description="Kart gelince kelimeyi okur"
-              checked={settings.autoSpeak}
-              onChange={(autoSpeak) => onUpdateSettings({ autoSpeak })}
-              testId="setting-auto-speak"
-            />
-
-            <div className="border-t border-border/60 pt-1">
-              <ToggleRow
-                label="Dinleme modu"
-                description="İngilizce kelime → Türkçe anlam → İngilizce cümle"
-                checked={settings.listeningMode}
-                onChange={(listeningMode) =>
-                  onUpdateSettings({ listeningMode })
-                }
-                testId="setting-listening-mode"
-              />
-
-              <AnimatePresence initial={false}>
-                {settings.listeningMode ? (
-                  <m.div
-                    key="listening-options-panel"
-                    initial={{ opacity: 0, y: -6, scale: 0.985 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -6, scale: 0.985 }}
-                    transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
-                    data-testid="setting-listening-options"
-                    className="mt-1 space-y-2.5 rounded-xl border border-border/70 bg-background/60 px-3.5 py-3"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-sm text-foreground">Bekleme süresi</span>
-                      <div className="relative inline-flex rounded-xl border border-border bg-muted/60 p-0.5 font-mono text-xs">
-                        {([2, 3, 4] as const).map((sec) => {
-                          const active = settings.listeningPauseSec === sec;
+                  {/* Instant Search Results OR Categorized Root List */}
+                  {searchQuery.trim().length > 0 ? (
+                    <div
+                      data-testid="settings-search-results"
+                      className="overflow-hidden rounded-2xl border border-border/75 bg-background/55 divide-y divide-border/55"
+                    >
+                      {searchResults.length > 0 ? (
+                        searchResults.map((entry) => {
+                          const cat = SETTINGS_CATEGORIES[entry.category];
+                          const { Icon, iconBoxClass } =
+                            CATEGORY_VISUALS[entry.category];
                           return (
                             <button
-                              key={sec}
+                              key={entry.id}
                               type="button"
-                              data-testid={`setting-pause-${sec}`}
+                              data-testid={`settings-search-hit-${entry.id}`}
                               onClick={() =>
-                                onUpdateSettings({ listeningPauseSec: sec })
+                                navigateToCategory(entry.category, {
+                                  voiceTab: entry.voiceTab,
+                                })
                               }
-                              aria-pressed={active}
+                              className="group flex min-h-[60px] w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.035] active:bg-foreground/[0.06] touch-manipulation"
+                            >
+                              <span
+                                className={cn(
+                                  "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl",
+                                  iconBoxClass
+                                )}
+                              >
+                                <Icon className="h-4 w-4" aria-hidden="true" />
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-sm font-medium text-foreground">
+                                  {entry.label}
+                                </div>
+                                <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                                  {cat.title} · {entry.subtitle}
+                                </div>
+                              </div>
+                              <ChevronRight
+                                className="h-4 w-4 shrink-0 text-muted-foreground/75 transition-transform duration-150 group-hover:translate-x-0.5"
+                                aria-hidden="true"
+                              />
+                            </button>
+                          );
+                        })
+                      ) : (
+                        <div className="px-4 py-8 text-center">
+                          <p className="text-sm font-medium text-foreground">
+                            Eşleşen ayar bulunamadı
+                          </p>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            “Tema”, “Türkçe ses”, “hız” veya “sıfırla” gibi bir
+                            kelime deneyin.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      {/* Contextual Active Deck Row (only when studying a deck) */}
+                      {activeDeck && deckMeta ? (
+                        <div className="overflow-hidden rounded-2xl border border-amber-500/35 bg-amber-500/[0.05] dark:border-amber-400/30 dark:bg-amber-400/[0.06]">
+                          <button
+                            type="button"
+                            data-testid="settings-category-deck"
+                            onClick={() => navigateToCategory("deck")}
+                            className="group flex min-h-[64px] w-full items-center gap-3.5 px-3.5 py-3 text-left transition-colors hover:bg-amber-500/[0.06] active:scale-[0.99] touch-manipulation"
+                          >
+                            <span
                               className={cn(
-                                "relative z-10 min-h-[34px] min-w-[44px] rounded-lg px-2.5 font-medium whitespace-nowrap transition-colors",
+                                "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+                                CATEGORY_VISUALS.deck.iconBoxClass
+                              )}
+                            >
+                              <Compass
+                                className="h-5 w-5"
+                                aria-hidden="true"
+                              />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <span className="truncate text-sm font-semibold text-foreground">
+                                  Aktif Deste · {deckMeta.shortLabel}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                                {deckMeta.label} ·{" "}
+                                {settings.order === "shuffle"
+                                  ? "Karışık sıra"
+                                  : "Sıralı akış"}
+                              </div>
+                            </div>
+                            <ChevronRight
+                              className="h-4.5 w-4.5 shrink-0 text-amber-700/80 transition-transform duration-150 group-hover:translate-x-0.5 dark:text-amber-300/80"
+                              aria-hidden="true"
+                            />
+                          </button>
+                        </div>
+                      ) : null}
+
+                      {/* Main 5 Categorized Drill-Down Rows */}
+                      <div className="overflow-hidden rounded-2xl border border-border/75 bg-background/55 divide-y divide-border/55">
+                        {MAIN_SETTINGS_CATEGORY_ORDER.map((categoryId) => {
+                          const meta = SETTINGS_CATEGORIES[categoryId];
+                          const { Icon, iconBoxClass } =
+                            CATEGORY_VISUALS[categoryId];
+                          const summary = summaries[categoryId];
+                          const highlightListening =
+                            categoryId === "listening" &&
+                            settings.listeningMode;
+
+                          return (
+                            <button
+                              key={categoryId}
+                              type="button"
+                              data-testid={`settings-category-${categoryId}`}
+                              onClick={() => navigateToCategory(categoryId)}
+                              className="group flex min-h-[66px] w-full items-center gap-3.5 px-3.5 py-3 text-left transition-colors hover:bg-foreground/[0.03] active:bg-foreground/[0.055] touch-manipulation"
+                            >
+                              <span
+                                className={cn(
+                                  "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-transform duration-150 group-hover:scale-[1.03]",
+                                  iconBoxClass
+                                )}
+                              >
+                                <Icon
+                                  className="h-5 w-5"
+                                  aria-hidden="true"
+                                />
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-[15px] font-semibold tracking-tight text-foreground">
+                                  {meta.title}
+                                </div>
+                                <div
+                                  className={cn(
+                                    "mt-0.5 truncate text-xs",
+                                    highlightListening
+                                      ? "font-medium text-emerald-700 dark:text-emerald-300"
+                                      : "text-muted-foreground"
+                                  )}
+                                >
+                                  {summary}
+                                </div>
+                              </div>
+                              <ChevronRight
+                                className="h-4.5 w-4.5 shrink-0 text-muted-foreground/70 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
+                                aria-hidden="true"
+                              />
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Subtle attribution footer */}
+                      <p className="pt-1 text-center text-[11px] text-muted-foreground/80">
+                        CEFR-J v1.6 · Octanove C1/C2 (CC BY-SA 4.0) · %100
+                        Çevrimdışı
+                      </p>
+                    </>
+                  )}
+                </div>
+              ) : null}
+
+              {/* ================= SUBPAGE: GENEL & GÖRÜNÜM ================= */}
+              {currentRoute === "general" ? (
+                <div
+                  data-testid="settings-panel-general"
+                  className="space-y-5"
+                >
+                  {/* Theme selector */}
+                  <section className="space-y-2.5">
+                    <h3 className="px-1 text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                      Tema
+                    </h3>
+                    <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-border/75 bg-background/60 p-1.5">
+                      {(
+                        [
+                          { id: "system", label: "Sistem", Icon: Monitor },
+                          { id: "light", label: "Açık", Icon: Sun },
+                          { id: "dark", label: "Koyu", Icon: Moon },
+                        ] as const
+                      ).map(({ id, label, Icon }) => {
+                        const active = settings.theme === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            data-testid={`setting-theme-${id}`}
+                            aria-pressed={active}
+                            onClick={() => onUpdateSettings({ theme: id })}
+                            className={cn(
+                              "relative flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-sm font-medium transition-colors touch-manipulation",
+                              active
+                                ? "text-foreground"
+                                : "text-muted-foreground hover:text-foreground"
+                            )}
+                          >
+                            {active ? (
+                              <m.span
+                                layoutId="settings-theme-active-bg"
+                                transition={SPRING_TAB}
+                                className="absolute inset-0 rounded-xl border border-border bg-card shadow-xs"
+                              />
+                            ) : null}
+                            <Icon
+                              className="relative z-10 h-4 w-4 shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span className="relative z-10">{label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  {/* Örnek cümle düzeni */}
+                  <section className="space-y-2.5">
+                    <div className="px-1">
+                      <h3 className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                        Örnek cümle düzeni
+                      </h3>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Arka yüzde birden fazla örnek cümlenin nasıl
+                        gösterileceğini belirler.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border/75 bg-background/60 p-1.5">
+                      {(
+                        [
+                          {
+                            id: "carousel",
+                            label: "Yatay slayt",
+                            testId: "setting-layout-carousel",
+                          },
+                          {
+                            id: "list",
+                            label: "Dikey liste",
+                            testId: "setting-layout-list",
+                          },
+                        ] as const
+                      ).map((opt) => {
+                        const active = settings.exampleLayout === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            data-testid={opt.testId}
+                            aria-pressed={active}
+                            onClick={() =>
+                              onUpdateSettings({ exampleLayout: opt.id })
+                            }
+                            className={cn(
+                              "relative flex min-h-[44px] items-center justify-center rounded-xl px-3 text-sm font-medium transition-colors touch-manipulation",
+                              active
+                                ? "text-foreground"
+                                : "text-muted-foreground hover:text-foreground"
+                            )}
+                          >
+                            {active ? (
+                              <m.span
+                                layoutId="settings-layout-active-bg"
+                                transition={SPRING_TAB}
+                                className="absolute inset-0 rounded-xl border border-border bg-card shadow-xs"
+                              />
+                            ) : null}
+                            <span className="relative z-10">{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  {/* Cümle okuma rehberi */}
+                  <section className="space-y-2.5">
+                    <div className="px-1">
+                      <h3 className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                        Cümle okuma rehberi
+                      </h3>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Örnek cümlede kelime türü ve sesli okuma takibi görünümü.
+                      </p>
+                    </div>
+                    <div className="overflow-hidden rounded-2xl border border-border/75 bg-background/55 divide-y divide-border/55">
+                      {(
+                        [
+                          {
+                            id: "color-sync",
+                            label: "Renkli + Takip",
+                            desc: "Kalıp ve yapıları renklendir, okunan kelimeyi canlı takip et",
+                            testId: "setting-reading-color-sync",
+                          },
+                          {
+                            id: "sync-only",
+                            label: "Yalnızca takip",
+                            desc: "Sade metin görünümü, ses çalarken kelime takibi açık",
+                            testId: "setting-reading-sync-only",
+                          },
+                          {
+                            id: "off",
+                            label: "Kapalı",
+                            desc: "Yalın cümle metni (renk veya takip vurgusu yok)",
+                            testId: "setting-reading-off",
+                          },
+                        ] as const
+                      ).map((opt) => {
+                        const active = settings.sentenceReadingMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            data-testid={opt.testId}
+                            aria-pressed={active}
+                            onClick={() =>
+                              onUpdateSettings({
+                                sentenceReadingMode: opt.id,
+                              })
+                            }
+                            className={cn(
+                              "flex min-h-[56px] w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors touch-manipulation",
+                              active
+                                ? "bg-amber-500/[0.09] dark:bg-amber-400/[0.1]"
+                                : "hover:bg-foreground/[0.025]"
+                            )}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-sm font-medium text-foreground">
+                                {opt.label}
+                              </div>
+                              <div className="mt-0.5 text-xs text-muted-foreground">
+                                {opt.desc}
+                              </div>
+                            </div>
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors",
+                                active
+                                  ? "border-amber-500 bg-amber-500"
+                                  : "border-border"
+                              )}
+                            >
+                              {active ? (
+                                <span className="h-2 w-2 rounded-full bg-white" />
+                              ) : null}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  {/* Dokunsal titreşim (Haptic feedback) */}
+                  <section className="space-y-2.5">
+                    <h3 className="px-1 text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                      Dokunsal geri bildirim
+                    </h3>
+                    <div className="overflow-hidden rounded-2xl border border-border/75 bg-background/55">
+                      <ToggleRow
+                        label="Dokunsal titreşim"
+                        description="Kart kaydırma, sekme geçişi ve alıştırmalarda hafif titreşim"
+                        checked={settings.haptics}
+                        testId="setting-haptics-toggle"
+                        onChange={(next) => {
+                          onUpdateSettings({ haptics: next });
+                          if (next) {
+                            triggerHaptic("tap", true);
+                          }
+                        }}
+                      />
+                    </div>
+                  </section>
+                </div>
+              ) : null}
+
+              {/* ================= SUBPAGE: ÇALIŞMA & KARTLAR ================= */}
+              {currentRoute === "study" ? (
+                <div
+                  data-testid="settings-panel-study"
+                  className="space-y-5"
+                >
+                  {/* Kart yönü */}
+                  <section className="space-y-2.5">
+                    <h3 className="px-1 text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                      Kart yönü
+                    </h3>
+                    <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border/75 bg-background/60 p-1.5">
+                      {(
+                        [
+                          {
+                            id: "en-tr",
+                            label: "EN → TR",
+                            testId: "setting-dir-en-tr",
+                          },
+                          {
+                            id: "tr-en",
+                            label: "TR → EN",
+                            testId: "setting-dir-tr-en",
+                          },
+                        ] as const
+                      ).map((opt) => {
+                        const active = settings.direction === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            data-testid={opt.testId}
+                            aria-pressed={active}
+                            onClick={() =>
+                              onUpdateSettings({ direction: opt.id })
+                            }
+                            className={cn(
+                              "relative flex min-h-[44px] items-center justify-center rounded-xl px-3 text-sm font-medium transition-colors touch-manipulation",
+                              active
+                                ? "text-foreground"
+                                : "text-muted-foreground hover:text-foreground"
+                            )}
+                          >
+                            {active ? (
+                              <m.span
+                                layoutId="settings-dir-active-bg"
+                                transition={SPRING_TAB}
+                                className="absolute inset-0 rounded-xl border border-border bg-card shadow-xs"
+                              />
+                            ) : null}
+                            <span className="relative z-10">{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  {/* Kart sırası */}
+                  <section className="space-y-2.5">
+                    <h3 className="px-1 text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                      Kart sırası
+                    </h3>
+                    <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border/75 bg-background/60 p-1.5">
+                      {(
+                        [
+                          {
+                            id: "sequential",
+                            label: "Sıralı",
+                            testId: "setting-order-sequential",
+                          },
+                          {
+                            id: "shuffle",
+                            label: "Karışık",
+                            testId: "setting-order-shuffle",
+                          },
+                        ] as const
+                      ).map((opt) => {
+                        const active = settings.order === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            data-testid={opt.testId}
+                            aria-pressed={active}
+                            onClick={() => onUpdateSettings({ order: opt.id })}
+                            className={cn(
+                              "relative flex min-h-[44px] items-center justify-center rounded-xl px-3 text-sm font-medium transition-colors touch-manipulation",
+                              active
+                                ? "text-foreground"
+                                : "text-muted-foreground hover:text-foreground"
+                            )}
+                          >
+                            {active ? (
+                              <m.span
+                                layoutId="settings-order-active-bg"
+                                transition={SPRING_TAB}
+                                className="absolute inset-0 rounded-xl border border-border bg-card shadow-xs"
+                              />
+                            ) : null}
+                            <span className="relative z-10">{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  {/* Kart davranış anahtarları */}
+                  <section className="space-y-2.5">
+                    <h3 className="px-1 text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                      Kart akışı
+                    </h3>
+                    <div className="overflow-hidden rounded-2xl border border-border/75 bg-background/55 divide-y divide-border/55">
+                      <ToggleRow
+                        label="Anlamı hemen göster"
+                        description="Kart açıldığında Türkçe anlamı dokunmadan doğrudan göster"
+                        checked={settings.revealImmediate}
+                        onChange={(checked) =>
+                          onUpdateSettings({
+                            revealImmediate: checked,
+                          })
+                        }
+                        testId="setting-reveal-immediate"
+                      />
+                      <ToggleRow
+                        label="Bildiklerimi atla"
+                        description="Bildiğim olarak işaretlenen kelimeleri destede gizle"
+                        checked={settings.skipKnown}
+                        onChange={(checked) =>
+                          onUpdateSettings({ skipKnown: checked })
+                        }
+                        testId="setting-skip-known"
+                      />
+                    </div>
+                  </section>
+                </div>
+              ) : null}
+
+              {/* ================= SUBPAGE: SES & TELAFFUZ ================= */}
+              {currentRoute === "audio" ? (
+                <div
+                  data-testid="settings-panel-audio"
+                  className="space-y-5"
+                >
+                  {/* Ses motoru */}
+                  <section className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <h3 className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                        Ses motoru
+                      </h3>
+                      {!isOnline ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                          <WifiOff
+                            className="h-3 w-3 shrink-0"
+                            aria-hidden="true"
+                          />
+                          Çevrimdışı
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border/75 bg-background/60 p-1.5">
+                      {TTS_ENGINES.map((engine) => {
+                        const active = activeEngine === engine.id;
+                        const disabled =
+                          engine.id === "local-neural" && !localNeuralSupported;
+                        return (
+                          <button
+                            key={engine.id}
+                            type="button"
+                            disabled={disabled}
+                            data-testid={`setting-tts-engine-${engine.id}`}
+                            aria-pressed={active}
+                            onClick={() => handleEngineChange(engine.id)}
+                            className={cn(
+                              "relative flex min-h-[54px] flex-col items-start justify-center rounded-xl px-3 py-2 text-left transition-colors touch-manipulation",
+                              disabled && "cursor-not-allowed opacity-45",
+                              active
+                                ? "text-foreground"
+                                : "text-muted-foreground hover:text-foreground"
+                            )}
+                          >
+                            {active ? (
+                              <m.span
+                                layoutId="settings-tts-engine-active-bg"
+                                transition={SPRING_TAB}
+                                className="absolute inset-0 rounded-xl border border-border bg-card shadow-xs"
+                              />
+                            ) : null}
+                            <span className="relative z-10 text-xs font-semibold leading-tight text-foreground">
+                              {engine.label}
+                            </span>
+                            <span className="relative z-10 mt-0.5 text-[11px] leading-tight text-muted-foreground">
+                              {engine.id === "local-neural"
+                                ? "İndir & çevrimdışı"
+                                : "Tarayıcı / OS"}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  {/* Nöral Ses Yöneticisi veya Cihaz Sesi Seçici */}
+                  <section ref={voiceManagerAnchorRef} className="space-y-2">
+                    {isLocalNeuralEngine ? (
+                      <VoiceManager
+                        activeTab={voiceManagerTab}
+                        onTabChange={setVoiceManagerTab}
+                        activeEnglishVoice={settings.ttsVoice}
+                        activeTurkishVoice={settings.ttsTurkishVoice}
+                        accent={settings.accent}
+                        storedVoices={storedLocalVoices}
+                        onStoredVoicesChange={setStoredLocalVoices}
+                        onSelectEnglishVoice={(voiceId, accent) => {
+                          onUpdateSettings({
+                            ttsEngine: "local-neural",
+                            ttsVoice: voiceId,
+                            accent,
+                          });
+                        }}
+                        onSelectTurkishVoice={(voiceId) => {
+                          onUpdateSettings({
+                            ttsTurkishVoice: voiceId,
+                          });
+                        }}
+                        isOnline={isOnline}
+                        isSupported={localNeuralSupported}
+                      />
+                    ) : (
+                      <div className="space-y-2.5 rounded-2xl border border-border/75 bg-background/55 p-3.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor="tts-voice-select"
+                            className="text-xs font-medium text-muted-foreground"
+                          >
+                            Cihaz sesi ({settings.accent})
+                          </label>
+                          <span className="text-[11px] text-muted-foreground">
+                            {browserVoices.length > 0
+                              ? `${browserVoices.length} ses`
+                              : "Sistem varsayılanı"}
+                          </span>
+                        </div>
+                        <button
+                          id="tts-voice-select"
+                          type="button"
+                          data-testid="setting-tts-voice"
+                          onClick={() => {
+                            triggerHaptic("tap", settings.haptics);
+                            setVoicePickerOpen(true);
+                          }}
+                          className="glass-control flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl px-3 text-left text-sm text-foreground transition-colors active:scale-[0.99]"
+                        >
+                          <span className="min-w-0 flex-1 truncate">
+                            {effectiveBrowserVoice === "auto"
+                              ? "Otomatik (en doğal cihaz sesi)"
+                              : (() => {
+                                  const match = browserVoices.find(
+                                    (v) => v.name === effectiveBrowserVoice
+                                  );
+                                  return match
+                                    ? `${match.name} (${match.lang})`
+                                    : effectiveBrowserVoice;
+                                })()}
+                          </span>
+                          <ChevronDown
+                            className="h-4 w-4 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="setting-tts-preview-btn"
+                          onClick={handleBrowserPreview}
+                          className={cn(
+                            "flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border px-3 text-sm font-medium transition-colors active:scale-[0.985]",
+                            browserPreviewState !== "idle"
+                              ? "border-amber-500/60 bg-amber-500/15 text-foreground"
+                              : "border-border/80 bg-foreground/[0.04] text-foreground hover:bg-foreground/[0.08]"
+                          )}
+                        >
+                          {browserPreviewState === "loading" ? (
+                            <Loader2
+                              className="h-4 w-4 animate-spin"
+                              aria-hidden="true"
+                            />
+                          ) : browserPreviewState === "playing" ? (
+                            <Square
+                              className="h-3.5 w-3.5 fill-current"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Volume2 className="h-4 w-4" aria-hidden="true" />
+                          )}
+                          <span>
+                            {browserPreviewState === "loading"
+                              ? "Hazırlanıyor..."
+                              : browserPreviewState === "playing"
+                                ? "Durdur"
+                                : "Sesi dene"}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Aksan + Dinleme Hızı */}
+                  <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <h3 className="px-1 text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                        Aksan
+                      </h3>
+                      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border/75 bg-background/60 p-1.5">
+                        {(
+                          [
+                            { id: "en-US", label: "US" },
+                            { id: "en-GB", label: "UK" },
+                          ] as const
+                        ).map((opt) => {
+                          const active = settings.accent === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              data-testid={`setting-accent-${opt.id}`}
+                              aria-pressed={active}
+                              onClick={() => handleAccentChange(opt.id)}
+                              className={cn(
+                                "relative flex min-h-[42px] items-center justify-center rounded-xl px-3 text-sm font-medium transition-colors touch-manipulation",
                                 active
                                   ? "text-foreground"
                                   : "text-muted-foreground hover:text-foreground"
@@ -764,459 +1414,587 @@ function SettingsSheetContent({
                             >
                               {active ? (
                                 <m.span
-                                  layoutId="setting-pause-pill"
+                                  layoutId="settings-accent-active-bg"
                                   transition={SPRING_TAB}
-                                  className="absolute inset-0 -z-10 rounded-lg bg-card shadow-2xs"
+                                  className="absolute inset-0 rounded-xl border border-border bg-card shadow-xs"
                                 />
                               ) : null}
-                              {sec} sn
+                              <span className="relative z-10">{opt.label}</span>
                             </button>
                           );
                         })}
                       </div>
                     </div>
 
-                    <div className="divide-y divide-border/60 border-t border-border/60 pt-1">
-                      <ToggleRow
-                        label="Türkçe anlamı seslendir"
-                        description="Kelimenin ardından Türkçe karşılığını okur"
-                        checked={settings.listeningSpeakTurkish}
-                        onChange={(listeningSpeakTurkish) =>
-                          onUpdateSettings({ listeningSpeakTurkish })
-                        }
-                        testId="setting-listening-turkish"
-                      />
-                      <ToggleRow
-                        label="Örnek cümleyi oku"
-                        description="Türkçe anlamın ardından İngilizce cümleyi okur"
-                        checked={settings.listeningSpeakExample}
-                        onChange={(listeningSpeakExample) =>
-                          onUpdateSettings({ listeningSpeakExample })
-                        }
-                        testId="setting-listening-example"
-                      />
-                    </div>
-
-                    {settings.listeningSpeakTurkish ? (
-                      <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-xs">
-                        <span className="min-w-0 truncate text-muted-foreground">
-                          Türkçe ses:{" "}
-                          <strong className="font-medium text-foreground">
-                            {isTurkishVoiceStored && resolvedTurkishMeta
-                              ? `${resolvedTurkishMeta.shortName} (İnternetsiz)`
-                              : "Cihaz Sesi"}
-                          </strong>
-                        </span>
-                        <button
-                          type="button"
-                          data-testid="listening-manage-tr-voices-btn"
-                          onClick={handleOpenTurkishVoicesInManager}
-                          className="shrink-0 font-medium text-amber-700 underline-offset-2 hover:underline dark:text-amber-300"
-                        >
-                          {isTurkishVoiceStored ? "Değiştir" : "AI sesi indir"}
-                        </button>
+                    <div className="space-y-2">
+                      <h3 className="px-1 text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                        Dinleme hızı
+                      </h3>
+                      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border/75 bg-background/60 p-1.5">
+                        {(
+                          [
+                            { value: 0.75, label: "0.75×" },
+                            { value: 1, label: "1×" },
+                          ] as const
+                        ).map((opt) => {
+                          const active =
+                            Math.abs(settings.rate - opt.value) < 0.05;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() =>
+                                onUpdateSettings({ rate: opt.value })
+                              }
+                              className={cn(
+                                "relative flex min-h-[42px] items-center justify-center rounded-xl px-3 font-mono text-sm font-medium tabular-nums transition-colors touch-manipulation",
+                                active
+                                  ? "text-foreground"
+                                  : "text-muted-foreground hover:text-foreground"
+                              )}
+                            >
+                              {active ? (
+                                <m.span
+                                  layoutId="settings-rate-active-bg"
+                                  transition={SPRING_TAB}
+                                  className="absolute inset-0 rounded-xl border border-border bg-card shadow-xs"
+                                />
+                              ) : null}
+                              <span className="relative z-10">{opt.label}</span>
+                            </button>
+                          );
+                        })}
                       </div>
-                    ) : null}
-                  </m.div>
-                ) : null}
-              </AnimatePresence>
-            </div>
-          </section>
+                    </div>
+                  </section>
 
-          {/* Çalışma */}
-          <section className="space-y-3 border-t border-border/70 pt-4">
-            <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              Çalışma
-            </h3>
-
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-sm text-foreground">Kart yönü</span>
-              <div className="glass-track relative inline-flex rounded-2xl p-1 font-mono text-xs">
-                {(
-                  [
-                    { id: "en-tr" as const, label: "EN → TR", testId: "setting-dir-en-tr" },
-                    { id: "tr-en" as const, label: "TR → EN", testId: "setting-dir-tr-en" },
-                  ] as const
-                ).map((opt) => {
-                  const active = settings.direction === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      data-testid={opt.testId}
-                      onClick={() => onUpdateSettings({ direction: opt.id })}
-                      aria-pressed={active}
-                      className={cn(
-                        "relative z-10 min-h-[36px] rounded-xl px-2.5 font-medium whitespace-nowrap transition-colors",
-                        active
-                          ? "text-foreground"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      {active ? (
-                        <m.span
-                          layoutId="setting-dir-pill"
-                          transition={SPRING_TAB}
-                          className="absolute inset-0 -z-10 rounded-xl bg-background/95 shadow-xs ring-1 ring-border/90 dark:bg-white/12 dark:ring-white/12"
-                        />
-                      ) : null}
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-sm text-foreground">Kart sırası</span>
-              <div className="glass-track relative inline-flex rounded-2xl p-1 text-xs">
-                {(
-                  [
-                    { id: "sequential" as const, label: "Sıralı", testId: "setting-order-sequential" },
-                    { id: "shuffle" as const, label: "Karışık", testId: "setting-order-shuffle" },
-                  ] as const
-                ).map((opt) => {
-                  const active = settings.order === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      data-testid={opt.testId}
-                      onClick={() => onUpdateSettings({ order: opt.id })}
-                      aria-pressed={active}
-                      className={cn(
-                        "relative z-10 min-h-[36px] rounded-xl px-3 font-medium whitespace-nowrap transition-colors",
-                        active
-                          ? "text-foreground"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      {active ? (
-                        <m.span
-                          layoutId="setting-order-pill"
-                          transition={SPRING_TAB}
-                          className="absolute inset-0 -z-10 rounded-xl bg-background/95 shadow-xs ring-1 ring-border/90 dark:bg-white/12 dark:ring-white/12"
-                        />
-                      ) : null}
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <span className="block text-sm text-foreground">
-                  Örnek cümle düzeni
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  {settings.exampleLayout === "carousel"
-                    ? "Kaydırmalı ve tıklamalı slaytlar"
-                    : "Tüm cümleler alt alta listelenir"}
-                </span>
-              </div>
-              <div className="glass-track relative inline-flex shrink-0 rounded-2xl p-1 text-xs">
-                {(
-                  [
-                    { id: "carousel" as const, label: "Yatay slayt", testId: "setting-layout-carousel" },
-                    { id: "list" as const, label: "Dikey liste", testId: "setting-layout-list" },
-                  ] as const
-                ).map((opt) => {
-                  const active = settings.exampleLayout === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      data-testid={opt.testId}
-                      onClick={() => onUpdateSettings({ exampleLayout: opt.id })}
-                      aria-pressed={active}
-                      className={cn(
-                        "relative z-10 min-h-[36px] rounded-xl px-2.5 font-medium whitespace-nowrap transition-colors touch-manipulation",
-                        active
-                          ? "text-foreground"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      {active ? (
-                        <m.span
-                          layoutId="setting-layout-pill"
-                          transition={SPRING_TAB}
-                          className="absolute inset-0 -z-10 rounded-xl bg-background/95 shadow-xs ring-1 ring-border/90 dark:bg-white/12 dark:ring-white/12"
-                        />
-                      ) : null}
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="space-y-2 pt-1">
-              <div className="min-w-0">
-                <span className="block text-sm text-foreground">
-                  Cümle okuma rehberi
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  {settings.sentenceReadingMode === "color-sync"
-                    ? "Önemli kelimeler renklenir, dinlerken okunan kelime canlı aydınlanır"
-                    : settings.sentenceReadingMode === "sync-only"
-                      ? "Cümle sade kalır, yalnızca dinlerken okunan kelime takip edilir"
-                      : "Cümlede renk ve canlı kelime takibi kapalıdır"}
-                </span>
-              </div>
-              <div
-                role="radiogroup"
-                aria-label="Cümle okuma rehberi"
-                className="glass-track relative grid grid-cols-3 gap-1 rounded-2xl p-1 text-xs"
-              >
-                {(
-                  [
-                    {
-                      id: "color-sync" as const,
-                      label: "Renkli + Takip",
-                      testId: "setting-reading-color-sync",
-                    },
-                    {
-                      id: "sync-only" as const,
-                      label: "Yalnızca takip",
-                      testId: "setting-reading-sync-only",
-                    },
-                    {
-                      id: "off" as const,
-                      label: "Kapalı",
-                      testId: "setting-reading-off",
-                    },
-                  ] as const
-                ).map((opt) => {
-                  const active = settings.sentenceReadingMode === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      data-testid={opt.testId}
-                      onClick={() =>
-                        onUpdateSettings({ sentenceReadingMode: opt.id })
+                  {/* Otomatik seslendir */}
+                  <section className="overflow-hidden rounded-2xl border border-border/75 bg-background/55">
+                    <ToggleRow
+                      label="Otomatik seslendir"
+                      description="Yeni kart açıldığında İngilizce kelimeyi otomatik oku"
+                      checked={settings.autoSpeak}
+                      onChange={(checked) =>
+                        onUpdateSettings({ autoSpeak: checked })
                       }
-                      className={cn(
-                        "relative z-10 min-h-[38px] rounded-xl px-2 font-medium whitespace-nowrap transition-colors touch-manipulation select-none",
-                        active
-                          ? "text-foreground"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      {active ? (
-                        <m.span
-                          layoutId="setting-reading-mode-pill"
-                          transition={SPRING_TAB}
-                          className="absolute inset-0 -z-10 rounded-xl bg-background/95 shadow-xs ring-1 ring-border/90 dark:bg-white/12 dark:ring-white/12"
-                        />
-                      ) : null}
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="divide-y divide-border/60 pt-1">
-              <ToggleRow
-                label="Anlamı hemen göster"
-                description="Kart doğrudan açık gelir (alt butonlarla geçilir)"
-                checked={settings.revealImmediate}
-                onChange={(revealImmediate) =>
-                  onUpdateSettings({ revealImmediate })
-                }
-                testId="setting-reveal-immediate"
-              />
-              <ToggleRow
-                label="Bildiklerimi atla"
-                description="Sırada biliyorum işaretli kartları gösterme"
-                checked={settings.skipKnown}
-                onChange={(skipKnown) => onUpdateSettings({ skipKnown })}
-                testId="setting-skip-known"
-              />
-            </div>
-          </section>
-
-          {/* Aktif deste işlemleri (yalnız bir deste açıkken görünür) */}
-          {activeDeck && deckMeta ? (
-            <section className="space-y-3 border-t border-border/70 pt-4">
-              <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                {deckMeta.label}
-              </h3>
-
-              {deckSections.length > 0 ? (
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="settings-section-jump"
-                    className="block text-sm text-foreground"
-                  >
-                    {isCefrDeck ? "Harfe atla" : "Bölüme atla"}
-                  </label>
-                  <select
-                    id="settings-section-jump"
-                    data-testid="setting-section-jump"
-                    defaultValue=""
-                    onChange={(event) => {
-                      const val = event.target.value;
-                      if (!val) return;
-                      onJumpToSection(val);
-                      event.target.value = "";
-                      onClose();
-                    }}
-                    className="h-11 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground focus:border-amber-600 focus:outline-none dark:focus:border-amber-500"
-                  >
-                    <option value="">
-                      {isCefrDeck ? "Harf seçin..." : "Bölüm seçin..."}
-                    </option>
-                    {deckSections.map((sec) => (
-                      <option key={sec} value={sec}>
-                        {sec}
-                      </option>
-                    ))}
-                  </select>
-                  {settings.order === "shuffle" ? (
-                    <p className="text-xs text-muted-foreground">
-                      Bölüm seçildiğinde sıralı moda geçilir.
-                    </p>
-                  ) : null}
+                      testId="setting-auto-speak"
+                    />
+                  </section>
                 </div>
               ) : null}
 
-              <button
-                type="button"
-                data-testid="setting-restart-deck"
-                onClick={() => {
-                  onRestartDeck();
-                  onClose();
-                }}
-                className="glass-control flex min-h-[48px] w-full items-center justify-center rounded-2xl px-4 text-sm font-medium text-foreground active:scale-[0.985]"
-              >
-                {settings.order === "shuffle"
-                  ? "Desteyi yeniden karıştır"
-                  : "Bu destede baştan başla"}
-              </button>
-            </section>
-          ) : null}
-
-          {/* Çevrimdışı ve Uygulama */}
-          <section
-            data-testid="setting-offline-section"
-            className="space-y-3 border-t border-border/70 pt-4"
-          >
-            <h3 className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
-              Çevrimdışı & Uygulama
-            </h3>
-
-            <div className="space-y-2 rounded-2xl border border-border/75 bg-background/55 px-3.5 py-3 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                  <HardDrive
-                    className="h-3.5 w-3.5 shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span>Sözlük verisi</span>
-                </span>
-                <span className="font-medium text-emerald-700 dark:text-emerald-300">
-                  {lexiconOfflineReady
-                    ? "9.452 kayıt cihazda hazır"
-                    : "Önbelleğe alınıyor"}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 border-t border-border/55 pt-2">
-                <span className="text-muted-foreground">
-                  Dinlenen ses önbelleği
-                </span>
-                <span className="font-mono tabular-nums text-foreground">
-                  {audioCacheStats.count} kayıt
-                  {audioCacheStats.bytes > 0
-                    ? ` · ${(audioCacheStats.bytes / (1024 * 1024)).toFixed(1)} MB`
-                    : ""}
-                </span>
-              </div>
-
-              {audioCacheStats.count > 0 ? (
-                <button
-                  type="button"
-                  data-testid="setting-clear-audio-cache"
-                  onClick={() => {
-                    void handleClearAudioCache();
-                  }}
-                  className="mt-1 inline-flex min-h-[36px] w-full items-center justify-center rounded-xl border border-border/80 bg-foreground/[0.04] px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground"
+              {/* ================= SUBPAGE: DİNLEME MODU ================= */}
+              {currentRoute === "listening" ? (
+                <div
+                  data-testid="settings-panel-listening"
+                  className="space-y-4"
                 >
-                  Ses önbelleğini temizle
-                </button>
+                  {/* Ana dinleme modu anahtarı */}
+                  <section className="overflow-hidden rounded-2xl border border-border/75 bg-background/55">
+                    <ToggleRow
+                      label="Dinleme modu"
+                      description="Kartlar eller serbest otomatik seslendirilir ve sıradaki karta geçer"
+                      checked={settings.listeningMode}
+                      onChange={(checked) =>
+                        onUpdateSettings({ listeningMode: checked })
+                      }
+                      testId="setting-listening-mode"
+                    />
+                  </section>
+
+                  {/* Dinleme detay ayarları */}
+                  <AnimatePresence initial={false}>
+                    {settings.listeningMode ? (
+                      <m.div
+                        key="listening-options-panel"
+                        data-testid="setting-listening-options"
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -6 }}
+                        transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+                        className="space-y-4"
+                      >
+                        {/* Bekleme süresi */}
+                        <section className="space-y-2">
+                          <div className="px-1">
+                            <h3 className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                              Anlam öncesi bekleme
+                            </h3>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              İngilizce kelimeden sonra hatırlamak için
+                              beklenecek süre.
+                            </p>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-border/75 bg-background/60 p-1.5">
+                            {([2, 3, 4] as const).map((sec) => {
+                              const active = settings.listeningPauseSec === sec;
+                              return (
+                                <button
+                                  key={sec}
+                                  type="button"
+                                  data-testid={`setting-pause-${sec}`}
+                                  aria-pressed={active}
+                                  onClick={() =>
+                                    onUpdateSettings({
+                                      listeningPauseSec: sec,
+                                    })
+                                  }
+                                  className={cn(
+                                    "relative flex min-h-[42px] items-center justify-center rounded-xl font-mono text-sm font-medium tabular-nums transition-colors touch-manipulation",
+                                    active
+                                      ? "text-foreground"
+                                      : "text-muted-foreground hover:text-foreground"
+                                  )}
+                                >
+                                  {active ? (
+                                    <m.span
+                                      layoutId="settings-pause-active-bg"
+                                      transition={SPRING_TAB}
+                                      className="absolute inset-0 rounded-xl border border-border bg-card shadow-xs"
+                                    />
+                                  ) : null}
+                                  <span className="relative z-10">
+                                    {sec} sn
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </section>
+
+                        {/* Okunacak adımlar */}
+                        <section className="overflow-hidden rounded-2xl border border-border/75 bg-background/55 divide-y divide-border/55">
+                          <ToggleRow
+                            label="Türkçe anlamı seslendir"
+                            description="Bekleme sonrası Türkçe karşılığı sesli oku"
+                            checked={settings.listeningSpeakTurkish}
+                            onChange={(checked) =>
+                              onUpdateSettings({
+                                listeningSpeakTurkish: checked,
+                              })
+                            }
+                            testId="setting-listening-turkish"
+                          />
+                          <ToggleRow
+                            label="Örnek cümleyi oku"
+                            description="İlk örnek cümleyi İngilizce olarak seslendir"
+                            checked={settings.listeningSpeakExample}
+                            onChange={(checked) =>
+                              onUpdateSettings({
+                                listeningSpeakExample: checked,
+                              })
+                            }
+                            testId="setting-listening-example"
+                          />
+                        </section>
+
+                        {/* Türkçe ses köprüsü -> Ses & Telaffuz (TR sekmesi) */}
+                        {settings.listeningSpeakTurkish ? (
+                          <section className="overflow-hidden rounded-2xl border border-border/75 bg-background/55">
+                            <div className="flex items-center justify-between gap-3 px-3.5 py-3">
+                              <div className="min-w-0">
+                                <div className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+                                  Türkçe ses
+                                </div>
+                                <div
+                                  data-testid="listening-tr-voice-label"
+                                  className="mt-0.5 truncate text-xs font-medium text-foreground"
+                                >
+                                  {trStatusText}
+                                </div>
+                              </div>
+                              {localNeuralSupported ? (
+                                <button
+                                  type="button"
+                                  data-testid="listening-manage-tr-voices-btn"
+                                  onClick={() => {
+                                    if (!isLocalNeuralEngine) {
+                                      handleEngineChange("local-neural");
+                                    }
+                                    navigateToCategory("audio", {
+                                      voiceTab: "tr",
+                                    });
+                                  }}
+                                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl border border-amber-500/45 bg-amber-500/12 px-3 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-500/20 active:scale-[0.97] dark:border-amber-400/40 dark:bg-amber-400/14 dark:text-amber-200"
+                                >
+                                  <span>
+                                    {usingTrNeuralInListening
+                                      ? "Değiştir"
+                                      : activeTrNeuralMeta
+                                        ? "AI sesine geç"
+                                        : "AI sesi indir"}
+                                  </span>
+                                  <ChevronRight
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                  />
+                                </button>
+                              ) : null}
+                            </div>
+                          </section>
+                        ) : null}
+                      </m.div>
+                    ) : (
+                      <p className="px-1 text-xs leading-relaxed text-muted-foreground">
+                        Dinleme modunu açtığınızda çalışma ekranında kartlar
+                        otomatik olarak sırayla okunur; yürürken veya ekrana
+                        bakmadan kelime tekrar edebilirsiniz.
+                      </p>
+                    )}
+                  </AnimatePresence>
+                </div>
               ) : null}
-            </div>
 
-            <PWAInstallButton variant="full" />
-          </section>
-
-          {/* Tüm ilerlemeyi sıfırla (iki adımlı onay) */}
-          <section className="border-t border-border/70 pt-4">
-            <AnimatePresence mode="wait" initial={false}>
-              {!confirmReset ? (
-                <m.button
-                  key="reset-trigger"
-                  type="button"
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
-                  transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
-                  data-testid="setting-reset-all"
-                  onClick={() => setConfirmReset(true)}
-                  className="flex min-h-[48px] w-full items-center justify-center rounded-2xl border border-rose-500/35 bg-rose-500/[0.06] px-4 text-sm font-medium text-rose-700 transition-colors hover:bg-rose-500/14 active:scale-[0.985] dark:border-rose-400/35 dark:text-rose-300 dark:hover:bg-rose-500/18"
-                >
-                  Tüm ilerlemeyi sıfırla
-                </m.button>
-              ) : (
-                <m.div
-                  key="reset-confirm-box"
-                  initial={{ opacity: 0, y: 6, scale: 0.985 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -4, scale: 0.985 }}
-                  transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
-                  className="space-y-2.5 rounded-2xl border border-rose-500/40 bg-rose-500/[0.06] p-3.5"
-                >
-                  <p className="text-xs text-muted-foreground">
-                    Tüm işaretlemeler ve deste konumları silinecek. Emin misiniz?
-                  </p>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      data-testid="setting-reset-confirm"
-                      onClick={() => {
-                        onResetAll();
-                        setConfirmReset(false);
-                        onClose();
-                      }}
-                      className="flex min-h-[44px] flex-1 items-center justify-center rounded-xl bg-rose-600 px-3 text-sm font-medium text-white transition-colors hover:bg-rose-700"
-                    >
-                      Evet, sıfırla
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmReset(false)}
-                      className="glass-control flex min-h-[44px] flex-1 items-center justify-center rounded-xl px-3 text-sm font-medium text-foreground"
-                    >
-                      Vazgeç
-                    </button>
+              {/* ================= SUBPAGE: AKTİF DESTE ================= */}
+              {currentRoute === "deck" && activeDeck && deckMeta ? (
+                <div data-testid="settings-panel-deck" className="space-y-4">
+                  <div className="rounded-2xl border border-border/75 bg-background/55 px-3.5 py-3">
+                    <div className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                      Şu an çalışılan deste
+                    </div>
+                    <div className="mt-1 text-base font-semibold text-foreground">
+                      {deckMeta.shortLabel} — {deckMeta.label}
+                    </div>
+                    <div className="mt-0.5 text-xs text-muted-foreground">
+                      {settings.order === "shuffle"
+                        ? "Karışık kart sırası aktif"
+                        : "Sıralı kart akışı aktif"}
+                    </div>
                   </div>
-                </m.div>
-              )}
-            </AnimatePresence>
-          </section>
 
-          {/* Kaynak bilgisi */}
-          <p className="pt-2 text-center text-xs text-muted-foreground/80">
-            CEFR-J v1.6 ve Octanove C1/C2 (CC BY-SA 4.0)
-          </p>
+                  {deckSections.length > 0 ? (
+                    <section className="space-y-2.5 rounded-2xl border border-border/75 bg-background/55 p-3.5">
+                      <div className="block text-sm font-medium text-foreground">
+                        {isCefrDeck ? "Harfe atla" : "Bölüme atla"}
+                      </div>
+                      {isCefrDeck ? (
+                        <div
+                          data-testid="setting-section-jump"
+                          className="grid grid-cols-6 gap-1.5"
+                        >
+                          {deckSections.map((sec) => (
+                            <button
+                              key={sec}
+                              type="button"
+                              data-testid={`section-jump-letter-${sec}`}
+                              onClick={() => {
+                                triggerHaptic("tap", settings.haptics);
+                                onJumpToSection(sec);
+                                onClose();
+                              }}
+                              className="glass-control flex min-h-[42px] items-center justify-center rounded-xl text-sm font-semibold text-foreground transition-colors hover:border-amber-500/50 hover:bg-amber-500/10 active:scale-[0.95] touch-manipulation"
+                            >
+                              {sec}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <button
+                          id="deck-section-select"
+                          type="button"
+                          data-testid="setting-section-jump"
+                          onClick={() => {
+                            triggerHaptic("tap", settings.haptics);
+                            setSectionPickerOpen(true);
+                          }}
+                          className="glass-control flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl px-3 text-left text-sm text-foreground transition-colors active:scale-[0.99]"
+                        >
+                          <span className="truncate text-muted-foreground">
+                            Bölüm seçin...
+                          </span>
+                          <ChevronDown
+                            className="h-4 w-4 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      )}
+                      {settings.order === "shuffle" ? (
+                        <p className="text-xs text-muted-foreground">
+                          Bölüm seçildiğinde sıralı moda geçilir.
+                        </p>
+                      ) : null}
+                    </section>
+                  ) : null}
+
+                  <button
+                    type="button"
+                    data-testid="setting-restart-deck"
+                    onClick={() => {
+                      onRestartDeck();
+                      onClose();
+                    }}
+                    className="glass-control flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm font-medium text-foreground active:scale-[0.985]"
+                  >
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {settings.order === "shuffle"
+                        ? "Desteyi yeniden karıştır"
+                        : "Bu destede baştan başla"}
+                    </span>
+                  </button>
+                </div>
+              ) : null}
+
+              {/* ================= SUBPAGE: İLERLEME & VERİ ================= */}
+              {currentRoute === "data" ? (
+                <div
+                  data-testid="setting-offline-section"
+                  className="space-y-4"
+                >
+                  {/* Yerel öğrenme özeti (gerçek cihaz verisi) */}
+                  <section className="space-y-3 rounded-2xl border border-border/75 bg-background/55 p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                        Yerel öğrenme profili
+                      </h3>
+                      <span className="text-[11px] text-muted-foreground">
+                        Yalnızca bu cihazda saklanır
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="rounded-xl border border-border/60 bg-background/70 px-3 py-2.5">
+                        <div className="text-[11px] text-muted-foreground">
+                          Bildiğim
+                        </div>
+                        <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+                          {progressStats.knownCount.toLocaleString("tr-TR")}
+                        </div>
+                      </div>
+                      <div className="rounded-xl border border-border/60 bg-background/70 px-3 py-2.5">
+                        <div className="text-[11px] text-muted-foreground">
+                          Tekrar
+                        </div>
+                        <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-amber-700 dark:text-amber-300">
+                          {progressStats.unknownCount.toLocaleString("tr-TR")}
+                        </div>
+                      </div>
+                      <div className="rounded-xl border border-border/60 bg-background/70 px-3 py-2.5">
+                        <div className="text-[11px] text-muted-foreground">
+                          Toplam
+                        </div>
+                        <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-foreground">
+                          {totalLexiconCount.toLocaleString("tr-TR")}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/[0.08]">
+                        <div
+                          className="h-full rounded-full bg-emerald-500 transition-[width] duration-300"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              totalLexiconCount > 0
+                                ? (progressStats.knownCount /
+                                    totalLexiconCount) *
+                                    100
+                                : 0
+                            ).toFixed(1)}%`,
+                          }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                        <span>
+                          Çalışılan:{" "}
+                          {progressStats.reviewedCount.toLocaleString("tr-TR")}
+                        </span>
+                        <span className="font-mono tabular-nums">
+                          %
+                          {totalLexiconCount > 0
+                            ? (
+                                (progressStats.knownCount / totalLexiconCount) *
+                                100
+                              ).toFixed(1)
+                            : "0.0"}
+                        </span>
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* Çevrimdışı depolama & ses önbelleği */}
+                  <section className="space-y-2.5 rounded-2xl border border-border/75 bg-background/55 px-3.5 py-3 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                        <HardDrive
+                          className="h-3.5 w-3.5 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span>Sözlük verisi</span>
+                      </span>
+                      <span className="font-medium text-emerald-700 dark:text-emerald-300">
+                        {lexiconOfflineReady
+                          ? `${totalLexiconCount.toLocaleString("tr-TR")} kayıt cihazda hazır`
+                          : "Önbelleğe alınıyor"}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 border-t border-border/55 pt-2.5">
+                      <span className="text-muted-foreground">
+                        İndirilen nöral sesler
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => navigateToCategory("audio")}
+                        className="inline-flex items-center gap-1 font-medium text-amber-700 transition-colors hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200"
+                      >
+                        <span className="font-mono tabular-nums">
+                          {storedLocalVoices.length} ses
+                        </span>
+                        <span>· Yönet</span>
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 border-t border-border/55 pt-2.5">
+                      <span className="text-muted-foreground">
+                        Dinlenen ses önbelleği
+                      </span>
+                      <span className="font-mono tabular-nums text-foreground">
+                        {audioCacheStats.count} kayıt
+                        {audioCacheStats.bytes > 0
+                          ? ` · ${(audioCacheStats.bytes / (1024 * 1024)).toFixed(1)} MB`
+                          : ""}
+                      </span>
+                    </div>
+
+                    {audioCacheStats.count > 0 ? (
+                      <button
+                        type="button"
+                        data-testid="setting-clear-audio-cache"
+                        onClick={() => {
+                          void handleClearAudioCache();
+                        }}
+                        className="mt-1 inline-flex min-h-[40px] w-full items-center justify-center rounded-xl border border-border/80 bg-foreground/[0.04] px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground"
+                      >
+                        Ses önbelleğini temizle
+                      </button>
+                    ) : null}
+                  </section>
+
+                  {/* Uygulama kurulumu (PWA) */}
+                  <PWAInstallButton variant="full" />
+
+                  {/* Tüm ilerlemeyi sıfırla (iki adımlı onay) */}
+                  <section className="border-t border-border/70 pt-3.5">
+                    <AnimatePresence mode="wait" initial={false}>
+                      {!confirmReset ? (
+                        <m.button
+                          key="reset-trigger"
+                          type="button"
+                          initial={{ opacity: 0, y: 4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -4 }}
+                          transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
+                          data-testid="setting-reset-all"
+                          onClick={() => setConfirmReset(true)}
+                          className="flex min-h-[48px] w-full items-center justify-center rounded-2xl border border-rose-500/35 bg-rose-500/[0.06] px-4 text-sm font-medium text-rose-700 transition-colors hover:bg-rose-500/14 active:scale-[0.985] dark:border-rose-400/35 dark:text-rose-300 dark:hover:bg-rose-500/18"
+                        >
+                          Tüm ilerlemeyi sıfırla
+                        </m.button>
+                      ) : (
+                        <m.div
+                          key="reset-confirm-box"
+                          initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: -4, scale: 0.985 }}
+                          transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+                          className="space-y-2.5 rounded-2xl border border-rose-500/40 bg-rose-500/[0.06] p-3.5"
+                        >
+                          <p className="text-xs text-muted-foreground">
+                            Tüm işaretlemeler ve deste konumları silinecek. Emin
+                            misiniz?
+                          </p>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              data-testid="setting-reset-confirm"
+                              onClick={() => {
+                                onResetAll();
+                                setConfirmReset(false);
+                                onClose();
+                              }}
+                              className="flex min-h-[44px] flex-1 items-center justify-center rounded-xl bg-rose-600 px-3 text-sm font-medium text-white transition-colors hover:bg-rose-700"
+                            >
+                              Evet, sıfırla
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmReset(false)}
+                              className="glass-control flex min-h-[44px] flex-1 items-center justify-center rounded-xl px-3 text-sm font-medium text-foreground"
+                            >
+                              Vazgeç
+                            </button>
+                          </div>
+                        </m.div>
+                      )}
+                    </AnimatePresence>
+                  </section>
+
+                  <p className="pt-1 text-center text-[11px] text-muted-foreground/80">
+                    CEFR-J v1.6 ve Octanove C1/C2 (CC BY-SA 4.0)
+                  </p>
+                </div>
+              ) : null}
+            </m.div>
+          </AnimatePresence>
         </div>
       </m.div>
+
+      <SectionPickerSheet
+        open={voicePickerOpen}
+        title={`Cihaz sesi (${settings.accent})`}
+        subtitle="Tarayıcının yerleşik ses motoru"
+        selectedValue={effectiveBrowserVoice}
+        layout="list"
+        hapticsEnabled={settings.haptics}
+        testId="voice-picker-sheet"
+        options={
+          [
+            {
+              value: "auto",
+              label: "Otomatik (en doğal cihaz sesi)",
+              subtitle: "Cihazdaki en kaliteli sesi seçer",
+            },
+            ...browserVoices.map((v) => ({
+              value: v.name,
+              label: v.name,
+              subtitle: v.lang,
+            })),
+          ] satisfies SectionPickerOption[]
+        }
+        onSelect={(val) => {
+          stopSpeech();
+          setBrowserPreviewState("idle");
+          onUpdateSettings({ ttsVoice: val });
+        }}
+        onClose={() => setVoicePickerOpen(false)}
+      />
+
+      {!isCefrDeck && deckSections.length > 0 ? (
+        <SectionPickerSheet
+          open={sectionPickerOpen}
+          title="Bölüme atla"
+          subtitle={
+            deckMeta ? `${deckMeta.shortLabel} — ${deckMeta.label}` : undefined
+          }
+          selectedValue=""
+          layout="list"
+          hapticsEnabled={settings.haptics}
+          testId="deck-section-picker-sheet"
+          options={deckSections.map((sec) => ({
+            value: sec,
+            label: sec,
+          }))}
+          onSelect={(sec) => {
+            onJumpToSection(sec);
+            onClose();
+          }}
+          onClose={() => setSectionPickerOpen(false)}
+        />
+      ) : null}
     </m.div>
   );
 }

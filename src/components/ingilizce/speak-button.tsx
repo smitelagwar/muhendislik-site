@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
+import { m, useReducedMotion } from "motion/react";
 import { Loader2, Volume2 } from "lucide-react";
 import { toast } from "sonner";
+import { SPRING_BUTTON } from "@/lib/ingilizce/motion-presets";
 import {
   getNextAlternatingSpeakMode,
   getRateForSpeakMode,
@@ -30,7 +32,7 @@ export interface SpeakButtonProps {
 
 type SpeakVisualState = "idle" | "loading" | "speaking";
 
-export function SpeakButton({
+export const SpeakButton = memo(function SpeakButton({
   text,
   accent,
   partOfSpeech,
@@ -43,6 +45,7 @@ export function SpeakButton({
   testId = "speak-btn",
   onBeforeSpeak,
 }: SpeakButtonProps) {
+  const prefersReduced = useReducedMotion();
   const [visualState, setVisualState] = useState<SpeakVisualState>("idle");
   const [lastMode, setLastMode] = useState<SpeakSpeedMode | null>(null);
   const [trackedText, setTrackedText] = useState(text);
@@ -113,9 +116,8 @@ export function SpeakButton({
           setVisualState("speaking");
         }
       },
-      onEnd: () => {
-        clearSpeaking();
-      },
+      onEnd: clearSpeaking,
+      onCancel: clearSpeaking,
       onError: (message) => {
         clearSpeaking();
         toast.error(message);
@@ -145,8 +147,10 @@ export function SpeakButton({
       : title ?? "Dinle (tekrar dokununca yavaş telaffuz)";
 
   return (
-    <button
+    <m.button
       type="button"
+      whileTap={prefersReduced ? undefined : { scale: 0.91 }}
+      transition={SPRING_BUTTON}
       onClick={handleClick}
       onPointerDown={handlePointerDown}
       aria-label={
@@ -163,15 +167,16 @@ export function SpeakButton({
         lastMode ? String(getRateForSpeakMode(lastMode)) : undefined
       }
       className={cn(
-        "relative inline-flex shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors touch-manipulation select-none",
+        "relative inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors touch-manipulation select-none",
         size === "sm"
           ? "h-11 w-11 min-h-[44px] min-w-[44px]"
           : "h-12 w-12 min-h-[48px] min-w-[48px]",
-        "hover:bg-muted/80 hover:text-foreground active:scale-95",
+        "hover:bg-muted/80 hover:text-foreground",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
         isSlowActive
           ? "bg-sky-500/12 text-sky-700 dark:text-sky-300"
-          : (isSpeaking || isLoading) && "text-amber-700 dark:text-amber-400",
+          : (isSpeaking || isLoading) &&
+              "bg-amber-500/12 text-amber-700 dark:text-amber-300",
         className
       )}
     >
@@ -182,13 +187,24 @@ export function SpeakButton({
         />
       ) : (
         <span className="flex flex-col items-center justify-center leading-none">
-          <Volume2
-            className={cn(
-              size === "sm" ? "h-4 w-4" : "h-5 w-5",
-              isSpeaking && "animate-pulse"
-            )}
-            aria-hidden="true"
-          />
+          {isSpeaking && !prefersReduced ? (
+            <span
+              aria-hidden="true"
+              className={cn(
+                "inline-flex items-end justify-center gap-[2.5px]",
+                size === "sm" ? "h-3.5 w-4" : "h-4 w-5"
+              )}
+            >
+              <span className="audio-eq-bar audio-eq-bar-1 h-full w-[2.5px] rounded-full bg-current" />
+              <span className="audio-eq-bar audio-eq-bar-2 h-full w-[2.5px] rounded-full bg-current" />
+              <span className="audio-eq-bar audio-eq-bar-3 h-full w-[2.5px] rounded-full bg-current" />
+            </span>
+          ) : (
+            <Volume2
+              className={cn(size === "sm" ? "h-4 w-4" : "h-5 w-5")}
+              aria-hidden="true"
+            />
+          )}
           {isSlowActive ? (
             <span
               data-testid={`${testId}-slow-label`}
@@ -199,6 +215,6 @@ export function SpeakButton({
           ) : null}
         </span>
       )}
-    </button>
+    </m.button>
   );
-}
+});

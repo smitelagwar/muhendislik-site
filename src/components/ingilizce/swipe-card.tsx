@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -43,7 +44,7 @@ import type { NetworkJumpReason } from "@/lib/ingilizce/word-network";
 import { cn } from "@/lib/utils";
 import { CardFace } from "./card-face";
 import type { ActiveExampleTarget } from "./sentence-carousel";
-import { useWordLookup } from "./word-lookup-popover";
+import { useIsRangeSelecting, useWordLookup } from "./word-lookup-popover";
 
 export interface SwipeCardHandle {
   triggerSwipe: (
@@ -132,15 +133,27 @@ const ExitingCardLayer = memo(function ExitingCardLayer({
     onDone(snapshot.uid);
   }, [onDone, snapshot.uid]);
 
-  const trajectory = computeCardExitTrajectory({
-    direction: snapshot.exitDirection,
-    startX: snapshot.startX,
-    startRotate: snapshot.startRotate,
-    releaseVelocityX: snapshot.releaseVelocityX,
-    cardWidth: snapshot.cardWidth,
-    mode: snapshot.mode,
-    reducedMotion,
-  });
+  const trajectory = useMemo(
+    () =>
+      computeCardExitTrajectory({
+        direction: snapshot.exitDirection,
+        startX: snapshot.startX,
+        startRotate: snapshot.startRotate,
+        releaseVelocityX: snapshot.releaseVelocityX,
+        cardWidth: snapshot.cardWidth,
+        mode: snapshot.mode,
+        reducedMotion,
+      }),
+    [
+      reducedMotion,
+      snapshot.cardWidth,
+      snapshot.exitDirection,
+      snapshot.mode,
+      snapshot.releaseVelocityX,
+      snapshot.startRotate,
+      snapshot.startX,
+    ]
+  );
 
   // Safety cleanup if an animation is cancelled by tab backgrounding or reduced motion.
   useEffect(() => {
@@ -347,19 +360,35 @@ const StackCardSurface = memo(function StackCardSurface({
   const cardRef = useRef<HTMLDivElement | null>(null);
   const cardWidthRef = useRef<number>(360);
   const draggedRef = useRef(false);
+  const dragResetTimerRef = useRef<number | null>(null);
   const wordLookup = useWordLookup();
+  const isRangeSelecting = useIsRangeSelecting();
   const isActive = depth === 0;
   const isReverse = direction === "tr-en";
 
   const x = useMotionValue(0);
   const dragY = useTransform(x, [-260, 0, 260], [14, 0, 14]);
   const rotate = useTransform(x, [-260, 0, 260], [-12, 0, 12]);
+  const sheenX = useTransform(x, [-240, 0, 240], ["-35%", "0%", "35%"]);
+  const sheenOpacity = useTransform(
+    x,
+    [-180, -24, 0, 24, 180],
+    [0.18, 0.06, 0, 0.06, 0.18]
+  );
   const knownTintOpacity = useTransform(x, [14, 125], [0, 1]);
   const unknownTintOpacity = useTransform(x, [-125, -14], [1, 0]);
   const knownStampOpacity = useTransform(x, [32, 118], [0, 1]);
   const unknownStampOpacity = useTransform(x, [-118, -32], [1, 0]);
   const knownStampScale = useTransform(x, [32, 118], [0.84, 1]);
   const unknownStampScale = useTransform(x, [-118, -32], [1, 0.84]);
+
+  useEffect(() => {
+    return () => {
+      if (dragResetTimerRef.current !== null) {
+        window.clearTimeout(dragResetTimerRef.current);
+      }
+    };
+  }, []);
 
   // Background depth cards smoothly breathe upward with spring inertia as the active card is dragged.
   const boostScale = useTransform(
@@ -421,7 +450,7 @@ const StackCardSurface = memo(function StackCardSurface({
     return () => registerActiveReadout(null);
   }, [dragY, isActive, registerActiveReadout, rotate, x]);
 
-  const outerSwipeEnabled = isActive && !revealed;
+  const outerSwipeEnabled = isActive && !revealed && !isRangeSelecting;
 
   const handleDragStart = () => {
     if (!outerSwipeEnabled) return;
@@ -458,8 +487,12 @@ const StackCardSurface = memo(function StackCardSurface({
       });
     }
 
-    window.setTimeout(() => {
+    if (dragResetTimerRef.current !== null) {
+      window.clearTimeout(dragResetTimerRef.current);
+    }
+    dragResetTimerRef.current = window.setTimeout(() => {
       draggedRef.current = false;
+      dragResetTimerRef.current = null;
     }, 60);
   };
 
@@ -595,6 +628,23 @@ const StackCardSurface = memo(function StackCardSurface({
                     : "border-rose-500/70 bg-rose-500/[0.06] dark:border-rose-400/70"
                 )}
               />
+            ) : null}
+
+            {/* Sürükleme sırasında GPU-only ışık yansıması (sıfır React re-render) */}
+            {!reducedMotion ? (
+              <m.div
+                aria-hidden="true"
+                style={{ x: sheenX, opacity: sheenOpacity }}
+                className="pointer-events-none absolute inset-0 overflow-hidden rounded-[28px]"
+              >
+                <div
+                  className="h-full w-full"
+                  style={{
+                    background:
+                      "linear-gradient(112deg, transparent 28%, rgba(255,255,255,0.42) 50%, transparent 72%)",
+                  }}
+                />
+              </m.div>
             ) : null}
 
             {/* Sağa kaydırırken zümrüt kenar ışıması + Biliyorum damgası */}
@@ -851,10 +901,8 @@ export const SwipeCard = forwardRef<SwipeCardHandle, SwipeCardProps>(
         data-testid="study-card-stack"
         className="relative h-full w-full select-none"
       >
-        {[...visibleStack].reverse().map((entry) => {
-          const depth = visibleStack.findIndex(
-            (e) => e.cardKey === entry.cardKey
-          ) as 0 | 1 | 2;
+        {[...visibleStack].reverse().map((entry, revIdx) => {
+          const depth = (visibleStack.length - 1 - revIdx) as 0 | 1 | 2;
           return (
             <StackCardSurface
               key={entry.cardKey}

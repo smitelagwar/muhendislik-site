@@ -92,6 +92,7 @@ const ContextSentenceRow = memo(function ContextSentenceRow({
           <p className="text-[13.5px] leading-relaxed text-foreground/92">
             <InteractiveSentence
               sentence={ctx.en}
+              turkishSentence={ctx.tr}
               targetWord={currentItem.w}
               contextItem={currentItem}
               accent={accent}

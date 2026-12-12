@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { configureSpeechPreferences } from "./speech";
 import { mergeProgressMaps } from "./sync";
 import { isThemeMode } from "./theme";
 import {
@@ -21,6 +22,10 @@ import {
   type ProgressRecord,
   type UndoEntry,
 } from "./types";
+
+function isValidDeckId(value: unknown): value is DeckId {
+  return typeof value === "string" && (DECK_IDS as readonly string[]).includes(value);
+}
 
 const DB_NAME = "ingilizce-studyo-v1";
 const DB_VERSION = 1;
@@ -50,6 +55,7 @@ export const DEFAULT_ENGLISH_SETTINGS: EnglishSettings = {
   listeningSpeakExample: true,
   exampleLayout: "carousel",
   sentenceReadingMode: "color-sync",
+  haptics: true,
 };
 
 export function createDefaultDeckCursors(): DeckCursorMap {
@@ -72,6 +78,7 @@ interface PersistedSnapshot {
   progress: Record<string, ProgressRecord>;
   settings: EnglishSettings;
   deckCursor?: Partial<DeckCursorMap>;
+  lastActiveDeck?: DeckId | null;
 }
 
 /**
@@ -148,6 +155,7 @@ export function normalizeSettings(
       raw.sentenceReadingMode === "off"
         ? raw.sentenceReadingMode
         : "color-sync",
+    haptics: raw.haptics === undefined ? true : Boolean(raw.haptics),
   };
 }
 
@@ -417,6 +425,7 @@ export interface UseEnglishStoreResult {
   progress: Record<string, ProgressRecord>;
   settings: EnglishSettings;
   deckCursor: DeckCursorMap;
+  lastActiveDeck: DeckId | null;
   undoStack: UndoEntry[];
   setStatus: (
     id: string,
@@ -425,6 +434,7 @@ export interface UseEnglishStoreResult {
     options?: { recordUndo?: boolean }
   ) => void;
   setDeckCursor: (deckId: DeckId, cursor: number) => void;
+  setLastActiveDeck: (deckId: DeckId | null) => void;
   undo: () => UndoEntry | undefined;
   updateSettings: (patch: Partial<EnglishSettings>) => void;
   mergeImportedProgress: (
@@ -444,16 +454,19 @@ export function useEnglishStore(): UseEnglishStoreResult {
   const [deckCursor, setDeckCursorState] = useState<DeckCursorMap>(() =>
     createDefaultDeckCursors()
   );
+  const [lastActiveDeck, setLastActiveDeckState] = useState<DeckId | null>(null);
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
 
   const stateRef = useRef<{
     progress: Record<string, ProgressRecord>;
     settings: EnglishSettings;
     deckCursor: DeckCursorMap;
+    lastActiveDeck: DeckId | null;
   }>({
     progress: {},
     settings: { ...DEFAULT_ENGLISH_SETTINGS },
     deckCursor: createDefaultDeckCursors(),
+    lastActiveDeck: null,
   });
   const undoRef = useRef<UndoEntry[]>([]);
   const hydratedRef = useRef(false);
@@ -488,6 +501,7 @@ export function useEnglishStore(): UseEnglishStoreResult {
       progress: stateRef.current.progress,
       settings: stateRef.current.settings,
       deckCursor: stateRef.current.deckCursor,
+      lastActiveDeck: stateRef.current.lastActiveDeck,
     };
     void persistSnapshot(snapshot);
   }, [cancelScheduledPersist]);
@@ -531,14 +545,24 @@ export function useEnglishStore(): UseEnglishStoreResult {
         const nextProgress = migrateProgressMap(snap.progress);
         const nextSettings = normalizeSettings(snap.settings);
         const nextCursors = normalizeDeckCursors(snap.deckCursor);
+        const nextLastActiveDeck = isValidDeckId(snap.lastActiveDeck)
+          ? snap.lastActiveDeck
+          : null;
+        configureSpeechPreferences({
+          engine: nextSettings.ttsEngine,
+          voice: nextSettings.ttsVoice,
+          turkishVoice: nextSettings.ttsTurkishVoice,
+        });
         stateRef.current = {
           progress: nextProgress,
           settings: nextSettings,
           deckCursor: nextCursors,
+          lastActiveDeck: nextLastActiveDeck,
         };
         setProgress(nextProgress);
         setSettings(nextSettings);
         setDeckCursorState(nextCursors);
+        setLastActiveDeckState(nextLastActiveDeck);
       }
       hydratedRef.current = true;
       setHydrated(true);
@@ -603,6 +627,11 @@ export function useEnglishStore(): UseEnglishStoreResult {
       setDeckCursorState(next.deckCursor);
       setUndoStack(next.undoStack);
 
+      if (cursorAdvance && stateRef.current.lastActiveDeck !== cursorAdvance.deckId) {
+        stateRef.current.lastActiveDeck = cursorAdvance.deckId;
+        setLastActiveDeckState(cursorAdvance.deckId);
+      }
+
       schedulePersist();
     },
     [schedulePersist]
@@ -611,12 +640,31 @@ export function useEnglishStore(): UseEnglishStoreResult {
   const setDeckCursor = useCallback(
     (deckId: DeckId, cursor: number) => {
       const safe = Math.max(0, Math.floor(cursor));
-      const nextCursors: DeckCursorMap = {
-        ...stateRef.current.deckCursor,
-        [deckId]: safe,
-      };
-      stateRef.current.deckCursor = nextCursors;
-      setDeckCursorState(nextCursors);
+      const cursorChanged = stateRef.current.deckCursor[deckId] !== safe;
+      const deckChanged = stateRef.current.lastActiveDeck !== deckId;
+      if (!cursorChanged && !deckChanged) return;
+      if (cursorChanged) {
+        const nextCursors: DeckCursorMap = {
+          ...stateRef.current.deckCursor,
+          [deckId]: safe,
+        };
+        stateRef.current.deckCursor = nextCursors;
+        setDeckCursorState(nextCursors);
+      }
+      if (deckChanged) {
+        stateRef.current.lastActiveDeck = deckId;
+        setLastActiveDeckState(deckId);
+      }
+      schedulePersist();
+    },
+    [schedulePersist]
+  );
+
+  const setLastActiveDeck = useCallback(
+    (deckId: DeckId | null) => {
+      if (stateRef.current.lastActiveDeck === deckId) return;
+      stateRef.current.lastActiveDeck = deckId;
+      setLastActiveDeckState(deckId);
       schedulePersist();
     },
     [schedulePersist]
@@ -647,6 +695,11 @@ export function useEnglishStore(): UseEnglishStoreResult {
         ...stateRef.current.settings,
         ...patch,
       });
+      configureSpeechPreferences({
+        engine: nextSettings.ttsEngine,
+        voice: nextSettings.ttsVoice,
+        turkishVoice: nextSettings.ttsTurkishVoice,
+      });
       stateRef.current.settings = nextSettings;
       setSettings(nextSettings);
       schedulePersist();
@@ -671,6 +724,11 @@ export function useEnglishStore(): UseEnglishStoreResult {
         const nextSettings = normalizeSettings({
           ...stateRef.current.settings,
           ...incomingSettings,
+        });
+        configureSpeechPreferences({
+          engine: nextSettings.ttsEngine,
+          voice: nextSettings.ttsVoice,
+          turkishVoice: nextSettings.ttsTurkishVoice,
         });
         stateRef.current.settings = nextSettings;
         setSettings(nextSettings);
@@ -698,24 +756,45 @@ export function useEnglishStore(): UseEnglishStoreResult {
     const emptyCursors = createDefaultDeckCursors();
     stateRef.current.progress = {};
     stateRef.current.deckCursor = emptyCursors;
+    stateRef.current.lastActiveDeck = null;
     undoRef.current = [];
     setProgress({});
     setDeckCursorState(emptyCursors);
+    setLastActiveDeckState(null);
     setUndoStack([]);
     flushPersist();
   }, [flushPersist]);
 
-  return {
-    hydrated,
-    progress,
-    settings,
-    deckCursor,
-    undoStack,
-    setStatus,
-    setDeckCursor,
-    undo,
-    updateSettings,
-    mergeImportedProgress,
-    resetAllProgress,
-  };
+  return useMemo(
+    () => ({
+      hydrated,
+      progress,
+      settings,
+      deckCursor,
+      lastActiveDeck,
+      undoStack,
+      setStatus,
+      setDeckCursor,
+      setLastActiveDeck,
+      undo,
+      updateSettings,
+      mergeImportedProgress,
+      resetAllProgress,
+    }),
+    [
+      hydrated,
+      progress,
+      settings,
+      deckCursor,
+      lastActiveDeck,
+      undoStack,
+      setStatus,
+      setDeckCursor,
+      setLastActiveDeck,
+      undo,
+      updateSettings,
+      mergeImportedProgress,
+      resetAllProgress,
+    ]
+  );
 }

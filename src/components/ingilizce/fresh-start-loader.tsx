@@ -3,7 +3,12 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { Check } from "lucide-react";
-import { EASE_OUT_EXPO, EASE_RUNMO } from "@/lib/ingilizce/motion-presets";
+import {
+  computeFreshLoaderDurations,
+  EASE_OUT_EXPO,
+  EASE_RUNMO,
+  SPRING_MICRO_POP,
+} from "@/lib/ingilizce/motion-presets";
 
 interface FreshStartLoaderProps {
   ready: boolean;
@@ -24,10 +29,8 @@ function isAutostartRequested(): boolean {
 
 /**
  * Runmo-inspired Fresh Start Loader interaction:
- * 1) Ambient warm-gold radial perimeter vignette over clean obsidian/porcelain canvas
- * 2) "Sözlük hazırlanıyor" label above a smooth filling frosted horizontal capsule
- * 3) Upon data ready, capsule completes to 100% and text crossfades cleanly to crisp "Hazır."
- * 4) Dissolves smoothly into the main dashboard where the illuminated mastery dial draws in.
+ * - Adaptive warm/cold timing: cached boots finish in ~225ms with zero artificial lag
+ * - Smooth filling capsule + crisp spring checkmark "Hazır." morph
  */
 export function FreshStartLoader({
   ready,
@@ -35,31 +38,50 @@ export function FreshStartLoader({
   onComplete,
 }: FreshStartLoaderProps) {
   const prefersReduced = useReducedMotion();
+  const mountTimeRef = useRef<number | null>(null);
   const [phase, setPhase] = useState<LoaderPhase>(() =>
     ready && (prefersReduced || isAutostartRequested()) ? "done" : "loading"
   );
   const notifyComplete = useEffectEvent(() => onComplete?.());
+  const completedRef = useRef(phase === "done");
   const sequenceStartedRef = useRef(phase === "done");
 
+  // Portal adaptörü: montaj zaman damgası render sırasında değil, etki içinde alınır.
   useEffect(() => {
-    if (!ready || sequenceStartedRef.current) return;
+    if (mountTimeRef.current === null) {
+      mountTimeRef.current =
+        typeof performance !== "undefined" ? performance.now() : Date.now();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!ready || sequenceStartedRef.current || completedRef.current) return;
     sequenceStartedRef.current = true;
     if (prefersReduced || isAutostartRequested()) {
       const finish = window.setTimeout(() => {
+        completedRef.current = true;
         setPhase("done");
         notifyComplete();
       }, 0);
       return () => window.clearTimeout(finish);
     }
 
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const elapsed = Math.max(0, now - (mountTimeRef.current ?? now));
+    const { readyDelayMs, exitDelayMs } = computeFreshLoaderDurations(
+      elapsed,
+      Boolean(prefersReduced)
+    );
+
     const toReady = window.setTimeout(() => {
       setPhase("ready");
-    }, 240);
+    }, readyDelayMs);
 
     const toDone = window.setTimeout(() => {
+      completedRef.current = true;
       setPhase("done");
       notifyComplete();
-    }, 760);
+    }, readyDelayMs + exitDelayMs);
 
     return () => {
       window.clearTimeout(toReady);
@@ -76,9 +98,9 @@ export function FreshStartLoader({
           initial={{ opacity: 1 }}
           exit={{
             opacity: 0,
-            scale: 1.025,
+            scale: 1.02,
           }}
-          transition={{ duration: 0.36, ease: EASE_OUT_EXPO }}
+          transition={{ duration: 0.24, ease: EASE_OUT_EXPO }}
           className="fixed inset-0 z-[120] flex flex-col items-center justify-center overflow-hidden bg-background px-6 select-none"
         >
           {/* Ambient Runmo perimeter radial halo */}
@@ -97,7 +119,7 @@ export function FreshStartLoader({
               prefersReduced
                 ? { duration: 0 }
                 : phase === "ready"
-                  ? { duration: 0.36, ease: EASE_OUT_EXPO }
+                  ? { duration: 0.24, ease: EASE_OUT_EXPO }
                   : { duration: 2.6, repeat: Infinity, ease: "easeInOut" }
             }
             className="pointer-events-none absolute inset-0"
@@ -110,14 +132,14 @@ export function FreshStartLoader({
           <div className="relative z-10 flex w-full max-w-[260px] flex-col items-center text-center">
             {/* Crossfading status message */}
             <div className="relative flex h-10 w-full items-center justify-center">
-              <AnimatePresence mode="wait" initial={false}>
+              <AnimatePresence mode="popLayout" initial={false}>
                 {phase === "loading" ? (
                   <m.p
                     key="loader-preparing"
-                    initial={{ opacity: 0, y: 5 }}
+                    initial={{ opacity: 0, y: 4 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.18, ease: EASE_RUNMO }}
+                    exit={{ opacity: 0, y: -5 }}
+                    transition={{ duration: 0.14, ease: EASE_RUNMO }}
                     className="text-[17px] font-medium tracking-tight text-foreground"
                   >
                     Sözlük hazırlanıyor
@@ -125,15 +147,20 @@ export function FreshStartLoader({
                 ) : (
                   <m.div
                     key="loader-ready"
-                    initial={{ opacity: 0, y: 6, scale: 0.96 }}
+                    initial={{ opacity: 0, y: 5, scale: 0.95 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -4 }}
-                    transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
+                    transition={SPRING_MICRO_POP}
                     className="inline-flex items-center gap-2 text-[19px] font-semibold tracking-tight text-foreground"
                   >
-                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-500/20 text-amber-600 shadow-[0_0_12px_var(--dial-glow)] dark:bg-amber-400/25 dark:text-amber-300">
+                    <m.span
+                      initial={prefersReduced ? false : { scale: 0.55 }}
+                      animate={{ scale: 1 }}
+                      transition={SPRING_MICRO_POP}
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-teal-600/15 text-teal-700 dark:bg-teal-400/20 dark:text-teal-300"
+                    >
                       <Check className="h-3.5 w-3.5" strokeWidth={2.6} />
-                    </span>
+                    </m.span>
                     <span>Hazır.</span>
                   </m.div>
                 )}
@@ -146,7 +173,7 @@ export function FreshStartLoader({
                 opacity: phase === "ready" ? 0.55 : 1,
                 scaleX: phase === "ready" ? 0.94 : 1,
               }}
-              transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
+              transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
               className="glass-track relative mt-3 h-2 w-44 overflow-hidden rounded-full"
             >
               <m.div
@@ -157,7 +184,7 @@ export function FreshStartLoader({
                   ease: EASE_OUT_EXPO,
                 }}
                 style={{ transformOrigin: "0% 50%" }}
-                className="h-full w-full rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-yellow-300 shadow-[0_0_16px_var(--dial-glow)]"
+                className="h-full w-full rounded-full bg-primary"
               />
             </m.div>
 

@@ -1,11 +1,12 @@
 "use client";
 
-import { memo, useCallback, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, m, type PanInfo } from "motion/react";
 import { Check, RefreshCw, X } from "lucide-react";
 import {
   CAROUSEL_SLIDE_TRANSITION,
   SPRING_BUTTON,
+  SPRING_MICRO_POP,
   SPRING_TAB,
 } from "@/lib/ingilizce/motion-presets";
 import type { ClozeDrillQuestion } from "@/lib/ingilizce/phrase-drill";
@@ -13,7 +14,11 @@ import { clampSlideIndex } from "@/lib/ingilizce/sentence-slides";
 import type { LexiconItem } from "@/lib/ingilizce/types";
 import { cn } from "@/lib/utils";
 import { SpeakButton } from "./speak-button";
-import { InteractiveSentence, useWordLookup } from "./word-lookup-popover";
+import {
+  InteractiveSentence,
+  useIsRangeSelecting,
+  useWordLookup,
+} from "./word-lookup-popover";
 
 const DRILL_SLIDE_VARIANTS = {
   enter: (direction: number) => ({
@@ -58,7 +63,17 @@ export const PhraseClozeDrill = memo(function PhraseClozeDrill({
   const [wrongAttempts, setWrongAttempts] = useState<string[]>([]);
   const [shakeKey, setShakeKey] = useState<string | null>(null);
   const draggedRef = useRef(false);
+  const dragResetTimerRef = useRef<number | null>(null);
   const wordLookup = useWordLookup();
+  const isRangeSelecting = useIsRangeSelecting();
+
+  useEffect(() => {
+    return () => {
+      if (dragResetTimerRef.current !== null) {
+        window.clearTimeout(dragResetTimerRef.current);
+      }
+    };
+  }, []);
 
   const total = drills.length;
   const activeIndex = clampSlideIndex(navState.index, total);
@@ -125,8 +140,12 @@ export const PhraseClozeDrill = memo(function PhraseClozeDrill({
         goToDrill(activeIndex - 1, -1);
       }
 
-      window.setTimeout(() => {
+      if (dragResetTimerRef.current !== null) {
+        window.clearTimeout(dragResetTimerRef.current);
+      }
+      dragResetTimerRef.current = window.setTimeout(() => {
         draggedRef.current = false;
+        dragResetTimerRef.current = null;
       }, 60);
     },
     [activeIndex, goToDrill, total]
@@ -198,7 +217,7 @@ export const PhraseClozeDrill = memo(function PhraseClozeDrill({
             animate="center"
             exit="exit"
             transition={CAROUSEL_SLIDE_TRANSITION}
-            drag={total > 1 ? "x" : false}
+            drag={total > 1 && !isRangeSelecting ? "x" : false}
             dragConstraints={{ left: 0, right: 0 }}
             dragElastic={0.26}
             dragMomentum={false}
@@ -207,7 +226,9 @@ export const PhraseClozeDrill = memo(function PhraseClozeDrill({
             style={{ willChange: "transform, opacity" }}
             className={cn(
               "space-y-2.5 touch-pan-y",
-              total > 1 && "cursor-grab active:cursor-grabbing"
+              total > 1 &&
+                !isRangeSelecting &&
+                "cursor-grab active:cursor-grabbing"
             )}
           >
             {/* Boşluklu cümle kartı: cümledeki diğer kelimelere de dokunulabilir */}
@@ -219,6 +240,7 @@ export const PhraseClozeDrill = memo(function PhraseClozeDrill({
                 >
                   <InteractiveSentence
                     sentence={drill.before}
+                    turkishSentence={drill.tr}
                     contextItem={item}
                     accent={accent}
                     rate={rate}
@@ -226,9 +248,9 @@ export const PhraseClozeDrill = memo(function PhraseClozeDrill({
                   />
                   {isSolved ? (
                     <m.strong
-                      initial={{ opacity: 0, scale: 0.92 }}
+                      initial={{ opacity: 0, scale: 0.88 }}
                       animate={{ opacity: 1, scale: 1 }}
-                      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                      transition={SPRING_MICRO_POP}
                       className="inline-block rounded bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300"
                     >
                       {drill.answer}
@@ -243,6 +265,7 @@ export const PhraseClozeDrill = memo(function PhraseClozeDrill({
                   )}
                   <InteractiveSentence
                     sentence={drill.after}
+                    turkishSentence={drill.tr}
                     contextItem={item}
                     accent={accent}
                     rate={rate}
@@ -323,7 +346,7 @@ export const PhraseClozeDrill = memo(function PhraseClozeDrill({
             </div>
 
             {/* Açık metinli geri bildirim */}
-            <AnimatePresence mode="wait">
+            <AnimatePresence mode="popLayout" initial={false}>
               {isSolved ? (
                 <m.div
                   key="solved-feedback"

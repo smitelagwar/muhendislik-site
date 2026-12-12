@@ -1,10 +1,11 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useCallback, useRef, useSyncExternalStore } from "react";
 import {
   getSpeechProgressSnapshot,
   subscribeSpeechProgress,
   type SpeakSpeedMode,
+  type SpeechProgressSnapshot,
 } from "@/lib/ingilizce/speech";
 
 function normalizeMatchText(text: string): string {
@@ -29,45 +30,109 @@ const IDLE_STATE: SentenceSpeechProgressState = {
   speedMode: "normal",
 };
 
+export function doesSnapshotMatchSentence(
+  snapshot: SpeechProgressSnapshot | null,
+  trackingId: string | undefined,
+  normalizedText: string
+): boolean {
+  if (!snapshot) return false;
+  if (snapshot.trackingId) {
+    return Boolean(trackingId && snapshot.trackingId === trackingId);
+  }
+  return Boolean(
+    normalizedText && normalizeMatchText(snapshot.text) === normalizedText
+  );
+}
+
 /**
- * Aktif çevrimdışı seslendirmenin kelime bazlı ilerlemesini abone olarak okur ve
- * yalnızca eşleşen cümle/diyalog bileşenine canlı odak bilgisini döndürür.
+ * Aktif çevrimdışı seslendirmenin kelime bazlı ilerlemesini kapsam-bazlı (scoped)
+ * olarak dinler: ekranda 15+ cümle satırı açık olsa bile yalnızca aktif olarak
+ * okunan tek cümle yeniden render edilir; diğer satırlar 0 render maliyetiyle kalır.
  */
 export function useSentenceSpeechProgress(params: {
   trackingId?: string;
   text: string;
   enabled: boolean;
 }): SentenceSpeechProgressState {
-  const snapshot = useSyncExternalStore(
-    subscribeSpeechProgress,
-    getSpeechProgressSnapshot,
-    () => null
+  const { trackingId, text, enabled } = params;
+  const normalizedText = enabled && text ? normalizeMatchText(text) : "";
+
+  const cacheRef = useRef<{
+    matched: boolean;
+    state: SentenceSpeechProgressState;
+  }>({
+    matched: false,
+    state: IDLE_STATE,
+  });
+
+  const subscribeScoped = useCallback(
+    (onStoreChange: () => void) => {
+      if (!enabled) return () => {};
+      return subscribeSpeechProgress((next) => {
+        const nextMatched = doesSnapshotMatchSentence(
+          next,
+          trackingId,
+          normalizedText
+        );
+        // Sadece bu cümle aktifse veya aktiflikten yeni çıktıysa React'i uyandır
+        if (nextMatched || cacheRef.current.matched) {
+          onStoreChange();
+        }
+      });
+    },
+    [enabled, trackingId, normalizedText]
   );
 
-  if (!params.enabled || !snapshot) {
-    return IDLE_STATE;
-  }
+  const getScopedSnapshot = useCallback((): SentenceSpeechProgressState => {
+    if (!enabled) {
+      cacheRef.current.matched = false;
+      cacheRef.current.state = IDLE_STATE;
+      return IDLE_STATE;
+    }
 
-  const matched = snapshot.trackingId
-    ? Boolean(params.trackingId && snapshot.trackingId === params.trackingId)
-    : Boolean(
-        params.text &&
-          normalizeMatchText(snapshot.text) === normalizeMatchText(params.text)
-      );
+    const snap = getSpeechProgressSnapshot();
+    const matched = doesSnapshotMatchSentence(snap, trackingId, normalizedText);
+    if (!matched || !snap) {
+      cacheRef.current.matched = false;
+      cacheRef.current.state = IDLE_STATE;
+      return IDLE_STATE;
+    }
 
-  if (!matched) {
-    return IDLE_STATE;
-  }
+    const isReading = snap.status === "playing";
+    const isLoading = snap.status === "loading";
+    const nextActiveWordIndex = isReading ? snap.activeWordIndex : null;
+    const nextProgress = isReading ? Math.round(snap.progress * 100) / 100 : 0;
+    const prev = cacheRef.current.state;
 
-  const isReading = snapshot.status === "playing";
-  const isLoading = snapshot.status === "loading";
+    cacheRef.current.matched = true;
 
-  return {
-    isReading,
-    isLoading,
-    activeWordIndex: isReading ? snapshot.activeWordIndex : null,
-    totalWords: snapshot.totalWords,
-    progress: isReading ? snapshot.progress : 0,
-    speedMode: snapshot.speedMode,
-  };
+    if (
+      prev !== IDLE_STATE &&
+      prev.isReading === isReading &&
+      prev.isLoading === isLoading &&
+      prev.activeWordIndex === nextActiveWordIndex &&
+      prev.totalWords === snap.totalWords &&
+      prev.progress === nextProgress &&
+      prev.speedMode === snap.speedMode
+    ) {
+      return prev;
+    }
+
+    const nextState: SentenceSpeechProgressState = {
+      isReading,
+      isLoading,
+      activeWordIndex: nextActiveWordIndex,
+      totalWords: snap.totalWords,
+      progress: nextProgress,
+      speedMode: snap.speedMode,
+    };
+    cacheRef.current.state = nextState;
+    return nextState;
+  }, [enabled, trackingId, normalizedText]);
+
+  return useSyncExternalStore(
+    subscribeScoped,
+    getScopedSnapshot,
+    () => IDLE_STATE
+  );
 }

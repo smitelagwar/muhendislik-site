@@ -23,6 +23,7 @@ import { useSentenceSpeechProgress } from "./use-speech-progress";
 import {
   AlignedTurkishSentence,
   InteractiveSentence,
+  useIsRangeSelecting,
   useWordLookup,
 } from "./word-lookup-popover";
 
@@ -88,6 +89,7 @@ export const SentenceCarousel = memo(function SentenceCarousel({
     direction: 1,
   });
   const wordLookup = useWordLookup();
+  const isRangeSelecting = useIsRangeSelecting();
 
   const total = slides.length;
   const activeIndex = clampSlideIndex(navState.index, total);
@@ -126,6 +128,7 @@ export const SentenceCarousel = memo(function SentenceCarousel({
   const goTo = useCallback(
     (targetIndex: number) => {
       const clamped = clampSlideIndex(targetIndex, total);
+      if (clamped === activeIndex) return;
       setNavState((prev) => {
         if (clamped === prev.index) return prev;
         return {
@@ -145,7 +148,7 @@ export const SentenceCarousel = memo(function SentenceCarousel({
         }
       }
     },
-    [total, wordLookup]
+    [activeIndex, total, wordLookup]
   );
 
   const handleDragStart = useCallback(() => {
@@ -206,7 +209,7 @@ export const SentenceCarousel = memo(function SentenceCarousel({
             animate="center"
             exit="exit"
             transition={CAROUSEL_SLIDE_TRANSITION}
-            drag={total > 1 ? "x" : false}
+            drag={total > 1 && !isRangeSelecting ? "x" : false}
             dragConstraints={{ left: 0, right: 0 }}
             dragElastic={0.28}
             dragMomentum={false}
@@ -218,7 +221,9 @@ export const SentenceCarousel = memo(function SentenceCarousel({
               activeSlide.kind === "warn"
                 ? "border border-amber-500/35 bg-amber-500/[0.06]"
                 : "glass-panel",
-              total > 1 && "cursor-grab active:cursor-grabbing"
+              total > 1 &&
+                !isRangeSelecting &&
+                "cursor-grab active:cursor-grabbing"
             )}
           >
             {/* Slayt üst satırı: kategori etiketi + seslendirme */}
@@ -345,6 +350,7 @@ export const SentenceCarousel = memo(function SentenceCarousel({
                           <p className="text-[14.5px] leading-relaxed text-foreground/92 sm:text-[15px]">
                             <InteractiveSentence
                               sentence={turn.en}
+                              turkishSentence={turn.tr}
                               targetWord={item.w}
                               contextItem={item}
                               accent={accent}
@@ -411,6 +417,7 @@ export const SentenceCarousel = memo(function SentenceCarousel({
                     {activeSlide.isPrimary ? <>&ldquo;</> : null}
                     <InteractiveSentence
                       sentence={activeSlide.en}
+                      turkishSentence={activeSlide.tr}
                       targetWord={item.w}
                       contextItem={item}
                       accent={accent}

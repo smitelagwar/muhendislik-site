@@ -5,7 +5,8 @@ const PAGE_CACHE = "ingilizce-pages-v1";
 const ASSET_CACHE = "ingilizce-app-assets-v1";
 const LEXICON_CACHE = "ingilizce-lexicon-v1";
 const VOICE_SAMPLES_CACHE = "ingilizce-voice-samples-v1";
-const PIPER_WASM_CACHE = "piper-wasm-runtime-v1";
+const PIPER_WASM_CACHE = "piper-wasm-runtime-v2";
+const LEGACY_PIPER_WASM_CACHES = ["piper-wasm-runtime-v1"];
 
 const KNOWN_CACHES = new Set([
   PAGE_CACHE,
@@ -39,6 +40,10 @@ self.addEventListener("activate", (event) => {
               key.startsWith("ingilizce-pages-") && !KNOWN_CACHES.has(key)
           )
           .map((key) => caches.delete(key))
+      );
+      // Eski Piper runtime onbellegi temizlenir (v1 -> v2 gecisi).
+      await Promise.all(
+        LEGACY_PIPER_WASM_CACHES.map((key) => caches.delete(key))
       );
       await self.clients.claim();
     })()

@@ -1,3 +1,4 @@
+import { getTrackItems } from "./deck";
 import type { DeckId, LexiconBundle, LexiconItem, ProgressRecord } from "./types";
 
 export type AudioQuizDifficulty = "similar" | "mixed";
@@ -312,6 +313,10 @@ export function toEnglishPhoneticKey(raw: string): string {
   return s.trim();
 }
 
+// Modül düzeyinde yeniden kullanılan Levenshtein çalışma tamponları (soru başına ~20.000 Uint16Array tahsisini sıfırlar)
+let levBufA = new Uint16Array(128);
+let levBufB = new Uint16Array(128);
+
 function levenshtein(a: string, b: string): number {
   if (a === b) return 0;
   const la = a.length;
@@ -319,8 +324,14 @@ function levenshtein(a: string, b: string): number {
   if (la === 0) return lb;
   if (lb === 0) return la;
 
-  let prev = new Uint16Array(lb + 1);
-  let curr = new Uint16Array(lb + 1);
+  if (lb + 1 > levBufA.length) {
+    const nextSize = Math.max(lb + 1, levBufA.length * 2);
+    levBufA = new Uint16Array(nextSize);
+    levBufB = new Uint16Array(nextSize);
+  }
+
+  let prev = levBufA;
+  let curr = levBufB;
   for (let j = 0; j <= lb; j += 1) prev[j] = j;
 
   for (let i = 1; i <= la; i += 1) {
@@ -383,48 +394,102 @@ function shuffleWithRng<T>(arr: readonly T[], rng: () => number): T[] {
   return copy;
 }
 
-/**
- * İki kelime/kalıp arasındaki işitsel ve görsel karıştırılabilirlik puanını
- * hesaplar (yüksek puan = kulak testi için daha kaliteli çeldirici).
- */
-export function scoreAudioDistractorSimilarity(
-  target: LexiconItem,
-  candidate: LexiconItem
-): number {
-  const tw = normalizeWordKey(target.w);
-  const cw = normalizeWordKey(candidate.w);
-  if (!tw || !cw || tw === cw) return -1;
-  if (areEnglishHomophones(tw, cw)) return -1;
+interface IndexedAudioCandidate {
+  item: LexiconItem;
+  key: string;
+  phonetic: string;
+  tokens: string[];
+  homophoneGroup: number | undefined;
+}
 
-  const tTokens = tw.split(" ");
-  const cTokens = cw.split(" ");
+interface AudioQuizPhoneticIndex {
+  singleByLength: Map<number, IndexedAudioCandidate[]>;
+  multiWord: IndexedAudioCandidate[];
+}
+
+const audioQuizIndexCache = new WeakMap<
+  readonly LexiconItem[],
+  AudioQuizPhoneticIndex
+>();
+
+function getOrBuildPhoneticIndex(
+  allItems: readonly LexiconItem[]
+): AudioQuizPhoneticIndex {
+  const cached = audioQuizIndexCache.get(allItems);
+  if (cached) return cached;
+
+  const singleByLength = new Map<number, IndexedAudioCandidate[]>();
+  const multiWord: IndexedAudioCandidate[] = [];
+
+  for (let i = 0; i < allItems.length; i += 1) {
+    const item = allItems[i];
+    const key = normalizeWordKey(item.w);
+    if (!key) continue;
+    const isMulti = key.includes(" ");
+    const entry: IndexedAudioCandidate = {
+      item,
+      key,
+      phonetic: isMulti ? "" : toEnglishPhoneticKey(key),
+      tokens: isMulti ? key.split(" ") : [key],
+      homophoneGroup: homophoneGroupMap.get(key),
+    };
+    if (isMulti) {
+      multiWord.push(entry);
+    } else {
+      const len = key.length;
+      let bucket = singleByLength.get(len);
+      if (!bucket) {
+        bucket = [];
+        singleByLength.set(len, bucket);
+      }
+      bucket.push(entry);
+    }
+  }
+
+  const index: AudioQuizPhoneticIndex = { singleByLength, multiWord };
+  audioQuizIndexCache.set(allItems, index);
+  return index;
+}
+
+function scorePrecomputedPair(
+  target: LexiconItem,
+  tw: string,
+  tp: string,
+  tTokens: readonly string[],
+  tHomophone: number | undefined,
+  cand: IndexedAudioCandidate
+): number {
+  const cw = cand.key;
+  if (!tw || !cw || tw === cw) return -1;
+  if (tHomophone !== undefined && tHomophone === cand.homophoneGroup) return -1;
+
+  const cTokens = cand.tokens;
 
   // Çok kelimeli kalıplar için aynı fiil veya aynı edatı paylaşan kalıpları öne çıkar
   if (tTokens.length > 1 || cTokens.length > 1) {
     if (tTokens.length !== cTokens.length) {
-      // Tek kelimeye karşı 3 kelimelik deyim koyma
       if (tTokens.length === 1 || cTokens.length === 1) return -1;
     }
 
     let phraseScore = 0;
-    if (tTokens[0] === cTokens[0]) phraseScore += 55; // "break down" vs "break up"
+    if (tTokens[0] === cTokens[0]) phraseScore += 55;
     if (tTokens[tTokens.length - 1] === cTokens[cTokens.length - 1]) {
-      phraseScore += 32; // "break down" vs "take down"
+      phraseScore += 32;
     }
-    const overlap = tTokens.filter((tk) => cTokens.includes(tk)).length;
+    let overlap = 0;
+    for (let i = 0; i < tTokens.length; i += 1) {
+      if (cTokens.includes(tTokens[i])) overlap += 1;
+    }
     phraseScore += overlap * 18;
     const dist = levenshtein(tw, cw);
     const maxLen = Math.max(tw.length, cw.length);
     phraseScore += Math.max(0, (1 - dist / maxLen) * 35);
-    if (candidate.t === target.t) phraseScore += 10;
+    if (cand.item.t === target.t) phraseScore += 10;
     return Math.round(phraseScore * 10) / 10;
   }
 
-  // Tekil kelimeler: fonetik iskelet + uyak (son ek) + başlangıç + uzunluk yakınlığı
-  const tp = toEnglishPhoneticKey(tw);
-  const cp = toEnglishPhoneticKey(cw);
+  const cp = cand.phonetic;
   if (tp && cp && tp === cp) {
-    // Aynı fonetik anahtara düşen aşırı belirsiz çiftleri ele (ör. homofon kaçkını)
     const rawDist = levenshtein(tw, cw);
     if (rawDist <= 1 && commonPrefixLen(tw, cw) >= 2) {
       return -1;
@@ -447,7 +512,6 @@ export function scoreAudioDistractorSimilarity(
 
   let score = phonSim * 52 + wordSim * 34;
 
-  // Uyak / son hece benzerliği (table -> cable, stable, label, fable)
   if (suffix >= 3) {
     score += Math.min(28, suffix * 6.5);
   } else if (suffix === 2 && tw.length <= 5) {
@@ -457,23 +521,49 @@ export function scoreAudioDistractorSimilarity(
     score += Math.min(18, phonSuffix * 5.5);
   }
 
-  // Başlangıç sesi benzerliği (table -> tablet, tail, take)
   if (prefix >= 2) {
     score += Math.min(20, prefix * 5.5);
   } else if (prefix === 1) {
     score += 4;
   }
 
-  // Uzunluk farkı cezası
   if (lenDiff === 0) score += 8;
   else if (lenDiff === 1) score += 4;
   else if (lenDiff >= 3) score -= lenDiff * 5;
 
-  // Aynı seviye/grup hafif bonusu
-  if (candidate.t === target.t) score += 5;
-  if (target.p && candidate.p && target.p === candidate.p) score += 3;
+  if (cand.item.t === target.t) score += 5;
+  if (target.p && cand.item.p && target.p === cand.item.p) score += 3;
 
   return Math.round(score * 10) / 10;
+}
+
+/**
+ * İki kelime/kalıp arasındaki işitsel ve görsel karıştırılabilirlik puanını
+ * hesaplar (yüksek puan = kulak testi için daha kaliteli çeldirici).
+ */
+export function scoreAudioDistractorSimilarity(
+  target: LexiconItem,
+  candidate: LexiconItem
+): number {
+  const tw = normalizeWordKey(target.w);
+  const cw = normalizeWordKey(candidate.w);
+  if (!tw || !cw || tw === cw) return -1;
+  const isTargetMulti = tw.includes(" ");
+  const isCandMulti = cw.includes(" ");
+  return scorePrecomputedPair(
+    target,
+    tw,
+    isTargetMulti ? "" : toEnglishPhoneticKey(tw),
+    isTargetMulti ? tw.split(" ") : [tw],
+    homophoneGroupMap.get(tw),
+    {
+      item: candidate,
+      key: cw,
+      phonetic: isCandMulti ? "" : toEnglishPhoneticKey(cw),
+      tokens: isCandMulti ? cw.split(" ") : [cw],
+      homophoneGroup: homophoneGroupMap.get(cw),
+    }
+  );
 }
 
 /**
@@ -497,8 +587,8 @@ export function buildAudioQuizQuestion(
   const seenKeys = new Set<string>([targetKey]);
   const chosen: AudioQuizOption[] = [];
 
-  const isEligible = (cand: LexiconItem): boolean => {
-    const key = normalizeWordKey(cand.w);
+  const isEligible = (cand: LexiconItem, preKey?: string): boolean => {
+    const key = preKey ?? normalizeWordKey(cand.w);
     if (!key || seenKeys.has(key)) return false;
     if (areEnglishHomophones(targetKey, key)) return false;
     for (const existing of chosen) {
@@ -508,29 +598,57 @@ export function buildAudioQuizQuestion(
   };
 
   if (difficulty === "similar") {
-    // Tek kelime için tüm 9.452 kayıttan en yakın sesli/uyaklı adayları puanla
-    const scored: { item: LexiconItem; score: number }[] = [];
-    for (const item of allItems) {
-      if (item.id === target.id) continue;
-      const key = normalizeWordKey(item.w);
-      if (!key || key === targetKey) continue;
-      if (isMultiWord !== key.includes(" ")) continue;
+    // Ön-hesaplanmış uzunluk kovaları + fonetik dizinle (WeakMap) 10x+ hızlı çeldirici puanlama
+    const index = getOrBuildPhoneticIndex(allItems);
+    const targetPhonetic = isMultiWord ? "" : toEnglishPhoneticKey(targetKey);
+    const targetTokens = isMultiWord ? targetKey.split(" ") : [targetKey];
+    const targetHomophone = homophoneGroupMap.get(targetKey);
 
-      // Hızlı ön eleme: tek kelimede çok uzak uzunlukları atla
-      if (!isMultiWord && Math.abs(key.length - targetKey.length) > 4) {
-        continue;
+    const scored: { item: LexiconItem; key: string; score: number }[] = [];
+
+    if (isMultiWord) {
+      const pool = index.multiWord;
+      for (let i = 0; i < pool.length; i += 1) {
+        const cand = pool[i];
+        if (cand.item.id === target.id || cand.key === targetKey) continue;
+        const s = scorePrecomputedPair(
+          target,
+          targetKey,
+          targetPhonetic,
+          targetTokens,
+          targetHomophone,
+          cand
+        );
+        if (s > 0) {
+          scored.push({ item: cand.item, key: cand.key, score: s });
+        }
       }
-
-      const s = scoreAudioDistractorSimilarity(target, item);
-      if (s > 0) {
-        scored.push({ item, score: s });
+    } else {
+      const minLen = Math.max(1, targetKey.length - 4);
+      const maxLen = targetKey.length + 4;
+      for (let len = minLen; len <= maxLen; len += 1) {
+        const bucket = index.singleByLength.get(len);
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i += 1) {
+          const cand = bucket[i];
+          if (cand.item.id === target.id || cand.key === targetKey) continue;
+          const s = scorePrecomputedPair(
+            target,
+            targetKey,
+            targetPhonetic,
+            targetTokens,
+            targetHomophone,
+            cand
+          );
+          if (s > 0) {
+            scored.push({ item: cand.item, key: cand.key, score: s });
+          }
+        }
       }
     }
 
     scored.sort((a, b) => b.score - a.score);
 
-    // En yüksek puanlı ilk 14 aday içinden çeşitlilikle 3 çeldirici seç
-    // (ilk 2'si en yakın uyak/ses benzerlerinden, 3.sü en yakın ilk 12'den).
     const topPool = scored.slice(0, 14);
     const shuffledTop = [
       ...shuffleWithRng(topPool.slice(0, 6), rng),
@@ -539,8 +657,8 @@ export function buildAudioQuizQuestion(
 
     for (const entry of shuffledTop) {
       if (chosen.length >= 3) break;
-      if (!isEligible(entry.item)) continue;
-      seenKeys.add(normalizeWordKey(entry.item.w));
+      if (!isEligible(entry.item, entry.key)) continue;
+      seenKeys.add(entry.key);
       chosen.push({
         item: entry.item,
         isCorrect: false,
@@ -559,7 +677,7 @@ export function buildAudioQuizQuestion(
       if (chosen.length >= 3) break;
       const key = normalizeWordKey(item.w);
       if (isMultiWord !== key.includes(" ")) continue;
-      if (!isEligible(item)) continue;
+      if (!isEligible(item, key)) continue;
       seenKeys.add(key);
       chosen.push({
         item,
@@ -574,8 +692,9 @@ export function buildAudioQuizQuestion(
     const fallback = shuffleWithRng(allItems, rng);
     for (const item of fallback) {
       if (chosen.length >= 3) break;
-      if (!isEligible(item)) continue;
-      seenKeys.add(normalizeWordKey(item.w));
+      const key = normalizeWordKey(item.w);
+      if (!isEligible(item, key)) continue;
+      seenKeys.add(key);
       chosen.push({
         item,
         isCorrect: false,
@@ -609,15 +728,18 @@ export function buildAudioQuizQueue(
   length: AudioQuizLength,
   seed: number
 ): LexiconItem[] {
-  let pool: LexiconItem[];
+  let pool: readonly LexiconItem[];
   if (deckId === "QUICK") {
-    pool = bundle.items.filter(
-      (i) => i.t === "A1" || i.t === "A2" || i.t === "B1" || i.t === "B2"
-    );
+    pool = [
+      ...getTrackItems(bundle, "A1"),
+      ...getTrackItems(bundle, "A2"),
+      ...getTrackItems(bundle, "B1"),
+      ...getTrackItems(bundle, "B2"),
+    ];
   } else if (deckId === "WEAK") {
     pool = bundle.items.filter((i) => progress[i.id]?.status === "bilmiyorum");
   } else {
-    pool = bundle.items.filter((i) => i.t === deckId);
+    pool = getTrackItems(bundle, deckId);
   }
 
   if (pool.length === 0) return [];
@@ -630,7 +752,22 @@ export function buildAudioQuizQueue(
   return shuffled;
 }
 
+let cachedQuizStats: AudioQuizStats | null = null;
+let quizStatsFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function flushQuizStatsToStorage(stats: AudioQuizStats): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(stats));
+  } catch {
+    // Depolama doluysa sessiz geçilir.
+  }
+}
+
 export function loadAudioQuizStats(): AudioQuizStats {
+  if (cachedQuizStats) {
+    return { ...cachedQuizStats };
+  }
   const fallback: AudioQuizStats = {
     totalAnswered: 0,
     totalCorrect: 0,
@@ -640,9 +777,12 @@ export function loadAudioQuizStats(): AudioQuizStats {
   if (typeof window === "undefined") return fallback;
   try {
     const raw = window.localStorage.getItem(STATS_STORAGE_KEY);
-    if (!raw) return fallback;
+    if (!raw) {
+      cachedQuizStats = fallback;
+      return { ...fallback };
+    }
     const parsed = JSON.parse(raw) as Partial<AudioQuizStats>;
-    return {
+    const normalized: AudioQuizStats = {
       totalAnswered:
         typeof parsed.totalAnswered === "number" && parsed.totalAnswered >= 0
           ? parsed.totalAnswered
@@ -660,16 +800,24 @@ export function loadAudioQuizStats(): AudioQuizStats {
           ? (parsed.lastDeckId as DeckId)
           : "A2",
     };
+    cachedQuizStats = normalized;
+    return { ...normalized };
   } catch {
     return fallback;
   }
 }
 
 export function saveAudioQuizStats(stats: AudioQuizStats): void {
+  cachedQuizStats = { ...stats };
   if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(stats));
-  } catch {
-    // Depolama doluysa sessiz geçilir.
+  if (quizStatsFlushTimer !== null) {
+    clearTimeout(quizStatsFlushTimer);
   }
+  // Cevap animasyonu (shake/highlight) sürerken senkron localStorage yazımını ertele
+  quizStatsFlushTimer = setTimeout(() => {
+    quizStatsFlushTimer = null;
+    if (cachedQuizStats) {
+      flushQuizStatsToStorage(cachedQuizStats);
+    }
+  }, 180);
 }

@@ -38,7 +38,10 @@ export const PIPER_WASM_PATHS = {
   piperData: "/piper-wasm/piper_phonemize.data",
 } as const;
 
-const PIPER_RUNTIME_CACHE_NAME = "piper-wasm-runtime-v1";
+const PIPER_RUNTIME_CACHE_NAME = "piper-wasm-runtime-v2";
+const LEGACY_PIPER_RUNTIME_CACHES = ["piper-wasm-runtime-v1"] as const;
+const PIPER_DATA_CDN_FALLBACK =
+  "https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize.data";
 const PIPER_RUNTIME_ASSETS = [
   "/piper-wasm/ort-wasm-simd-threaded.mjs",
   "/piper-wasm/ort-wasm-simd-threaded.wasm",
@@ -342,24 +345,90 @@ async function fetchStreamedBlob(
 }
 
 /**
+ * Önbelleğe alınacak WASM / eSpeak data / JS çalışma zamanı yanıtının
+ * SPA index.html yedeği değil, gerçekten geçerli ikili/modül dosyası olduğunu doğrular.
+ */
+async function isValidPiperRuntimeResponse(
+  assetUrl: string,
+  res: Response
+): Promise<boolean> {
+  if (!res.ok) return false;
+  const contentType = (res.headers.get("Content-Type") ?? "").toLowerCase();
+  if (contentType.includes("text/html")) return false;
+
+  try {
+    const clone = res.clone();
+    const buf = await clone.arrayBuffer();
+    if (buf.byteLength < 1024) return false;
+
+    const bytes = new Uint8Array(buf, 0, Math.min(32, buf.byteLength));
+    // HTML belgesi ("<!DOCTYPE" veya "<html") kesinlikle geçersizdir.
+    const headText = String.fromCharCode(...bytes).trimStart().toLowerCase();
+    if (headText.startsWith("<!doctype") || headText.startsWith("<html")) {
+      return false;
+    }
+
+    if (assetUrl.endsWith(".wasm")) {
+      // WebAssembly sihirli başlığı: \0asm (0x00 0x61 0x73 0x6d)
+      return (
+        bytes.length >= 4 &&
+        bytes[0] === 0x00 &&
+        bytes[1] === 0x61 &&
+        bytes[2] === 0x73 &&
+        bytes[3] === 0x6d &&
+        buf.byteLength > 100 * 1024
+      );
+    }
+
+    if (assetUrl.endsWith(".data")) {
+      // eSpeak-ng veri paketi (~18 MB)
+      return buf.byteLength > 1_000_000;
+    }
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * ONNX + eSpeak WASM çalışma zamanı dosyalarını yerel Cache Storage'a kaydeder;
  * böylece internet tamamen kesildiğinde bile yerel yapay zekâ sesi çalışır.
+ * Eski bozuk (HTML önbellekli) v1 önbelleğini temizler ve ikili bütünlüğü doğrular.
  */
 export async function warmPiperRuntimeCache(
   onProgress?: (loaded: number, total: number) => void
 ): Promise<void> {
   if (typeof caches === "undefined") return;
   try {
+    await Promise.allSettled(
+      LEGACY_PIPER_RUNTIME_CACHES.map((name) => caches.delete(name))
+    );
     const cache = await caches.open(PIPER_RUNTIME_CACHE_NAME);
     const totalAssets = PIPER_RUNTIME_ASSETS.length;
     let doneCount = 0;
 
     for (const assetUrl of PIPER_RUNTIME_ASSETS) {
+      let cachedValid = false;
       const existing = await cache.match(assetUrl);
-      if (!existing) {
+      if (existing) {
+        if (await isValidPiperRuntimeResponse(assetUrl, existing)) {
+          cachedValid = true;
+        } else {
+          await cache.delete(assetUrl);
+        }
+      }
+
+      if (!cachedValid) {
         const res = await fetch(assetUrl);
-        if (res.ok) {
+        if (await isValidPiperRuntimeResponse(assetUrl, res)) {
           await cache.put(assetUrl, res.clone());
+        } else if (assetUrl === PIPER_WASM_PATHS.piperData) {
+          // Yerel kopya geçici olarak eksikse resmî CDN'den doğrulanmış paketi önbelleğe al.
+          const cdnRes = await fetch(PIPER_DATA_CDN_FALLBACK);
+          if (await isValidPiperRuntimeResponse(assetUrl, cdnRes)) {
+            await cache.put(assetUrl, cdnRes.clone());
+          }
         }
       }
       doneCount += 1;
@@ -416,6 +485,25 @@ export async function isLocalNeuralVoiceStored(voiceId: string): Promise<boolean
   return onnxSize > 5 * 1024 * 1024 && jsonSize > 100;
 }
 
+async function releaseCachedSession(
+  sessionPromise: Promise<NativePiperSession> | undefined
+): Promise<void> {
+  if (!sessionPromise) return;
+  await sessionPromise
+    .then((session) => {
+      const releasable = session.ortSession as unknown as {
+        release?: () => Promise<void> | void;
+      };
+      if (typeof releasable.release === "function") {
+        return releasable.release();
+      }
+      return undefined;
+    })
+    .catch(() => {
+      // Oturum zaten başlatılamadıysa veya serbest bırakıldıysa sessiz geçilir.
+    });
+}
+
 async function createAndCacheSession(voiceId: string): Promise<NativePiperSession> {
   const existing = sessionCache.get(voiceId);
   if (existing) {
@@ -429,7 +517,7 @@ async function createAndCacheSession(voiceId: string): Promise<NativePiperSessio
     if (oldestKey === undefined) break;
     const evicted = sessionCache.get(oldestKey);
     sessionCache.delete(oldestKey);
-    await releaseSession(evicted);
+    await releaseCachedSession(evicted);
   }
 
   const sessionPromise = (async (): Promise<NativePiperSession> => {
@@ -464,9 +552,42 @@ async function createAndCacheSession(voiceId: string): Promise<NativePiperSessio
   return sessionPromise;
 }
 
-async function releaseSession(session: Promise<NativePiperSession> | undefined): Promise<void> {
-  if (!session) return;
-  await session.then((value) => value.ortSession.release()).catch(() => {});
+/**
+ * eSpeak-ng / piper_phonemize çıktısını ayrıştırır.
+ * eSpeak-ng zaman zaman Türkçe noktalama veya yerel ayar uyarılarını stderr'e
+ * yazarken stdout'a geçerli JSON fonem çıktısı üretir; geçerli JSON varsa
+ * zararsız uyarılar yüzünden ses sentezi iptal edilmez.
+ */
+export function parsePhonemizerRunResult(
+  stdoutLines: readonly string[],
+  stderrLines: readonly string[]
+): PhonemizeOutput {
+  for (let i = stdoutLines.length - 1; i >= 0; i -= 1) {
+    const line = stdoutLines[i]?.trim();
+    if (!line || !line.startsWith("{")) continue;
+    try {
+      const parsed = JSON.parse(line) as PhonemizeOutput;
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        (Array.isArray(parsed.phonemes) || Array.isArray(parsed.phoneme_ids))
+      ) {
+        return parsed;
+      }
+    } catch {
+      // Satır geçerli JSON değilse diğer satırları kontrol et.
+    }
+  }
+
+  const detail = stderrLines
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(" | ");
+  throw new Error(
+    detail
+      ? `Yerel fonemleştirici çıktı üretemedi: ${detail}`
+      : "Yerel fonemleştirici çıktı üretemedi."
+  );
 }
 
 function loadPhonemizerData(): Promise<[ArrayBuffer, Uint8Array]> {
@@ -486,57 +607,42 @@ async function phonemizeChunk(
 ): Promise<PhonemizeOutput> {
   const [data, wasmBinary] = await loadPhonemizerData();
   const input = JSON.stringify([{ text: text.trim() }]);
-  return new Promise<PhonemizeOutput>((resolve, reject) => {
-    let settled = false;
-    void session
-      .createPiperPhonemize({
-        noInitialRun: true,
-        wasmBinary,
-        getPreloadedPackage: () => data,
-        print: (data) => {
-          if (settled) return;
-          try {
-            const parsed = JSON.parse(data) as PhonemizeOutput;
-            settled = true;
-            resolve(parsed);
-          } catch (err) {
-            settled = true;
-            reject(err);
-          }
-        },
-        printErr: (message) => {
-          if (!settled && message && message.trim()) {
-            settled = true;
-            reject(new Error(message));
-          }
-        },
-        locateFile: (url) => {
-          if (url.endsWith(".wasm")) return PIPER_WASM_PATHS.piperWasm;
-          if (url.endsWith(".data")) return PIPER_WASM_PATHS.piperData;
-          return url;
-        },
-      })
-      .then((mod) => {
-        mod.callMain([
-          "-l",
-          session.modelConfig.espeak.voice,
-          "--input",
-          input,
-          "--espeak_data",
-          "/espeak-ng-data",
-        ]);
-        if (!settled) {
-          settled = true;
-          reject(new Error("Piper did not return phonemes."));
-        }
-      })
-      .catch((err) => {
-        if (!settled) {
-          settled = true;
-          reject(err);
-        }
-      });
+  const stdoutLines: string[] = [];
+  const stderrLines: string[] = [];
+  let stdoutBuffer = "";
+
+  const mod = await session.createPiperPhonemize({
+    noInitialRun: true,
+    wasmBinary,
+    getPreloadedPackage: () => data,
+    print: (line) => {
+      if (typeof line === "string" && line.trim()) {
+        stdoutBuffer += line;
+        stdoutLines.push(line);
+      }
+    },
+    printErr: (message) => {
+      if (typeof message === "string" && message.trim()) {
+        stderrLines.push(message);
+      }
+    },
+    locateFile: (url) => {
+      if (url.endsWith(".wasm")) return PIPER_WASM_PATHS.piperWasm;
+      if (url.endsWith(".data")) return PIPER_WASM_PATHS.piperData;
+      return url;
+    },
   });
+
+  mod.callMain([
+    "-l",
+    session.modelConfig.espeak.voice,
+    "--input",
+    input,
+    "--espeak_data",
+    "/espeak-ng-data",
+  ]);
+
+  return parsePhonemizerRunResult(stdoutBuffer.split(/\r?\n/), stderrLines);
 }
 
 async function inferChunkPcm(
@@ -743,7 +849,7 @@ export async function removeLocalNeuralVoice(voiceId: string): Promise<void> {
   const release = async () => {
     const session = sessionCache.get(voiceId);
     sessionCache.delete(voiceId);
-    await releaseSession(session);
+    await releaseCachedSession(session);
   };
   const released = inferenceChain.then(release, release);
   inferenceChain = released.catch(() => {});
