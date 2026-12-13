@@ -2,7 +2,13 @@
 
 import { memo } from "react";
 import { AnimatePresence, m } from "motion/react";
-import { BookOpen, Headphones, Layers, SlidersHorizontal } from "lucide-react";
+import {
+  BookOpen,
+  GraduationCap,
+  Headphones,
+  Layers,
+  SlidersHorizontal,
+} from "lucide-react";
 import {
   EASE_OUT_EXPO,
   SPRING_BUTTON,
@@ -23,6 +29,7 @@ const TABS: readonly {
   Icon: typeof Layers;
 }[] = [
   { id: "cards", label: "Kartlar", Icon: Layers },
+  { id: "grammar", label: "Gramer", Icon: GraduationCap },
   { id: "audio-quiz", label: "Duy ve Seç", Icon: Headphones },
   { id: "list", label: "Sözlük", Icon: BookOpen },
   { id: "settings", label: "Ayarlar", Icon: SlidersHorizontal },
@@ -46,7 +53,7 @@ export const MobileBottomNav = memo(function MobileBottomNav({
           transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
           className="mobile-tab-bar pb-safe fixed inset-x-0 bottom-0 z-40 lg:hidden"
         >
-          <div className="mx-auto grid h-[58px] max-w-[560px] grid-cols-4 items-stretch px-2">
+          <div className="mx-auto grid h-[58px] max-w-[560px] grid-cols-5 items-stretch px-1.5">
             {TABS.map(({ id, label, Icon }) => {
               const active = activeTab === id;
               return (

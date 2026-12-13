@@ -15,6 +15,13 @@ import {
   isDeckId,
   nextShuffleSeed,
 } from "@/lib/ingilizce/deck";
+import {
+  getExerciseById,
+  getGrammarUnitById,
+} from "@/lib/ingilizce/grammar-curriculum";
+import { inferErrorCategoryFromUnitId } from "@/lib/ingilizce/grammar-lab-srs";
+import { useGrammarLabStore } from "@/lib/ingilizce/grammar-lab-storage";
+import { useGrammarStore } from "@/lib/ingilizce/grammar-storage";
 import { triggerHaptic } from "@/lib/ingilizce/haptics";
 import { loadLexiconBundle } from "@/lib/ingilizce/lexicon-loader";
 import {
@@ -43,9 +50,10 @@ import {
   type ResolvedTheme,
 } from "@/lib/ingilizce/theme";
 import { shouldShowWelcomeIntro } from "@/lib/ingilizce/welcome-stack";
-import type {
-  AudioQuizDifficulty,
-  AudioQuizLength,
+import {
+  resetAudioQuizStats,
+  type AudioQuizDifficulty,
+  type AudioQuizLength,
 } from "@/lib/ingilizce/audio-quiz";
 import type {
   CardDirection,
@@ -58,6 +66,8 @@ import type {
 import { AudioQuizScreen } from "./audio-quiz-screen";
 import { DeckList, type HomeStudyMode } from "./deck-list";
 import { FreshStartLoader } from "./fresh-start-loader";
+import { GrammarLessonScreen } from "./grammar-lesson-screen";
+import { GrammarRoadmapScreen } from "./grammar-roadmap-screen";
 import { MobileBottomNav } from "./mobile-bottom-nav";
 import { OfflineBanner } from "./pwa-controls";
 import { SettingsSheet } from "./settings-sheet";
@@ -67,7 +77,13 @@ import { WelcomeStackReveal } from "./welcome-stack-reveal";
 import { WordList } from "./word-list";
 import { WordLookupProvider } from "./word-lookup-popover";
 
-type ScreenMode = "decks" | "study" | "audio-quiz" | "list";
+type ScreenMode =
+  | "decks"
+  | "study"
+  | "audio-quiz"
+  | "list"
+  | "grammar"
+  | "grammar-lesson";
 
 // Portal adaptörü: URL arama parametresi hydration güvenli okuma (useSyncExternalStore).
 function subscribeToLocation(onStoreChange: () => void): () => void {
@@ -91,7 +107,8 @@ function getServerLocationSearch(): string {
 
 function updateUrlParams(
   deckId: DeckId | "QUICK" | null,
-  mode?: "audio-quiz" | null
+  mode?: "audio-quiz" | "grammar" | null,
+  unitId?: string | null
 ): void {
   if (typeof window === "undefined") return;
   try {
@@ -101,10 +118,15 @@ function updateUrlParams(
     } else {
       url.searchParams.delete("deck");
     }
-    if (mode === "audio-quiz") {
-      url.searchParams.set("mode", "audio-quiz");
+    if (mode === "audio-quiz" || mode === "grammar") {
+      url.searchParams.set("mode", mode);
     } else {
       url.searchParams.delete("mode");
+    }
+    if (unitId) {
+      url.searchParams.set("unit", unitId);
+    } else {
+      url.searchParams.delete("unit");
     }
     const nextUrl = `${url.pathname}${url.search}${url.hash}`;
     window.history.replaceState(window.history.state, "", nextUrl);
@@ -120,6 +142,12 @@ export function EnglishApp() {
   const [navDirection, setNavDirection] = useState<1 | -1>(1);
   const [homeMode, setHomeMode] = useState<HomeStudyMode>("cards");
   const [activeDeck, setActiveDeck] = useState<DeckId | null>(null);
+  const [activeGrammarUnitId, setActiveGrammarUnitId] = useState<string | null>(
+    null
+  );
+  const [grammarLessonTab, setGrammarLessonTab] = useState<
+    "lesson" | "practice"
+  >("lesson");
   const [audioQuizDeck, setAudioQuizDeck] = useState<DeckId | "QUICK" | null>(
     null
   );
@@ -169,6 +197,53 @@ export function EnglishApp() {
     updateSettings,
     resetAllProgress,
   } = useEnglishStore();
+
+  const {
+    snapshot: grammarSnapshot,
+    markLessonRead: markGrammarLessonRead,
+    recordAttempt: recordGrammarAttemptRaw,
+    resetAllGrammar,
+  } = useGrammarStore();
+
+  const {
+    snapshot: grammarLabSnapshot,
+    markCompleted: markGrammarLabCompleted,
+    markTopicDrillCompleted: markGrammarLabTopicDrillCompleted,
+    recordMistake: recordGrammarLabMistake,
+    recordSrsReview: recordGrammarLabSrsReview,
+    removeMistake: removeGrammarLabMistake,
+    resetAllLab: resetAllGrammarLab,
+  } = useGrammarLabStore();
+
+  // Yol Haritası alıştırmalarındaki hatalar da Kişisel Hata Defteri & SRS sistemine akar.
+  const recordGrammarAttempt = useCallback(
+    (unitId: string, exerciseId: string, correct: boolean) => {
+      recordGrammarAttemptRaw(unitId, exerciseId, correct);
+      if (!correct) {
+        const hit = getExerciseById(exerciseId);
+        if (hit) {
+          const ex = hit.exercise;
+          const originalSentence =
+            ex.type === "cloze"
+              ? ex.fullSentence
+              : ex.type === "contrast"
+                ? ex.options[ex.answerIndex]
+                : ex.correctSentence;
+          recordGrammarLabMistake({
+            id: `roadmap:${exerciseId}`,
+            sourceMethod: "roadmap",
+            category: inferErrorCategoryFromUnitId(hit.unit.id),
+            level: hit.unit.level,
+            unitId: hit.unit.id,
+            ruleTitleTr: hit.unit.title,
+            originalSentence,
+            explanationTr: ex.explanation,
+          });
+        }
+      }
+    },
+    [recordGrammarAttemptRaw, recordGrammarLabMistake]
+  );
 
   useEffect(() => () => {
     stopSpeech();
@@ -351,7 +426,17 @@ export function EnglishApp() {
           const params = new URLSearchParams(window.location.search);
           const paramDeck = params.get("deck");
           const paramMode = params.get("mode");
-          if (paramMode === "audio-quiz") {
+          const paramUnit = params.get("unit");
+          if (paramMode === "grammar") {
+            const matchedUnit = getGrammarUnitById(paramUnit);
+            if (matchedUnit) {
+              setActiveGrammarUnitId(matchedUnit.id);
+              setGrammarLessonTab("lesson");
+              setScreen("grammar-lesson");
+            } else {
+              setScreen("grammar");
+            }
+          } else if (paramMode === "audio-quiz") {
             setHomeMode("audio-quiz");
             if (paramDeck === "QUICK" || isDeckId(paramDeck)) {
               setAudioQuizDeck(paramDeck);
@@ -440,6 +525,49 @@ export function EnglishApp() {
     updateUrlParams(null, null);
   }, []);
 
+  const handleOpenGrammar = useCallback(() => {
+    setNavDirection(1);
+    setScreen("grammar");
+    setActiveDeck(null);
+    setAudioQuizDeck(null);
+    updateUrlParams(null, "grammar", null);
+  }, []);
+
+  const handleOpenGrammarUnit = useCallback(
+    (unitId: string, initialTab: "lesson" | "practice" = "lesson") => {
+      setNavDirection(1);
+      setActiveGrammarUnitId(unitId);
+      setGrammarLessonTab(initialTab);
+      setScreen("grammar-lesson");
+      updateUrlParams(null, "grammar", unitId);
+    },
+    []
+  );
+
+  const handleBackToGrammarRoadmap = useCallback(() => {
+    setNavDirection(-1);
+    setScreen("grammar");
+    updateUrlParams(null, "grammar", null);
+  }, []);
+
+  const handleNavigateCardsFromGrammar = useCallback(() => {
+    setNavDirection(-1);
+    setHomeMode("cards");
+    setScreen("decks");
+    setActiveDeck(null);
+    setAudioQuizDeck(null);
+    updateUrlParams(null, null);
+  }, []);
+
+  const handleNavigateAudioQuizFromGrammar = useCallback(() => {
+    setNavDirection(-1);
+    setHomeMode("audio-quiz");
+    setScreen("decks");
+    setActiveDeck(null);
+    setAudioQuizDeck(null);
+    updateUrlParams(null, null);
+  }, []);
+
   const handleSelectMobileTab = useCallback(
     (tab: MobileBottomTabId) => {
       triggerHaptic("tap", settings.haptics);
@@ -448,6 +576,16 @@ export function EnglishApp() {
         return;
       }
       setSettingsOpen(false);
+      if (tab === "grammar") {
+        if (screen !== "grammar") {
+          setNavDirection(screen === "decks" ? 1 : -1);
+          setScreen("grammar");
+          setActiveDeck(null);
+          setAudioQuizDeck(null);
+          updateUrlParams(null, "grammar", null);
+        }
+        return;
+      }
       if (tab === "list") {
         if (screen !== "list") {
           setNavDirection(1);
@@ -560,11 +698,31 @@ export function EnglishApp() {
     setSessionVersion((v) => v + 1);
   }, [activeDeck, setDeckCursor, settings.order]);
 
-  const handleResetAll = useCallback(() => {
+  const handleResetCards = useCallback(() => {
     resetAllProgress();
     setSessionVersion((v) => v + 1);
-    toast.success("Tüm ilerleme sıfırlandı.");
+    toast.success("Kart ilerlemesi sıfırlandı.");
   }, [resetAllProgress]);
+
+  const handleResetGrammar = useCallback(() => {
+    resetAllGrammar();
+    resetAllGrammarLab();
+    toast.success("Gramer ilerlemesi sıfırlandı.");
+  }, [resetAllGrammar, resetAllGrammarLab]);
+
+  const handleResetAudioQuiz = useCallback(() => {
+    resetAudioQuizStats();
+    toast.success("Duy ve Seç istatistikleri sıfırlandı.");
+  }, []);
+
+  const handleResetAll = useCallback(() => {
+    resetAllProgress();
+    resetAllGrammar();
+    resetAllGrammarLab();
+    resetAudioQuizStats();
+    setSessionVersion((v) => v + 1);
+    toast.success("Tüm ilerleme sıfırlandı.");
+  }, [resetAllGrammar, resetAllGrammarLab, resetAllProgress]);
 
   const handleMarkListItem = useCallback(
     (id: string, status: Extract<MasteryStatus, "biliyorum" | "bilmiyorum">) => {
@@ -682,6 +840,7 @@ export function EnglishApp() {
                     onSelectDeck={handleOpenDeck}
                     onResumeDeck={handleResumeDeck}
                     onOpenList={handleOpenList}
+                    onOpenGrammar={handleOpenGrammar}
                     onOpenSettings={handleOpenSettings}
                   />
                   </m.div>
@@ -771,6 +930,70 @@ export function EnglishApp() {
                     />
                   </m.div>
                 ) : null}
+
+                {screen === "grammar" ? (
+                  <m.div
+                    key="screen-grammar"
+                    custom={navDirection}
+                    variants={SCREEN_VARIANTS}
+                    initial="initial"
+                    animate="animate"
+                    exit="exit"
+                    transition={SCREEN_TRANSITION}
+                    className="absolute inset-0 h-full w-full"
+                  >
+                    <GrammarRoadmapScreen
+                      snapshot={grammarSnapshot}
+                      labSnapshot={grammarLabSnapshot}
+                      settings={settings}
+                      resolvedTheme={resolvedTheme}
+                      onSelectUnit={handleOpenGrammarUnit}
+                      onRecordAttempt={recordGrammarAttempt}
+                      onMarkLabCompleted={markGrammarLabCompleted}
+                      onMarkLabTopicDrillCompleted={
+                        markGrammarLabTopicDrillCompleted
+                      }
+                      onRecordLabMistake={recordGrammarLabMistake}
+                      onRecordLabSrsReview={recordGrammarLabSrsReview}
+                      onRemoveLabMistake={removeGrammarLabMistake}
+                      onNavigateCards={handleNavigateCardsFromGrammar}
+                      onNavigateAudioQuiz={handleNavigateAudioQuizFromGrammar}
+                      onNavigateList={handleOpenList}
+                      onToggleTheme={handleQuickToggleTheme}
+                      onOpenSettings={handleOpenSettings}
+                    />
+                  </m.div>
+                ) : null}
+
+                {screen === "grammar-lesson" &&
+                getGrammarUnitById(activeGrammarUnitId) ? (
+                  <m.div
+                    key={`screen-grammar-lesson-${activeGrammarUnitId}`}
+                    custom={navDirection}
+                    variants={SCREEN_VARIANTS}
+                    initial="initial"
+                    animate="animate"
+                    exit="exit"
+                    transition={SCREEN_TRANSITION}
+                    className="absolute inset-0 h-full w-full"
+                  >
+                    <GrammarLessonScreen
+                      unit={getGrammarUnitById(activeGrammarUnitId)!}
+                      progress={
+                        grammarSnapshot.units[activeGrammarUnitId!]
+                      }
+                      bundle={bundle}
+                      settings={settings}
+                      initialTab={grammarLessonTab}
+                      onBackToRoadmap={handleBackToGrammarRoadmap}
+                      onSelectUnit={(unitId) =>
+                        handleOpenGrammarUnit(unitId, "lesson")
+                      }
+                      onMarkLessonRead={markGrammarLessonRead}
+                      onRecordAttempt={recordGrammarAttempt}
+                    />
+                  </m.div>
+                ) : null}
               </AnimatePresence>
               </div>
 
@@ -789,11 +1012,17 @@ export function EnglishApp() {
                 onClose={handleCloseSettings}
                 bundle={bundle}
                 progress={progress}
+                deckCursor={deckCursor}
+                grammarSnapshot={grammarSnapshot}
+                grammarLabSnapshot={grammarLabSnapshot}
                 activeDeck={screen === "study" ? activeDeck : null}
                 settings={settings}
                 onUpdateSettings={handleUpdateSettings}
                 onJumpToSection={handleJumpToSection}
                 onRestartDeck={handleRestartDeck}
+                onResetCards={handleResetCards}
+                onResetGrammar={handleResetGrammar}
+                onResetAudioQuiz={handleResetAudioQuiz}
                 onResetAll={handleResetAll}
               />
             </div>

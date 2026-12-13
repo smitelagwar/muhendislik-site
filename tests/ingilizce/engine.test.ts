@@ -5716,6 +5716,16 @@ test("settings-navigation: kategorili gezinme yığını, canlı özetler, Türk
 
   const resetHits = searchSettingsEntries("sıfırla", false);
   assert.ok(resetHits.some((h) => h.id === "reset-progress" && h.category === "data"));
+  assert.ok(resetHits.some((h) => h.id === "reset-grammar" && h.category === "data"));
+  assert.ok(resetHits.some((h) => h.id === "reset-cards" && h.category === "data"));
+  assert.ok(resetHits.some((h) => h.id === "reset-audio-quiz" && h.category === "data"));
+
+  const grammarResetHits = searchSettingsEntries("gramer sifirla", false);
+  assert.ok(grammarResetHits.some((h) => h.id === "reset-grammar" && h.category === "data"));
+  const cardsResetHits = searchSettingsEntries("kart sıfırla", false);
+  assert.ok(cardsResetHits.some((h) => h.id === "reset-cards" && h.category === "data"));
+  const quizResetHits = searchSettingsEntries("duy ve sec sifirla", false);
+  assert.ok(quizResetHits.some((h) => h.id === "reset-audio-quiz" && h.category === "data"));
 
   // Active-deck entries appear only when studying a deck
   assert.equal(searchSettingsEntries("harf", false).length, 0);
@@ -5756,6 +5766,8 @@ test("settings-navigation: kategorili gezinme yığını, canlı özetler, Türk
     audioCacheBytes: 512_000,
     knownCount: 2,
     unknownCount: 1,
+    grammarCompletedUnits: 3,
+    grammarSolvedExercises: 21,
   });
 
   assert.ok(summaries.deck.includes("A1") && summaries.deck.includes("Karışık"));
@@ -5763,7 +5775,12 @@ test("settings-navigation: kategorili gezinme yığını, canlı özetler, Türk
   assert.ok(summaries.study.includes("TR → EN") && summaries.study.includes("Hemen göster"));
   assert.ok(summaries.audio.includes("Alba") && summaries.audio.includes("UK") && summaries.audio.includes("0.75×"));
   assert.ok(summaries.listening.includes("Açık") && summaries.listening.includes("3 sn") && summaries.listening.includes("TR anlam"));
-  assert.ok(summaries.data.includes("2 bilinen") && summaries.data.includes("2 ses paketi") && summaries.data.includes("Çevrimdışı hazır"));
+  assert.ok(
+    summaries.data.includes("2 bilinen") &&
+      summaries.data.includes("3 gramer ünitesi") &&
+      summaries.data.includes("2 ses paketi") &&
+      summaries.data.includes("Çevrimdışı hazır")
+  );
 
   // 4) Drill-down animation variants respect direction & reduced motion
   const fwd = computeSettingsDrillVariants(1, false);

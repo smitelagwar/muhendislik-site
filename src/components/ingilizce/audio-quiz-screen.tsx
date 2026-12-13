@@ -7,6 +7,7 @@ import {
   ArrowRight,
   BookmarkPlus,
   Check,
+  ChevronRight,
   Headphones,
   Loader2,
   MoreHorizontal,
@@ -16,10 +17,16 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import {
+  AUDIO_QUIZ_AUTO_ADVANCE_MS,
   buildAudioQuizQuestion,
   buildAudioQuizQueue,
+  computeAutoAdvanceSnapshot,
   loadAudioQuizStats,
   saveAudioQuizStats,
+  shouldAutoAdvanceOnTimerEnd,
+  transitionAudioQuizAutoAdvance,
+  type AudioQuizAutoAdvanceEvent,
+  type AudioQuizAutoAdvanceState,
   type AudioQuizDifficulty,
   type AudioQuizLength,
 } from "@/lib/ingilizce/audio-quiz";
@@ -53,6 +60,7 @@ import type {
   ProgressRecord,
 } from "@/lib/ingilizce/types";
 import { cn } from "@/lib/utils";
+import { AudioQuizWordModal } from "./audio-quiz-word-modal";
 import { EdgeSwipeIndicator } from "./edge-swipe-indicator";
 
 const numberFmt = new Intl.NumberFormat("tr-TR");
@@ -119,6 +127,12 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
   );
   const [speakingOptionId, setSpeakingOptionId] = useState<string | null>(null);
   const [savedWeakIds, setSavedWeakIds] = useState<Record<string, boolean>>({});
+  const [autoAdvanceState, setAutoAdvanceState] =
+    useState<AudioQuizAutoAdvanceState>("idle");
+  const [autoAdvanceSeconds, setAutoAdvanceSeconds] = useState<number>(
+    Math.ceil(AUDIO_QUIZ_AUTO_ADVANCE_MS / 1000)
+  );
+  const [inspectedItem, setInspectedItem] = useState<LexiconItem | null>(null);
 
   const quizRootRef = useRef<HTMLDivElement | null>(null);
   const lastSpeedModeRef = useRef<SpeakSpeedMode | null>(null);
@@ -126,6 +140,49 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
   const mountedRef = useRef(true);
   const autoPlayedKeyRef = useRef<string | null>(null);
   const accuracyTextRef = useRef<HTMLDivElement | null>(null);
+
+  const indexRef = useRef(index);
+  indexRef.current = index;
+  const advancedForIndexRef = useRef<number>(-1);
+  const autoAdvanceStateRef = useRef<AudioQuizAutoAdvanceState>("idle");
+  const autoAdvanceStartRef = useRef<number>(0);
+  const autoAdvanceRafRef = useRef<number | null>(null);
+  const autoAdvanceFallbackTimerRef = useRef<ReturnType<
+    typeof setTimeout
+  > | null>(null);
+  const autoAdvanceBarRef = useRef<HTMLDivElement | null>(null);
+  const autoAdvanceSweepRef = useRef<HTMLDivElement | null>(null);
+
+  const isWordModalOpen = inspectedItem !== null;
+
+  const clearAutoAdvanceTimers = useCallback(() => {
+    if (autoAdvanceRafRef.current !== null) {
+      cancelAnimationFrame(autoAdvanceRafRef.current);
+      autoAdvanceRafRef.current = null;
+    }
+    if (autoAdvanceFallbackTimerRef.current !== null) {
+      clearTimeout(autoAdvanceFallbackTimerRef.current);
+      autoAdvanceFallbackTimerRef.current = null;
+    }
+  }, []);
+
+  const dispatchAutoAdvance = useCallback(
+    (event: AudioQuizAutoAdvanceEvent) => {
+      const next = transitionAudioQuizAutoAdvance(
+        autoAdvanceStateRef.current,
+        event
+      );
+      if (next !== autoAdvanceStateRef.current) {
+        autoAdvanceStateRef.current = next;
+        setAutoAdvanceState(next);
+      }
+      if (next !== "counting") {
+        clearAutoAdvanceTimers();
+      }
+      return next;
+    },
+    [clearAutoAdvanceTimers]
+  );
 
   useWakeLock(
     shouldKeepScreenAwake({
@@ -135,8 +192,9 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
 
   const edgeSwipe = useEdgeSwipeBack({
     containerRef: quizRootRef,
-    enabled: !settingsOpen,
+    enabled: !settingsOpen && !isWordModalOpen,
     onBack: () => {
+      clearAutoAdvanceTimers();
       triggerHaptic("tap", settings.haptics);
       stopSpeech();
       onBackToDecks();
@@ -165,12 +223,33 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      clearAutoAdvanceTimers();
     };
-  }, []);
+  }, [clearAutoAdvanceTimers]);
 
   useEffect(() => {
     if (!isPresent) stopSpeech();
   }, [isPresent]);
+
+  // Ayarlar açıldığında veya sekme arka plana alındığında sayacı güvenle durdur
+  useEffect(() => {
+    if (settingsOpen) {
+      dispatchAutoAdvance({ type: "SETTINGS_OPEN" });
+    }
+  }, [dispatchAutoAdvance, settingsOpen]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        dispatchAutoAdvance({ type: "PAGE_HIDDEN" });
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [dispatchAutoAdvance]);
 
   const speakTarget = useCallback(
     (mode: SpeakSpeedMode) => {
@@ -249,14 +328,16 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
   }, [currentItem, finished, index, isPresent, nextItem, seed, settings.accent, settings.rate, settingsOpen, speakTarget]);
 
   const handlePlayToggle = useCallback(() => {
+    dispatchAutoAdvance({ type: "USER_INTERACTION" });
     triggerHaptic("tap", settings.haptics);
     const nextMode = getNextAlternatingSpeakMode(lastSpeedModeRef.current);
     speakTarget(nextMode);
-  }, [settings.haptics, speakTarget]);
+  }, [dispatchAutoAdvance, settings.haptics, speakTarget]);
 
   const handleSpeakOption = useCallback(
     (item: LexiconItem, e: React.MouseEvent) => {
       e.stopPropagation();
+      dispatchAutoAdvance({ type: "USER_INTERACTION" });
       unlockAudioPlayback();
       setAudioState("idle");
       setSpeakingOptionId(item.id);
@@ -282,8 +363,24 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
         },
       });
     },
-    [settings.accent, settings.ttsEngine, settings.ttsVoice]
+    [dispatchAutoAdvance, settings.accent, settings.ttsEngine, settings.ttsVoice]
   );
+
+  const handleInspectWord = useCallback(
+    (item: LexiconItem) => {
+      dispatchAutoAdvance({ type: "WORD_INSPECT" });
+      triggerHaptic("tap", settings.haptics);
+      stopSpeech();
+      setAudioState("idle");
+      setSpeakingOptionId(null);
+      setInspectedItem(item);
+    },
+    [dispatchAutoAdvance, settings.haptics]
+  );
+
+  const handleCloseWordModal = useCallback(() => {
+    setInspectedItem(null);
+  }, []);
 
   // Özet ekranında doğruluk yüzdesini React re-render tetiklemeden yumuşakça say
   useEffect(() => {
@@ -308,6 +405,99 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
     return () => controls.stop();
   }, [answeredCount, correctCount, finished, prefersReduced]);
 
+  const advanceQuestion = useCallback(
+    (automatic: boolean, expectedIndex: number) => {
+      if (!mountedRef.current) return;
+      if (indexRef.current !== expectedIndex) return;
+      if (advancedForIndexRef.current === expectedIndex) return;
+      advancedForIndexRef.current = expectedIndex;
+
+      clearAutoAdvanceTimers();
+      dispatchAutoAdvance({ type: "RESET_QUESTION" });
+      if (!automatic) {
+        triggerHaptic("tap", settings.haptics);
+      }
+      stopSpeech();
+      setAudioState("idle");
+      setSpeakingOptionId(null);
+      setInspectedItem(null);
+
+      if (expectedIndex + 1 >= queue.length) {
+        setFinished(true);
+        return;
+      }
+
+      setSelectedIdx(null);
+      setIndex(expectedIndex + 1);
+    },
+    [clearAutoAdvanceTimers, dispatchAutoAdvance, queue.length, settings.haptics]
+  );
+
+  const startAutoAdvance = useCallback(
+    (forIndex: number) => {
+      clearAutoAdvanceTimers();
+      dispatchAutoAdvance({ type: "ANSWER_CORRECT" });
+
+      const startedAt = performance.now();
+      autoAdvanceStartRef.current = startedAt;
+      setAutoAdvanceSeconds(Math.ceil(AUDIO_QUIZ_AUTO_ADVANCE_MS / 1000));
+
+      const applyVisualRatio = (ratio: number) => {
+        const clamped = Math.max(0, Math.min(1, ratio));
+        if (autoAdvanceBarRef.current) {
+          autoAdvanceBarRef.current.style.transform = `scaleX(${clamped})`;
+        }
+        if (autoAdvanceSweepRef.current) {
+          autoAdvanceSweepRef.current.style.transform = `scaleX(${clamped})`;
+        }
+      };
+
+      const tick = () => {
+        if (
+          !mountedRef.current ||
+          !shouldAutoAdvanceOnTimerEnd(autoAdvanceStateRef.current) ||
+          indexRef.current !== forIndex
+        ) {
+          autoAdvanceRafRef.current = null;
+          return;
+        }
+
+        const snap = computeAutoAdvanceSnapshot(
+          performance.now() - startedAt,
+          AUDIO_QUIZ_AUTO_ADVANCE_MS
+        );
+        applyVisualRatio(snap.remainingRatio);
+        setAutoAdvanceSeconds((prev) =>
+          prev === snap.remainingSeconds ? prev : snap.remainingSeconds
+        );
+
+        if (snap.completed) {
+          autoAdvanceRafRef.current = null;
+          advanceQuestion(true, forIndex);
+          return;
+        }
+
+        autoAdvanceRafRef.current = requestAnimationFrame(tick);
+      };
+
+      autoAdvanceRafRef.current = requestAnimationFrame(tick);
+
+      // Arka plan/düşük kare hızı durumları için kesin 5 sn zamanlayıcı yedeği
+      autoAdvanceFallbackTimerRef.current = setTimeout(() => {
+        autoAdvanceFallbackTimerRef.current = null;
+        if (
+          mountedRef.current &&
+          shouldAutoAdvanceOnTimerEnd(autoAdvanceStateRef.current) &&
+          indexRef.current === forIndex
+        ) {
+          applyVisualRatio(0);
+          advanceQuestion(true, forIndex);
+        }
+      }, AUDIO_QUIZ_AUTO_ADVANCE_MS + 40);
+    },
+    [advanceQuestion, clearAutoAdvanceTimers, dispatchAutoAdvance]
+  );
+
   const handleSelectOption = useCallback(
     (optionIdx: number) => {
       if (!currentQuestion || selectedIdx !== null) return;
@@ -328,7 +518,10 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
       setStreak(nextStreak);
       setBestRoundStreak(nextBest);
 
-      if (!isRight) {
+      if (isRight) {
+        startAutoAdvance(index);
+      } else {
+        dispatchAutoAdvance({ type: "ANSWER_WRONG" });
         setMissedItems((prev) =>
           prev.some((m) => m.id === currentQuestion.target.id)
             ? prev
@@ -350,36 +543,47 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
       correctCount,
       currentQuestion,
       deckId,
+      dispatchAutoAdvance,
+      index,
       selectedIdx,
       settings.haptics,
+      startAutoAdvance,
       streak,
     ]
   );
 
   const handleNext = useCallback(() => {
     if (selectedIdx === null) return;
-    triggerHaptic("tap", settings.haptics);
-    stopSpeech();
-    setAudioState("idle");
-    setSpeakingOptionId(null);
+    advanceQuestion(false, index);
+  }, [advanceQuestion, index, selectedIdx]);
 
-    if (index + 1 >= queue.length) {
-      setFinished(true);
-      return;
-    }
+  const handleRootPointerDownCapture = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (autoAdvanceStateRef.current !== "counting") return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('[data-auto-advance-ignore-cancel="true"]')) {
+        return;
+      }
+      dispatchAutoAdvance({ type: "USER_INTERACTION" });
+    },
+    [dispatchAutoAdvance]
+  );
 
-    setSelectedIdx(null);
-    setIndex((prev) => prev + 1);
-  }, [index, queue.length, selectedIdx, settings.haptics]);
+  const handleScrollCancel = useCallback(() => {
+    if (autoAdvanceStateRef.current !== "counting") return;
+    if (performance.now() - autoAdvanceStartRef.current < 140) return;
+    dispatchAutoAdvance({ type: "USER_INTERACTION" });
+  }, [dispatchAutoAdvance]);
 
   const handleSaveWeak = useCallback(
     (item: LexiconItem) => {
+      dispatchAutoAdvance({ type: "USER_INTERACTION" });
       triggerHaptic("tap", settings.haptics);
       onMarkStatus(item.id, "bilmiyorum");
       setSavedWeakIds((prev) => ({ ...prev, [item.id]: true }));
       toast.success(`"${item.w}" Bilmediklerim destesine eklendi.`);
     },
-    [onMarkStatus, settings.haptics]
+    [dispatchAutoAdvance, onMarkStatus, settings.haptics]
   );
 
   const handleSaveAllMissed = useCallback(() => {
@@ -402,7 +606,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
 
   // Masaüstü klavye kısayolları: 1-4 şık seçimi, R/A tekrar dinle, Enter/Space sonraki
   useEffect(() => {
-    if (settingsOpen || finished || !currentQuestion) return;
+    if (settingsOpen || finished || !currentQuestion || isWordModalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -431,6 +635,13 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
       }
 
       if (e.code === "Space" || e.code === "Enter") {
+        if (
+          target &&
+          target.closest("button") &&
+          !target.closest('[data-testid="audio-quiz-next-btn"]')
+        ) {
+          return;
+        }
         e.preventDefault();
         if (selectedIdx !== null) {
           handleNext();
@@ -448,6 +659,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
     handleNext,
     handlePlayToggle,
     handleSelectOption,
+    isWordModalOpen,
     selectedIdx,
     settingsOpen,
   ]);
@@ -611,7 +823,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
                     type="button"
                     data-testid="audio-quiz-save-all-missed"
                     onClick={handleSaveAllMissed}
-                    className="text-xs font-medium text-amber-700 hover:underline dark:text-amber-300"
+                    className="text-xs font-medium text-teal-700 hover:underline dark:text-teal-400"
                   >
                     Hepsini Bilmediklerime ekle
                   </button>
@@ -621,16 +833,27 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
                   {missedItems.map((item) => (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between gap-3 px-4 py-3"
+                      className="flex items-center justify-between gap-2 pr-2"
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-[15px] font-semibold text-foreground">
-                          {item.w}
+                      <button
+                        type="button"
+                        onClick={() => handleInspectWord(item)}
+                        aria-label={`${item.w} kelime detaylarını ve örnek cümlelerini aç`}
+                        className="flex min-w-0 flex-1 items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-foreground/[0.03] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring touch-manipulation"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-[15px] font-semibold text-foreground">
+                            {item.w}
+                          </div>
+                          <div className="truncate text-xs text-muted-foreground">
+                            {item.tr}
+                          </div>
                         </div>
-                        <div className="truncate text-xs text-muted-foreground">
-                          {item.tr}
-                        </div>
-                      </div>
+                        <ChevronRight
+                          className="h-4 w-4 shrink-0 text-muted-foreground/55"
+                          aria-hidden="true"
+                        />
+                      </button>
                       <m.button
                         type="button"
                         whileTap={{ scale: 0.9 }}
@@ -640,7 +863,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
                         className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border border-border/75 bg-background/70 text-foreground/85 hover:text-foreground"
                       >
                         {speakingOptionId === item.id ? (
-                          <span className="audio-eq-wave text-amber-500" aria-hidden="true">
+                          <span className="audio-eq-wave text-foreground" aria-hidden="true">
                             <span className="audio-eq-bar" />
                             <span className="audio-eq-bar" />
                             <span className="audio-eq-bar" />
@@ -683,6 +906,15 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
             </div>
           </div>
         </div>
+
+        <AudioQuizWordModal
+          item={inspectedItem}
+          bundle={bundle}
+          progress={progress}
+          settings={settings}
+          onClose={handleCloseWordModal}
+          onMarkStatus={onMarkStatus}
+        />
       </div>
     );
   }
@@ -697,10 +929,14 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
     currentQuestion !== null &&
     selectedIdx !== currentQuestion.correctIndex;
 
+  const isCountingAutoAdvance = autoAdvanceState === "counting";
+
   return (
     <div
       ref={quizRootRef}
       data-testid="audio-quiz-screen"
+      data-auto-advance={autoAdvanceState}
+      onPointerDownCapture={handleRootPointerDownCapture}
       className="flex h-full w-full flex-col overflow-hidden"
     >
       <EdgeSwipeIndicator state={edgeSwipe} />
@@ -711,7 +947,9 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
           whileTap={{ scale: 0.92 }}
           transition={SPRING_BUTTON}
           data-testid="audio-quiz-back-btn"
+          data-auto-advance-ignore-cancel="true"
           onClick={() => {
+            clearAutoAdvanceTimers();
             stopSpeech();
             onBackToDecks();
           }}
@@ -773,10 +1011,14 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
       </div>
 
       {/* Ana çalışma sahnesi */}
-      <div className="app-scroll min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-        <div className="mx-auto flex w-full max-w-[600px] flex-col gap-5">
+      <div
+        onWheelCapture={handleScrollCancel}
+        onTouchMoveCapture={handleScrollCancel}
+        className="app-scroll min-h-0 flex-1 overflow-y-auto px-4 pt-3.5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+      >
+        <div className="mx-auto flex w-full max-w-[600px] flex-col gap-4 sm:gap-5">
           {/* Odak noktası: Merkezi Dinleme Sahnesi */}
-          <div className="glass-card relative flex flex-col items-center justify-center rounded-[28px] px-6 py-7 text-center">
+          <div className="glass-card relative flex flex-col items-center justify-center rounded-[28px] px-5 py-5 text-center sm:px-6 sm:py-6">
             <div className="relative flex items-center justify-center">
               {!prefersReduced && audioState === "speaking" ? (
                 <>
@@ -815,7 +1057,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
                 }
                 aria-pressed={audioState === "speaking"}
                 className={cn(
-                  "relative inline-flex h-24 w-24 items-center justify-center rounded-full border transition-colors touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring",
+                  "relative inline-flex h-20 w-20 items-center justify-center rounded-full border transition-colors touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:h-24 sm:w-24",
                   isSlowPlaying
                     ? "border-sky-500/65 bg-sky-500/18 text-sky-700 dark:text-sky-200"
                     : audioState === "speaking" || audioState === "loading"
@@ -825,7 +1067,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
               >
                 {audioState === "loading" ? (
                   <Loader2
-                    className="h-9 w-9 animate-spin"
+                    className="h-8 w-8 animate-spin sm:h-9 sm:w-9"
                     aria-hidden="true"
                   />
                 ) : (
@@ -840,7 +1082,10 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
                         <span className="audio-eq-bar" />
                       </span>
                     ) : (
-                      <Volume2 className="h-9 w-9" aria-hidden="true" />
+                      <Volume2
+                        className="h-8 w-8 sm:h-9 sm:w-9"
+                        aria-hidden="true"
+                      />
                     )}
                     {isSlowPlaying ? (
                       <span
@@ -863,7 +1108,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -4 }}
                   transition={{ duration: 0.16 }}
-                  className="mt-4 space-y-1"
+                  className="mt-3.5 space-y-1 sm:mt-4"
                 >
                   <p className="text-sm font-medium text-foreground">
                     Duyduğun kelimeyi seç
@@ -880,29 +1125,41 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
                   exit={{ opacity: 0, y: -4 }}
                   transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
                   data-testid="audio-quiz-feedback"
-                  className="mt-4 w-full max-w-md space-y-1.5"
+                  className="mt-3 w-full max-w-md space-y-1.5 sm:mt-3.5"
                 >
-                  <div className="flex items-baseline justify-center gap-2">
-                    <span className="text-xl font-semibold tracking-tight text-foreground">
-                      {targetItem.w}
-                    </span>
-                    {targetItem.p ? (
-                      <span className="text-xs text-muted-foreground">
-                        {targetItem.p}
+                  <button
+                    type="button"
+                    data-testid="audio-quiz-reveal-inspect-btn"
+                    onClick={() => handleInspectWord(targetItem)}
+                    aria-label={`${targetItem.w} detaylarını ve tüm örnek cümlelerini aç`}
+                    className="group w-full cursor-pointer rounded-2xl px-3 py-2 text-center transition-colors hover:bg-foreground/[0.04] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch-manipulation"
+                  >
+                    <div className="flex items-baseline justify-center gap-2">
+                      <span className="text-xl font-semibold tracking-tight text-foreground">
+                        {targetItem.w}
                       </span>
-                    ) : null}
-                  </div>
-                  <p className="text-sm font-medium text-foreground/90">
-                    {targetItem.tr}
-                  </p>
-                  {targetItem.ex ? (
-                    <p className="pt-1 text-xs leading-relaxed text-muted-foreground">
-                      “{targetItem.ex}”
+                      {targetItem.p ? (
+                        <span className="text-xs text-muted-foreground">
+                          {targetItem.p}
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="mt-0.5 text-sm font-medium text-foreground/90">
+                      {targetItem.tr}
                     </p>
-                  ) : null}
+                    {targetItem.ex ? (
+                      <p className="pt-1 text-xs leading-relaxed text-muted-foreground">
+                        “{targetItem.ex}”
+                      </p>
+                    ) : null}
+                    <span className="mt-1.5 inline-flex items-center gap-0.5 text-[11px] font-medium text-teal-700 transition-opacity group-hover:opacity-100 dark:text-teal-400">
+                      <span>Detay ve örnekleri gör</span>
+                      <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </span>
+                  </button>
 
                   {isWrongAnswer ? (
-                    <div className="pt-2">
+                    <div className="pt-1">
                       <button
                         type="button"
                         data-testid="audio-quiz-add-weak-btn"
@@ -912,7 +1169,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
                           "inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors",
                           alreadyWeak
                             ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                            : "border-border/80 bg-background/70 text-foreground hover:border-amber-500/50"
+                            : "border-border/80 bg-background/70 text-foreground hover:border-foreground/35"
                         )}
                       >
                         {alreadyWeak ? (
@@ -937,7 +1194,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
             </AnimatePresence>
           </div>
 
-          {/* 4 Benzer Seçenek (sorular arası yatay akıcı geçiş + doğru/yanlış dokunsal tepki) */}
+          {/* 4 Benzer Seçenek (cevap sonrası her biri detay pop-up açar + hoparlör telaffuz karşılaştırır) */}
           <AnimatePresence mode="popLayout" initial={false}>
             {currentQuestion ? (
               <m.div
@@ -964,9 +1221,9 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
                           ? { opacity: 1, y: 0, x: [0, -7, 7, -4, 3, 0], scale: 1 }
                           : showCorrect
                             ? { opacity: 1, y: 0, x: 0, scale: [1, 1.028, 1] }
-                            : { opacity: dimmed ? 0.56 : 1, y: 0, x: 0, scale: 1 }
+                            : { opacity: dimmed ? 0.78 : 1, y: 0, x: 0, scale: 1 }
                       }
-                      whileTap={!isAnswered ? { scale: 0.975 } : undefined}
+                      whileTap={{ scale: 0.98 }}
                       transition={
                         showWrong
                           ? { duration: 0.3, ease: "easeOut" }
@@ -979,23 +1236,34 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
                               }
                       }
                       className={cn(
-                        "relative flex min-h-[66px] items-center justify-between gap-2 rounded-[22px] border transition-colors",
+                        "relative flex min-h-[64px] items-center justify-between gap-1 rounded-[22px] border transition-colors",
                         !isAnswered &&
                           "quiz-option-surface border-border/75 hover:border-foreground/30",
                         showCorrect &&
-                          "border-emerald-500/70 bg-emerald-500/14 text-foreground",
+                          "border-emerald-500/70 bg-emerald-500/14 text-foreground hover:border-emerald-500/90",
                         showWrong &&
-                          "border-rose-500/70 bg-rose-500/14 text-foreground",
-                        dimmed && "border-border/50 bg-background/35"
+                          "border-rose-500/70 bg-rose-500/14 text-foreground hover:border-rose-500/90",
+                        dimmed &&
+                          "border-border/60 bg-background/45 hover:border-foreground/30 hover:opacity-100"
                       )}
                     >
                       <button
                         type="button"
                         data-testid={`audio-quiz-option-${idx}`}
                         data-correct={opt.isCorrect ? "true" : "false"}
-                        disabled={isAnswered}
-                        onClick={() => handleSelectOption(idx)}
-                        className="flex min-h-[66px] min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default touch-manipulation"
+                        aria-label={
+                          isAnswered
+                            ? `${opt.item.w} kelime detaylarını ve örnek cümlelerini aç`
+                            : undefined
+                        }
+                        onClick={() => {
+                          if (!isAnswered) {
+                            handleSelectOption(idx);
+                          } else {
+                            handleInspectWord(opt.item);
+                          }
+                        }}
+                        className="flex min-h-[64px] min-w-0 flex-1 cursor-pointer items-center gap-3 py-2.5 pr-1.5 pl-4 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch-manipulation"
                       >
                         <span
                           className={cn(
@@ -1045,6 +1313,13 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
                             </m.span>
                           ) : null}
                         </span>
+
+                        {isAnswered ? (
+                          <ChevronRight
+                            className="h-4 w-4 shrink-0 text-muted-foreground/50"
+                            aria-hidden="true"
+                          />
+                        ) : null}
                       </button>
 
                       {/* Cevaplandıktan sonra şıklar arası telaffuz farkını dinleyebilme */}
@@ -1079,24 +1354,79 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
             ) : null}
           </AnimatePresence>
 
-          {/* Cevap sonrası altta rahat başparmak alanında Sonraki düğmesi */}
-          <div className="min-h-[54px] pt-1">
+          {/* Cevap sonrası 5 sn otomatik geçiş sayaç çubuklu Sonraki düğmesi */}
+          <div className="min-h-[78px] space-y-2 pt-0.5">
             {isAnswered ? (
-              <m.button
-                type="button"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                whileTap={{ scale: 0.98 }}
-                transition={SPRING_BUTTON}
-                data-testid="audio-quiz-next-btn"
-                onClick={handleNext}
-                className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch-manipulation"
-              >
-                <span>
-                  {index + 1 >= queue.length ? "Turu bitir" : "Sonraki kelime"}
-                </span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </m.button>
+              <>
+                <m.button
+                  type="button"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  whileTap={{ scale: 0.98 }}
+                  transition={SPRING_BUTTON}
+                  data-testid="audio-quiz-next-btn"
+                  data-auto-advance-ignore-cancel="true"
+                  onClick={handleNext}
+                  className="relative inline-flex min-h-[54px] w-full cursor-pointer items-center justify-center gap-2.5 overflow-hidden rounded-2xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-92 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch-manipulation"
+                >
+                  {/* 5 sn dolum arka plan dalgası (GPU scaleX, sıfır re-render) */}
+                  {isCountingAutoAdvance ? (
+                    <div
+                      ref={autoAdvanceSweepRef}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 origin-left bg-teal-400/20 dark:bg-teal-600/20"
+                      style={{ transform: "scaleX(1)" }}
+                    />
+                  ) : null}
+
+                  <span className="relative z-10 inline-flex items-center gap-2">
+                    <span>
+                      {index + 1 >= queue.length
+                        ? "Turu bitir"
+                        : "Sonraki kelime"}
+                    </span>
+                    {isCountingAutoAdvance ? (
+                      <span
+                        data-testid="audio-quiz-countdown-seconds"
+                        className="rounded-md bg-primary-foreground/15 px-1.5 py-0.5 font-mono text-xs font-semibold tabular-nums"
+                      >
+                        {autoAdvanceSeconds} sn
+                      </span>
+                    ) : null}
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </span>
+
+                  {/* Altta net 5 saniyelik sayaç çubuğu */}
+                  {isCountingAutoAdvance ? (
+                    <div
+                      role="progressbar"
+                      aria-label="Otomatik geçiş sayacı"
+                      aria-valuemin={0}
+                      aria-valuemax={Math.ceil(AUDIO_QUIZ_AUTO_ADVANCE_MS / 1000)}
+                      aria-valuenow={autoAdvanceSeconds}
+                      data-testid="audio-quiz-auto-advance-bar"
+                      className="pointer-events-none absolute right-0 bottom-0 left-0 z-10 h-[4px] bg-primary-foreground/20"
+                    >
+                      <div
+                        ref={autoAdvanceBarRef}
+                        className="h-full w-full origin-left bg-teal-400 dark:bg-teal-600"
+                        style={{ transform: "scaleX(1)" }}
+                      />
+                    </div>
+                  ) : null}
+                </m.button>
+
+                <p
+                  data-testid="audio-quiz-auto-advance-status"
+                  className="min-h-[18px] text-center text-[11px] text-muted-foreground"
+                >
+                  {isCountingAutoAdvance
+                    ? "İncelemek için bir kelimeye veya ekrana dokun · sayaç durur"
+                    : autoAdvanceState === "cancelled"
+                      ? "Sayaç durduruldu · detay için kelimelere dokunabilirsin"
+                      : "Detay ve örnek cümleler için herhangi bir kelimeye dokun"}
+                </p>
+              </>
             ) : (
               <div className="flex items-center justify-center gap-2 pt-2 text-xs text-muted-foreground">
                 <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1110,6 +1440,16 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
           </div>
         </div>
       </div>
+
+      {/* Her kelimeye tıklayınca açılan detay ve örnek cümle penceresi */}
+      <AudioQuizWordModal
+        item={inspectedItem}
+        bundle={bundle}
+        progress={progress}
+        settings={settings}
+        onClose={handleCloseWordModal}
+        onMarkStatus={onMarkStatus}
+      />
     </div>
   );
 });

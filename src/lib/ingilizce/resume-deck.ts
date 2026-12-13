@@ -7,7 +7,12 @@ import {
   type ProgressRecord,
 } from "./types";
 
-export type MobileBottomTabId = "cards" | "audio-quiz" | "list" | "settings";
+export type MobileBottomTabId =
+  | "cards"
+  | "grammar"
+  | "audio-quiz"
+  | "list"
+  | "settings";
 
 export interface ResumeDeckSuggestion {
   deckId: DeckId;
@@ -116,11 +121,14 @@ export function resolveResumeDeckSuggestion(
  * Mobil alt gezinme çubuğundaki aktif sekmeyi ekran ve modal durumundan saf biçimde belirler.
  */
 export function resolveMobileBottomNavTab(params: {
-  screen: "decks" | "study" | "audio-quiz" | "list";
+  screen: "decks" | "study" | "audio-quiz" | "list" | "grammar" | "grammar-lesson";
   homeMode: "cards" | "audio-quiz";
   settingsOpen: boolean;
 }): MobileBottomTabId {
   if (params.settingsOpen) return "settings";
+  if (params.screen === "grammar" || params.screen === "grammar-lesson") {
+    return "grammar";
+  }
   if (params.screen === "list") return "list";
   if (params.screen === "audio-quiz") return "audio-quiz";
   if (params.screen === "decks" && params.homeMode === "audio-quiz") {
@@ -131,10 +139,10 @@ export function resolveMobileBottomNavTab(params: {
 
 /**
  * Alt gezinme çubuğunun hangi ekranlarda görünür olacağını belirler.
- * Odaklı çalışma (kartlar / duy ve seç) ekranlarında gizlenerek tam dikey alan bırakır.
+ * Odaklı çalışma (kartlar / duy ve seç / gramer dersi) ekranlarında gizlenerek tam dikey alan bırakır.
  */
 export function shouldShowMobileBottomNav(
-  screen: "decks" | "study" | "audio-quiz" | "list"
+  screen: "decks" | "study" | "audio-quiz" | "list" | "grammar" | "grammar-lesson"
 ): boolean {
-  return screen === "decks" || screen === "list";
+  return screen === "decks" || screen === "list" || screen === "grammar";
 }
