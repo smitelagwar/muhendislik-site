@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Compass,
   Database,
+  GraduationCap,
   HardDrive,
   Headphones,
   Layers,
@@ -30,7 +31,20 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  loadAudioQuizStats,
+  subscribeAudioQuizStats,
+  type AudioQuizStats,
+} from "@/lib/ingilizce/audio-quiz";
 import { getDeckMeta, getDeckSections } from "@/lib/ingilizce/deck";
+import { computeGrammarStats } from "@/lib/ingilizce/grammar-curriculum";
+import {
+  computeLabOverallStats,
+  createEmptyGrammarLabSnapshot,
+} from "@/lib/ingilizce/grammar-lab-srs";
+import type { GrammarLabSnapshot } from "@/lib/ingilizce/grammar-lab-types";
+import { createEmptyGrammarSnapshot } from "@/lib/ingilizce/grammar-storage";
+import type { GrammarStoreSnapshot } from "@/lib/ingilizce/grammar-types";
 import { triggerHaptic } from "@/lib/ingilizce/haptics";
 import { isLexiconCachedOffline } from "@/lib/ingilizce/lexicon-loader";
 import {
@@ -86,6 +100,7 @@ import {
   type TtsEngineId,
 } from "@/lib/ingilizce/tts-catalog";
 import type {
+  DeckCursorMap,
   DeckId,
   EnglishSettings,
   LexiconBundle,
@@ -99,16 +114,24 @@ import {
 } from "./section-picker-sheet";
 import { VoiceManager, type VoiceManagerTab } from "./voice-manager";
 
+type SettingsResetTarget = "cards" | "grammar" | "audio-quiz" | "all";
+
 export interface SettingsSheetProps {
   open: boolean;
   onClose: () => void;
   bundle: LexiconBundle | null;
   progress?: Record<string, ProgressRecord>;
+  deckCursor?: DeckCursorMap;
+  grammarSnapshot?: GrammarStoreSnapshot;
+  grammarLabSnapshot?: GrammarLabSnapshot;
   activeDeck: DeckId | null;
   settings: EnglishSettings;
   onUpdateSettings: (patch: Partial<EnglishSettings>) => void;
   onJumpToSection: (section: string) => void;
   onRestartDeck: () => void;
+  onResetCards?: () => void;
+  onResetGrammar?: () => void;
+  onResetAudioQuiz?: () => void;
   onResetAll: () => void;
 }
 
@@ -216,11 +239,17 @@ function SettingsSheetContent({
   onClose,
   bundle,
   progress,
+  deckCursor,
+  grammarSnapshot,
+  grammarLabSnapshot,
   activeDeck,
   settings,
   onUpdateSettings,
   onJumpToSection,
   onRestartDeck,
+  onResetCards,
+  onResetGrammar,
+  onResetAudioQuiz,
   onResetAll,
 }: SettingsSheetProps) {
   const prefersReducedMotion = useReducedMotion();
@@ -228,7 +257,11 @@ function SettingsSheetContent({
     createInitialSettingsNav()
   );
   const [searchQuery, setSearchQuery] = useState("");
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmResetTarget, setConfirmResetTarget] =
+    useState<SettingsResetTarget | null>(null);
+  const [audioQuizStats, setAudioQuizStats] = useState<AudioQuizStats>(() =>
+    loadAudioQuizStats()
+  );
   const [browserPreviewState, setBrowserPreviewState] = useState<
     "idle" | "loading" | "playing"
   >("idle");
@@ -262,14 +295,14 @@ function SettingsSheetContent({
         setVoiceManagerTab(options.voiceTab);
       }
       setSearchQuery("");
-      setConfirmReset(false);
+      setConfirmResetTarget(null);
       setNav((prev) => pushSettingsCategory(prev, category));
     },
     []
   );
 
   const navigateBack = useCallback(() => {
-    setConfirmReset(false);
+    setConfirmResetTarget(null);
     setNav((prev) => popSettingsCategory(prev));
   }, []);
 
@@ -279,6 +312,16 @@ function SettingsSheetContent({
       scrollRef.current.scrollTop = 0;
     }
   }, [currentRoute]);
+
+  useEffect(() => {
+    const refresh = () => setAudioQuizStats(loadAudioQuizStats());
+    const timer = window.setTimeout(refresh, 0);
+    const unsubscribe = subscribeAudioQuizStats(refresh);
+    return () => {
+      window.clearTimeout(timer);
+      unsubscribe();
+    };
+  }, []);
 
   // Drag-to-dismiss on mobile sheet handle
   const handleDragEnd = (
@@ -394,6 +437,40 @@ function SettingsSheetContent({
     () => computeSettingsProgressStats(progress),
     [progress]
   );
+  const hasCardCursorProgress = useMemo(
+    () =>
+      Object.values(deckCursor ?? {}).some(
+        (cursor) => typeof cursor === "number" && cursor > 0
+      ),
+    [deckCursor]
+  );
+  const hasCardProgress =
+    progressStats.reviewedCount > 0 || hasCardCursorProgress;
+
+  const grammarStats = useMemo(
+    () => computeGrammarStats(grammarSnapshot ?? createEmptyGrammarSnapshot()),
+    [grammarSnapshot]
+  );
+  const grammarLabStats = useMemo(
+    () =>
+      computeLabOverallStats(
+        grammarLabSnapshot ?? createEmptyGrammarLabSnapshot()
+      ),
+    [grammarLabSnapshot]
+  );
+  const hasGrammarProgress = Boolean(
+    grammarStats.completedUnits > 0 ||
+      grammarStats.readUnits > 0 ||
+      grammarStats.solvedExercises > 0 ||
+      grammarStats.mistakeCount > 0 ||
+      grammarSnapshot?.lastUnitId ||
+      grammarLabStats.totalCompleted > 0 ||
+      grammarLabStats.activeSrsCount > 0 ||
+      grammarLabStats.totalMistakeEvents > 0
+  );
+  const hasAudioQuizProgress =
+    audioQuizStats.totalAnswered > 0 || audioQuizStats.bestStreak > 0;
+
   const totalLexiconCount = bundle?.items.length ?? 9452;
 
   const summaries = useMemo(
@@ -407,11 +484,17 @@ function SettingsSheetContent({
         audioCacheBytes: audioCacheStats.bytes,
         knownCount: progressStats.knownCount,
         unknownCount: progressStats.unknownCount,
+        grammarCompletedUnits: grammarStats.completedUnits,
+        grammarSolvedExercises: grammarStats.solvedExercises,
+        audioQuizAnswered: audioQuizStats.totalAnswered,
       }),
     [
       activeDeck,
       audioCacheStats.bytes,
       audioCacheStats.count,
+      audioQuizStats.totalAnswered,
+      grammarStats.completedUnits,
+      grammarStats.solvedExercises,
       lexiconOfflineReady,
       progressStats.knownCount,
       progressStats.unknownCount,
@@ -1766,7 +1849,7 @@ function SettingsSheetContent({
                         <div className="text-[11px] text-muted-foreground">
                           Tekrar
                         </div>
-                        <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-amber-700 dark:text-amber-300">
+                        <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-rose-700 dark:text-rose-300">
                           {progressStats.unknownCount.toLocaleString("tr-TR")}
                         </div>
                       </div>
@@ -1783,7 +1866,7 @@ function SettingsSheetContent({
                     <div className="space-y-1">
                       <div className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/[0.08]">
                         <div
-                          className="h-full rounded-full bg-emerald-500 transition-[width] duration-300"
+                          className="h-full rounded-full bg-emerald-600 transition-[width] duration-300 dark:bg-emerald-400"
                           style={{
                             width: `${Math.min(
                               100,
@@ -1812,6 +1895,289 @@ function SettingsSheetContent({
                         </span>
                       </div>
                     </div>
+
+                    {/* Gramer & Duy ve Seç canlı özet */}
+                    <div className="grid grid-cols-2 gap-2 border-t border-border/55 pt-3">
+                      <div className="rounded-xl border border-border/60 bg-background/70 px-3 py-2.5">
+                        <div className="text-[11px] text-muted-foreground">
+                          Gramer
+                        </div>
+                        <div
+                          data-testid="setting-grammar-summary-stat"
+                          className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-foreground"
+                        >
+                          {grammarStats.completedUnits} /{" "}
+                          {grammarStats.totalUnits} ünite
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-muted-foreground">
+                          {grammarStats.solvedExercises} alıştırma
+                          {grammarStats.mistakeCount > 0
+                            ? ` · ${grammarStats.mistakeCount} tekrar`
+                            : ""}
+                        </div>
+                      </div>
+                      <div className="rounded-xl border border-border/60 bg-background/70 px-3 py-2.5">
+                        <div className="text-[11px] text-muted-foreground">
+                          Duy ve Seç
+                        </div>
+                        <div
+                          data-testid="setting-audio-quiz-summary-stat"
+                          className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-foreground"
+                        >
+                          {audioQuizStats.totalAnswered.toLocaleString("tr-TR")}{" "}
+                          soru
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-muted-foreground">
+                          {audioQuizStats.totalAnswered > 0
+                            ? `En iyi seri ${audioQuizStats.bestStreak}`
+                            : "Henüz tur yok"}
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* Bölüm bazlı ilerleme sıfırlama */}
+                  <section className="space-y-2.5">
+                    <div className="flex items-baseline justify-between gap-2 px-1">
+                      <h3 className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                        İlerlemeyi sıfırla
+                      </h3>
+                      <span className="text-[11px] text-muted-foreground">
+                        Bölüm bazlı
+                      </span>
+                    </div>
+
+                    <div className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/75 bg-background/55">
+                      {(
+                        [
+                          {
+                            id: "cards" as const,
+                            title: "Kartlar ve sözlük",
+                            subtitle:
+                              progressStats.reviewedCount > 0
+                                ? `${progressStats.knownCount.toLocaleString("tr-TR")} bildiğim · ${progressStats.unknownCount.toLocaleString("tr-TR")} tekrar`
+                                : hasCardCursorProgress
+                                  ? "Kayıtlı deste konumları var"
+                                  : "Henüz ilerleme yok",
+                            confirmText:
+                              "Yalnızca kart işaretlemeleri ve deste konumları silinir. Gramer ve Duy ve Seç verileri korunur.",
+                            hasData: hasCardProgress,
+                            Icon: Layers,
+                            triggerTestId: "setting-reset-cards",
+                            confirmTestId: "setting-reset-cards-confirm",
+                            onConfirm: () => {
+                              triggerHaptic("error", settings.haptics);
+                              onResetCards?.();
+                              setConfirmResetTarget(null);
+                            },
+                          },
+                          {
+                            id: "grammar" as const,
+                            title: "Gramer yol haritası",
+                            subtitle: hasGrammarProgress
+                              ? grammarStats.completedUnits === 0 &&
+                                grammarStats.solvedExercises === 0 &&
+                                grammarStats.mistakeCount === 0 &&
+                                grammarStats.readUnits === 0 &&
+                                (grammarLabStats.totalCompleted > 0 ||
+                                  grammarLabStats.activeSrsCount > 0)
+                                ? `${grammarLabStats.totalCompleted} atölye · ${grammarLabStats.activeSrsCount} SRS kayıt`
+                                : grammarStats.completedUnits === 0 &&
+                                    grammarStats.solvedExercises === 0 &&
+                                    grammarStats.mistakeCount === 0 &&
+                                    grammarStats.readUnits > 0
+                                  ? `${grammarStats.readUnits} ders okundu`
+                                  : `${grammarStats.completedUnits}/${grammarStats.totalUnits} ünite · ${grammarStats.solvedExercises} alıştırma${
+                                      grammarLabStats.totalCompleted > 0 ||
+                                      grammarLabStats.activeSrsCount > 0
+                                        ? ` · ${grammarLabStats.totalCompleted} atölye`
+                                        : grammarStats.mistakeCount > 0
+                                          ? ` · ${grammarStats.mistakeCount} zayıf`
+                                          : ""
+                                    }`
+                              : "Henüz ilerleme yok",
+                            confirmText:
+                              "Yol Haritası üniteleri, Ustalık Atölyesi çalışmaları ve Kişisel Hata Defteri (SRS) sıfırlanır. Kartlar korunur.",
+                            hasData: hasGrammarProgress,
+                            Icon: GraduationCap,
+                            triggerTestId: "setting-reset-grammar",
+                            confirmTestId: "setting-reset-grammar-confirm",
+                            onConfirm: () => {
+                              triggerHaptic("error", settings.haptics);
+                              onResetGrammar?.();
+                              setConfirmResetTarget(null);
+                            },
+                          },
+                          {
+                            id: "audio-quiz" as const,
+                            title: "Duy ve Seç",
+                            subtitle: hasAudioQuizProgress
+                              ? `${audioQuizStats.totalAnswered.toLocaleString("tr-TR")} soru · en iyi seri ${audioQuizStats.bestStreak}`
+                              : "Henüz istatistik yok",
+                            confirmText:
+                              "Yalnızca Duy ve Seç toplam soru sayısı ve en iyi seri sıfırlanır. Kart ve gramer ilerlemesi korunur.",
+                            hasData: hasAudioQuizProgress,
+                            Icon: Headphones,
+                            triggerTestId: "setting-reset-audio-quiz",
+                            confirmTestId: "setting-reset-audio-quiz-confirm",
+                            onConfirm: () => {
+                              triggerHaptic("error", settings.haptics);
+                              onResetAudioQuiz?.();
+                              setConfirmResetTarget(null);
+                            },
+                          },
+                        ] as const
+                      ).map((row) => {
+                        const isConfirming = confirmResetTarget === row.id;
+                        const RowIcon = row.Icon;
+                        return (
+                          <div key={row.id} className="px-3.5 py-3">
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="flex min-w-0 items-center gap-3">
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-foreground/80">
+                                  <RowIcon
+                                    className="h-4 w-4"
+                                    aria-hidden="true"
+                                  />
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="truncate text-sm font-medium text-foreground">
+                                    {row.title}
+                                  </div>
+                                  <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                                    {row.subtitle}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {row.hasData ? (
+                                !isConfirming ? (
+                                  <button
+                                    type="button"
+                                    data-testid={row.triggerTestId}
+                                    aria-label={`${row.title} ilerlemesini sıfırla`}
+                                    aria-expanded={false}
+                                    onClick={() => {
+                                      triggerHaptic("tap", settings.haptics);
+                                      setConfirmResetTarget(row.id);
+                                    }}
+                                    className="inline-flex min-h-[38px] shrink-0 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/[0.06] px-3 text-xs font-medium text-rose-700 transition-colors hover:bg-rose-500/12 active:scale-[0.97] dark:border-rose-400/30 dark:text-rose-300 dark:hover:bg-rose-500/16 touch-manipulation"
+                                  >
+                                    Sıfırla
+                                  </button>
+                                ) : null
+                              ) : (
+                                <span
+                                  data-testid={`${row.triggerTestId}-empty`}
+                                  className="inline-flex min-h-[38px] shrink-0 items-center px-2.5 text-xs font-medium text-muted-foreground/70"
+                                >
+                                  Temiz
+                                </span>
+                              )}
+                            </div>
+
+                            <AnimatePresence initial={false}>
+                              {isConfirming ? (
+                                <m.div
+                                  key={`${row.id}-confirm`}
+                                  initial={{ opacity: 0, height: 0 }}
+                                  animate={{ opacity: 1, height: "auto" }}
+                                  exit={{ opacity: 0, height: 0 }}
+                                  transition={{
+                                    duration: 0.18,
+                                    ease: EASE_OUT_EXPO,
+                                  }}
+                                  className="overflow-hidden"
+                                >
+                                  <div className="mt-3 space-y-2.5 rounded-xl border border-rose-500/35 bg-rose-500/[0.06] p-3">
+                                    <p className="text-xs leading-relaxed text-muted-foreground">
+                                      {row.confirmText}
+                                    </p>
+                                    <div className="flex gap-2">
+                                      <button
+                                        type="button"
+                                        data-testid={row.confirmTestId}
+                                        onClick={row.onConfirm}
+                                        className="flex min-h-[42px] flex-1 items-center justify-center rounded-xl bg-rose-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-rose-700 active:scale-[0.985]"
+                                      >
+                                        Evet, sıfırla
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setConfirmResetTarget(null)
+                                        }
+                                        className="glass-control flex min-h-[42px] flex-1 items-center justify-center rounded-xl px-3 text-xs font-medium text-foreground"
+                                      >
+                                        Vazgeç
+                                      </button>
+                                    </div>
+                                  </div>
+                                </m.div>
+                              ) : null}
+                            </AnimatePresence>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Tüm ilerlemeyi tek seferde sıfırla (iki adımlı onay) */}
+                    <AnimatePresence mode="wait" initial={false}>
+                      {confirmResetTarget !== "all" ? (
+                        <m.button
+                          key="reset-trigger"
+                          type="button"
+                          initial={{ opacity: 0, y: 4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -4 }}
+                          transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
+                          data-testid="setting-reset-all"
+                          onClick={() => {
+                            triggerHaptic("tap", settings.haptics);
+                            setConfirmResetTarget("all");
+                          }}
+                          className="flex min-h-[48px] w-full items-center justify-center rounded-2xl border border-rose-500/35 bg-rose-500/[0.06] px-4 text-sm font-medium text-rose-700 transition-colors hover:bg-rose-500/14 active:scale-[0.985] dark:border-rose-400/35 dark:text-rose-300 dark:hover:bg-rose-500/18"
+                        >
+                          Tüm ilerlemeyi sıfırla
+                        </m.button>
+                      ) : (
+                        <m.div
+                          key="reset-confirm-box"
+                          initial={{ opacity: 0, y: 6, scale: 0.985 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: -4, scale: 0.985 }}
+                          transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+                          className="space-y-2.5 rounded-2xl border border-rose-500/40 bg-rose-500/[0.06] p-3.5"
+                        >
+                          <p className="text-xs leading-relaxed text-muted-foreground">
+                            Kartlar, gramer yol haritası ve Duy ve Seç
+                            ilerlemesinin tamamı silinecek. Emin misiniz?
+                          </p>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              data-testid="setting-reset-confirm"
+                              onClick={() => {
+                                triggerHaptic("error", settings.haptics);
+                                onResetAll();
+                                setConfirmResetTarget(null);
+                                onClose();
+                              }}
+                              className="flex min-h-[44px] flex-1 items-center justify-center rounded-xl bg-rose-600 px-3 text-sm font-medium text-white transition-colors hover:bg-rose-700"
+                            >
+                              Evet, tümünü sıfırla
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmResetTarget(null)}
+                              className="glass-control flex min-h-[44px] flex-1 items-center justify-center rounded-xl px-3 text-sm font-medium text-foreground"
+                            >
+                              Vazgeç
+                            </button>
+                          </div>
+                        </m.div>
+                      )}
+                    </AnimatePresence>
                   </section>
 
                   {/* Çevrimdışı depolama & ses önbelleği */}
@@ -1838,7 +2204,7 @@ function SettingsSheetContent({
                       <button
                         type="button"
                         onClick={() => navigateToCategory("audio")}
-                        className="inline-flex items-center gap-1 font-medium text-amber-700 transition-colors hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200"
+                        className="inline-flex items-center gap-1 font-medium text-foreground transition-colors hover:opacity-80"
                       >
                         <span className="font-mono tabular-nums">
                           {storedLocalVoices.length} ses
@@ -1876,62 +2242,6 @@ function SettingsSheetContent({
 
                   {/* Uygulama kurulumu (PWA) */}
                   <PWAInstallButton variant="full" />
-
-                  {/* Tüm ilerlemeyi sıfırla (iki adımlı onay) */}
-                  <section className="border-t border-border/70 pt-3.5">
-                    <AnimatePresence mode="wait" initial={false}>
-                      {!confirmReset ? (
-                        <m.button
-                          key="reset-trigger"
-                          type="button"
-                          initial={{ opacity: 0, y: 4 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: -4 }}
-                          transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
-                          data-testid="setting-reset-all"
-                          onClick={() => setConfirmReset(true)}
-                          className="flex min-h-[48px] w-full items-center justify-center rounded-2xl border border-rose-500/35 bg-rose-500/[0.06] px-4 text-sm font-medium text-rose-700 transition-colors hover:bg-rose-500/14 active:scale-[0.985] dark:border-rose-400/35 dark:text-rose-300 dark:hover:bg-rose-500/18"
-                        >
-                          Tüm ilerlemeyi sıfırla
-                        </m.button>
-                      ) : (
-                        <m.div
-                          key="reset-confirm-box"
-                          initial={{ opacity: 0, y: 6, scale: 0.985 }}
-                          animate={{ opacity: 1, y: 0, scale: 1 }}
-                          exit={{ opacity: 0, y: -4, scale: 0.985 }}
-                          transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
-                          className="space-y-2.5 rounded-2xl border border-rose-500/40 bg-rose-500/[0.06] p-3.5"
-                        >
-                          <p className="text-xs text-muted-foreground">
-                            Tüm işaretlemeler ve deste konumları silinecek. Emin
-                            misiniz?
-                          </p>
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              data-testid="setting-reset-confirm"
-                              onClick={() => {
-                                onResetAll();
-                                setConfirmReset(false);
-                                onClose();
-                              }}
-                              className="flex min-h-[44px] flex-1 items-center justify-center rounded-xl bg-rose-600 px-3 text-sm font-medium text-white transition-colors hover:bg-rose-700"
-                            >
-                              Evet, sıfırla
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmReset(false)}
-                              className="glass-control flex min-h-[44px] flex-1 items-center justify-center rounded-xl px-3 text-sm font-medium text-foreground"
-                            >
-                              Vazgeç
-                            </button>
-                          </div>
-                        </m.div>
-                      )}
-                    </AnimatePresence>
-                  </section>
 
                   <p className="pt-1 text-center text-[11px] text-muted-foreground/80">
                     CEFR-J v1.6 ve Octanove C1/C2 (CC BY-SA 4.0)

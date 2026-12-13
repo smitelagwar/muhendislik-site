@@ -1,11 +1,12 @@
 "use client";
 
-import { memo, useCallback, useMemo } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, m } from "motion/react";
 import {
   ArrowRight,
   BookOpen,
   ChevronRight,
+  GraduationCap,
   Headphones,
   Layers,
   Moon,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import {
   loadAudioQuizStats,
+  subscribeAudioQuizStats,
   type AudioQuizDifficulty,
   type AudioQuizLength,
 } from "@/lib/ingilizce/audio-quiz";
@@ -109,6 +111,7 @@ export interface DeckListProps {
   onSelectDeck: (deckId: DeckId) => void;
   onResumeDeck: (deckId: DeckId) => void;
   onOpenList: () => void;
+  onOpenGrammar: () => void;
   onOpenSettings: () => void;
 }
 
@@ -133,6 +136,7 @@ export const DeckList = memo(function DeckList({
   onSelectDeck,
   onResumeDeck,
   onOpenList,
+  onOpenGrammar,
   onOpenSettings,
 }: DeckListProps) {
   const { decks, weakCount } = useMemo(
@@ -146,9 +150,18 @@ export const DeckList = memo(function DeckList({
     [bundle, deckCursor, lastActiveDeck, progress]
   );
 
+  const [audioStatsTick, setAudioStatsTick] = useState(0);
+
+  useEffect(() => {
+    return subscribeAudioQuizStats(() => {
+      setAudioStatsTick((t) => t + 1);
+    });
+  }, []);
+
   const audioStats = useMemo(
     () => (homeMode === "audio-quiz" ? loadAudioQuizStats() : null),
-    [homeMode]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [homeMode, audioStatsTick]
   );
 
   const totalKnown = useMemo(
@@ -308,44 +321,63 @@ export const DeckList = memo(function DeckList({
           data-testid="home-mode-switcher"
           className="relative isolate hidden items-center gap-1 lg:flex"
         >
-          {(
-            [
-              { id: "cards" as const, label: "Kartlar", Icon: Layers },
-              {
-                id: "audio-quiz" as const,
-                label: "Duy ve Seç",
-                Icon: Headphones,
-              },
-            ] as const
-          ).map(({ id, label, Icon }) => {
-            const selected = homeMode === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                data-testid={`home-mode-${id}`}
-                onClick={() => onChangeHomeMode(id)}
-                className={cn(
-                  "relative inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3.5 text-[13.5px] font-medium whitespace-nowrap select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                  selected
-                    ? "text-foreground"
-                    : "text-muted-foreground transition-colors duration-150 hover:text-foreground"
-                )}
-              >
-                {selected ? (
-                  <m.span
-                    layoutId="home-mode-indicator"
-                    transition={SPRING_TAB}
-                    className="absolute inset-0 -z-10 rounded-xl bg-card shadow-xs ring-1 ring-border"
-                  />
-                ) : null}
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{label}</span>
-              </button>
-            );
-          })}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={homeMode === "cards"}
+            data-testid="home-mode-cards"
+            onClick={() => onChangeHomeMode("cards")}
+            className={cn(
+              "relative inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3.5 text-[13.5px] font-medium whitespace-nowrap select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+              homeMode === "cards"
+                ? "text-foreground"
+                : "text-muted-foreground transition-colors duration-150 hover:text-foreground"
+            )}
+          >
+            {homeMode === "cards" ? (
+              <m.span
+                layoutId="home-mode-indicator"
+                transition={SPRING_TAB}
+                className="absolute inset-0 -z-10 rounded-xl bg-card shadow-xs ring-1 ring-border"
+              />
+            ) : null}
+            <Layers className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Kartlar</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="open-grammar-btn-desktop"
+            onClick={onOpenGrammar}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3.5 text-[13.5px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-150 hover:bg-foreground/[0.04] hover:text-foreground select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <GraduationCap className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Gramer</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={homeMode === "audio-quiz"}
+            data-testid="home-mode-audio-quiz"
+            onClick={() => onChangeHomeMode("audio-quiz")}
+            className={cn(
+              "relative inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3.5 text-[13.5px] font-medium whitespace-nowrap select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+              homeMode === "audio-quiz"
+                ? "text-foreground"
+                : "text-muted-foreground transition-colors duration-150 hover:text-foreground"
+            )}
+          >
+            {homeMode === "audio-quiz" ? (
+              <m.span
+                layoutId="home-mode-indicator"
+                transition={SPRING_TAB}
+                className="absolute inset-0 -z-10 rounded-xl bg-card shadow-xs ring-1 ring-border"
+              />
+            ) : null}
+            <Headphones className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Duy ve Seç</span>
+          </button>
 
           <button
             type="button"

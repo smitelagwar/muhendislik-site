@@ -23,6 +23,76 @@ export interface AudioQuizStats {
   lastDeckId: DeckId;
 }
 
+export const AUDIO_QUIZ_AUTO_ADVANCE_MS = 5000;
+
+export type AudioQuizAutoAdvanceState = "idle" | "counting" | "cancelled";
+
+export type AudioQuizAutoAdvanceEvent =
+  | { type: "ANSWER_CORRECT" }
+  | { type: "ANSWER_WRONG" }
+  | { type: "USER_INTERACTION" }
+  | { type: "WORD_INSPECT" }
+  | { type: "SETTINGS_OPEN" }
+  | { type: "PAGE_HIDDEN" }
+  | { type: "RESET_QUESTION" };
+
+export interface AutoAdvanceSnapshot {
+  elapsedMs: number;
+  remainingMs: number;
+  /** 1 -> 0 arası kalan oran (sayaç çubuğu scaleX için) */
+  remainingRatio: number;
+  /** Ekranda gösterilecek tam saniye (5, 4, 3, 2, 1, 0) */
+  remainingSeconds: number;
+  completed: boolean;
+}
+
+export function transitionAudioQuizAutoAdvance(
+  state: AudioQuizAutoAdvanceState,
+  event: AudioQuizAutoAdvanceEvent
+): AudioQuizAutoAdvanceState {
+  switch (event.type) {
+    case "RESET_QUESTION":
+      return "idle";
+    case "ANSWER_CORRECT":
+      return "counting";
+    case "ANSWER_WRONG":
+      return "idle";
+    case "USER_INTERACTION":
+    case "WORD_INSPECT":
+    case "SETTINGS_OPEN":
+    case "PAGE_HIDDEN":
+      return state === "counting" ? "cancelled" : state;
+    default:
+      return state;
+  }
+}
+
+export function shouldAutoAdvanceOnTimerEnd(
+  state: AudioQuizAutoAdvanceState
+): boolean {
+  return state === "counting";
+}
+
+export function computeAutoAdvanceSnapshot(
+  elapsedMs: number,
+  durationMs: number = AUDIO_QUIZ_AUTO_ADVANCE_MS
+): AutoAdvanceSnapshot {
+  const safeDuration = Math.max(1, durationMs);
+  const clampedElapsed = Math.min(safeDuration, Math.max(0, elapsedMs));
+  const remainingMs = Math.max(0, safeDuration - clampedElapsed);
+  const remainingRatio = remainingMs / safeDuration;
+  const remainingSeconds =
+    remainingMs <= 0 ? 0 : Math.ceil(remainingMs / 1000);
+
+  return {
+    elapsedMs: clampedElapsed,
+    remainingMs,
+    remainingRatio,
+    remainingSeconds,
+    completed: remainingMs <= 0,
+  };
+}
+
 const STATS_STORAGE_KEY = "ingilizce.audioQuiz.stats.v1";
 
 /**
@@ -752,8 +822,33 @@ export function buildAudioQuizQueue(
   return shuffled;
 }
 
+const DEFAULT_AUDIO_QUIZ_STATS: AudioQuizStats = {
+  totalAnswered: 0,
+  totalCorrect: 0,
+  bestStreak: 0,
+  lastDeckId: "A2",
+};
+
 let cachedQuizStats: AudioQuizStats | null = null;
 let quizStatsFlushTimer: ReturnType<typeof setTimeout> | null = null;
+const audioQuizStatsListeners = new Set<() => void>();
+
+function notifyAudioQuizStatsListeners(): void {
+  for (const listener of audioQuizStatsListeners) {
+    try {
+      listener();
+    } catch {
+      // Dinleyici hatası diğerlerini etkilemesin.
+    }
+  }
+}
+
+export function subscribeAudioQuizStats(listener: () => void): () => void {
+  audioQuizStatsListeners.add(listener);
+  return () => {
+    audioQuizStatsListeners.delete(listener);
+  };
+}
 
 function flushQuizStatsToStorage(stats: AudioQuizStats): void {
   if (typeof window === "undefined") return;
@@ -768,12 +863,7 @@ export function loadAudioQuizStats(): AudioQuizStats {
   if (cachedQuizStats) {
     return { ...cachedQuizStats };
   }
-  const fallback: AudioQuizStats = {
-    totalAnswered: 0,
-    totalCorrect: 0,
-    bestStreak: 0,
-    lastDeckId: "A2",
-  };
+  const fallback: AudioQuizStats = { ...DEFAULT_AUDIO_QUIZ_STATS };
   if (typeof window === "undefined") return fallback;
   try {
     const raw = window.localStorage.getItem(STATS_STORAGE_KEY);
@@ -809,6 +899,7 @@ export function loadAudioQuizStats(): AudioQuizStats {
 
 export function saveAudioQuizStats(stats: AudioQuizStats): void {
   cachedQuizStats = { ...stats };
+  notifyAudioQuizStatsListeners();
   if (typeof window === "undefined") return;
   if (quizStatsFlushTimer !== null) {
     clearTimeout(quizStatsFlushTimer);
@@ -820,4 +911,22 @@ export function saveAudioQuizStats(stats: AudioQuizStats): void {
       flushQuizStatsToStorage(cachedQuizStats);
     }
   }, 180);
+}
+
+export function resetAudioQuizStats(): AudioQuizStats {
+  if (quizStatsFlushTimer !== null) {
+    clearTimeout(quizStatsFlushTimer);
+    quizStatsFlushTimer = null;
+  }
+  const fresh: AudioQuizStats = { ...DEFAULT_AUDIO_QUIZ_STATS };
+  cachedQuizStats = fresh;
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.removeItem(STATS_STORAGE_KEY);
+    } catch {
+      // Depolama erişim hatasında bellek içi sıfırlama korunur.
+    }
+  }
+  notifyAudioQuizStatsListeners();
+  return { ...fresh };
 }

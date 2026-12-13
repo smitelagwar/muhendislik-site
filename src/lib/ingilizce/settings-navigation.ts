@@ -48,6 +48,9 @@ export interface SettingsSummaryInput {
   audioCacheBytes: number;
   knownCount: number;
   unknownCount: number;
+  grammarCompletedUnits?: number;
+  grammarSolvedExercises?: number;
+  audioQuizAnswered?: number;
 }
 
 export interface SettingsProgressStats {
@@ -317,11 +320,69 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     keywords: ["uygulama", "yukle", "kur", "pwa", "ana ekran", "cihaz"],
   },
   {
-    id: "reset-progress",
-    label: "Tüm ilerlemeyi sıfırla",
-    subtitle: "İşaretlemeleri ve deste konumlarını temizle",
+    id: "reset-cards",
+    label: "Kart ilerlemesini sıfırla",
+    subtitle: "Kelime işaretlemelerini ve deste konumlarını temizle",
     category: "data",
     keywords: [
+      "kart",
+      "kartlar",
+      "sozluk",
+      "kelime",
+      "deste",
+      "sifirla",
+      "sil",
+      "temizle",
+      "ilerleme",
+      "reset",
+    ],
+  },
+  {
+    id: "reset-grammar",
+    label: "Gramer ilerlemesini sıfırla",
+    subtitle: "Okunan üniteleri, çözülen alıştırmaları ve zayıf soruları temizle",
+    category: "data",
+    keywords: [
+      "gramer",
+      "grammar",
+      "dilbilgisi",
+      "unite",
+      "alistirma",
+      "yol haritasi",
+      "sifirla",
+      "sil",
+      "temizle",
+      "ilerleme",
+      "reset",
+    ],
+  },
+  {
+    id: "reset-audio-quiz",
+    label: "Duy ve Seç istatistiklerini sıfırla",
+    subtitle: "Dinleme testi soru sayısını ve en iyi seriyi temizle",
+    category: "data",
+    keywords: [
+      "duy ve sec",
+      "duy",
+      "sec",
+      "quiz",
+      "test",
+      "seri",
+      "istatistik",
+      "sifirla",
+      "sil",
+      "temizle",
+      "reset",
+    ],
+  },
+  {
+    id: "reset-progress",
+    label: "Tüm ilerlemeyi sıfırla",
+    subtitle: "Kartlar, gramer ve Duy ve Seç verilerinin tamamını temizle",
+    category: "data",
+    keywords: [
+      "tumu",
+      "hepsi",
       "sifirla",
       "sil",
       "temizle",
@@ -523,6 +584,11 @@ export function buildSettingsCategorySummaries(
   const dataParts: string[] = [];
   if (input.knownCount > 0) {
     dataParts.push(`${input.knownCount.toLocaleString("tr-TR")} bilinen`);
+  }
+  if ((input.grammarCompletedUnits ?? 0) > 0) {
+    dataParts.push(`${input.grammarCompletedUnits} gramer ünitesi`);
+  } else if ((input.grammarSolvedExercises ?? 0) > 0) {
+    dataParts.push(`${input.grammarSolvedExercises} gramer sorusu`);
   }
   if (storedLocalVoices.length > 0) {
     dataParts.push(`${storedLocalVoices.length} ses paketi`);
