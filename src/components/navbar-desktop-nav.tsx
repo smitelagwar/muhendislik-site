@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Box,
   View,
   Calculator,
   FileDown,
@@ -20,8 +21,9 @@ import {
 import { cn } from "@/lib/utils";
 
 function NavIcon({ iconKey, className }: { iconKey?: SiteNavigationIconKey; className?: string }) {
-  const cls = cn("h-3.5 w-3.5 shrink-0", className);
+  const cls = cn("hidden h-3.5 w-3.5 shrink-0 min-[1480px]:block", className);
   switch (iconKey) {
+    case "library": return <Box className={cls} />;
     case "tour": return <View className={cls} />;
     case "home": return <Home className={cls} />;
     case "scale": return <Scale className={cls} />;
@@ -50,7 +52,7 @@ export function NavbarDesktopNav() {
             data-nav-id={link.id}
             aria-current={isActive ? "page" : undefined}
             className={cn(
-              "group relative flex items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-[11px] font-semibold tracking-wide transition-all duration-200 2xl:gap-1.5 2xl:px-3 2xl:text-xs",
+              "group relative flex items-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1.5 text-[11px] font-semibold tracking-wide transition-all duration-200 2xl:gap-1.5 2xl:px-2 2xl:text-xs",
               isActive
                 ? "text-foreground dark:text-white"
                 : "text-muted-foreground hover:bg-muted/60 hover:text-foreground dark:text-zinc-400 dark:hover:bg-white/5 dark:hover:text-zinc-200",

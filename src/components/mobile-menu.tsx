@@ -5,6 +5,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Box,
   View,
   Calculator,
   ChevronRight,
@@ -31,6 +32,7 @@ const MOBILE_ICONS: Record<string, ReactNode> = {
   hesaplamalar: <Calculator className="h-5 w-5" />,
   araclar: <Wrench className="h-5 w-5" />,
   belgeler: <FileDown className="h-5 w-5" />,
+  "3d-kutuphane": <Box className="h-5 w-5" />,
   "sanal-tur": <View className="h-5 w-5" />,
   ingilizce: <Languages className="h-5 w-5" />,
   dokumantasyon: <FolderArchive className="h-5 w-5" />,

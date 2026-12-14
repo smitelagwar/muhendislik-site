@@ -15,6 +15,7 @@ const DESKTOP_NAV_LINKS = [
   { id: "araclar", label: "Araçlar", href: "/kategori/araclar" },
   { id: "mevzuat", label: "Mevzuat", href: "/kategori/deprem-yonetmelik" },
   { id: "belgeler", label: "Belgeler", href: "/belgeler" },
+  { id: "3d-kutuphane", label: "3D Kütüphane", href: "/3d-kutuphane" },
   { id: "sanal-tur", label: "Sanal Tur", href: "/sanal-tur" },
   { id: "ingilizce", label: "İngilizce", href: "/ingilizce" },
   { id: "dokumantasyon", label: "Dokümantasyon", href: "/dokumantasyon" },
@@ -26,6 +27,7 @@ const MOBILE_DRAWER_LINKS = [
   { id: "hesaplamalar", label: "Hesaplamalar", href: "/hesaplamalar" },
   { id: "araclar", label: "Araçlar", href: "/kategori/araclar" },
   { id: "belgeler", label: "Belgeler", href: "/belgeler" },
+  { id: "3d-kutuphane", label: "3D Kütüphane", href: "/3d-kutuphane" },
   { id: "sanal-tur", label: "Sanal Tur", href: "/sanal-tur" },
   { id: "ingilizce", label: "İngilizce", href: "/ingilizce" },
   { id: "dokumantasyon", label: "Dokümantasyon", href: "/dokumantasyon" },
@@ -53,7 +55,7 @@ export function HomeNavbar({ onOpenSearch, atmosphere }: HomeNavbarProps) {
         </div>
 
         {/* Bölge 2: 7 tek satırlık ana portal bağlantısı */}
-        <nav aria-label="Ana navigasyon" className="hidden items-center gap-3 lg:flex xl:gap-6">
+        <nav aria-label="Ana navigasyon" className="hidden items-center gap-3 xl:flex 2xl:gap-6">
           {DESKTOP_NAV_LINKS.map((item) => (
             <Link
               key={item.id}
@@ -89,7 +91,7 @@ export function HomeNavbar({ onOpenSearch, atmosphere }: HomeNavbarProps) {
             aria-label={mobileOpen ? "Menüyü kapat" : "Menüyü aç"}
             aria-expanded={mobileOpen}
             aria-controls="mobile-navigation-drawer"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[var(--hp-border-subtle)] bg-[var(--hp-bg-surface)] text-[var(--hp-ink-primary)] transition-colors hover:border-[var(--hp-accent-border)] lg:hidden cursor-pointer"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[var(--hp-border-subtle)] bg-[var(--hp-bg-surface)] text-[var(--hp-ink-primary)] transition-colors hover:border-[var(--hp-accent-border)] xl:hidden cursor-pointer"
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
@@ -100,7 +102,7 @@ export function HomeNavbar({ onOpenSearch, atmosphere }: HomeNavbarProps) {
         <nav
           id="mobile-navigation-drawer"
           aria-label="Mobil navigasyon"
-          className="border-t border-[var(--hp-border-subtle)] bg-[var(--hp-bg-surface)] px-4 py-3 lg:hidden"
+          className="border-t border-[var(--hp-border-subtle)] bg-[var(--hp-bg-surface)] px-4 py-3 xl:hidden"
         >
           <div className="flex flex-col gap-1">
             {MOBILE_DRAWER_LINKS.map((item) => (

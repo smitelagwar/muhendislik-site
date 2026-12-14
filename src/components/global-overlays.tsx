@@ -15,7 +15,7 @@ export function GlobalOverlays() {
   const isIrregularityStudio = pathname === "/kategori/araclar/duzensizlik-simulatoru";
   const isEnglishStudio = pathname === "/ingilizce" || pathname.startsWith("/ingilizce/");
   const isImmersiveWorkspace =
-    isDocumentWorkspace || isBelgeStudio || isHsynCadWorkspace || isIrregularityStudio || isEnglishStudio;
+    isDocumentWorkspace || isBelgeStudio || isHsynCadWorkspace || isIrregularityStudio || isEnglishStudio || pathname === "/3d-kutuphane";
 
   const isHomePage = pathname === "/";
 

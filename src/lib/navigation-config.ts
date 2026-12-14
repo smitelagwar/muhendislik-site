@@ -1,4 +1,5 @@
 export type SiteNavigationIconKey =
+  | "library"
   | "tour"
   | "home"
   | "scale"
@@ -46,6 +47,13 @@ export const PRIMARY_NAV_ITEMS: SiteNavigationItem[] = [
     href: "/belgeler",
     matchPrefixes: ["/belgeler"],
     iconKey: "file-down",
+  },
+  {
+    id: "3d-kutuphane",
+    label: "3D Kütüphane",
+    href: "/3d-kutuphane",
+    matchPrefixes: ["/3d-kutuphane"],
+    iconKey: "library",
   },
   {
     id: "sanal-tur",

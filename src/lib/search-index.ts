@@ -185,6 +185,16 @@ function getSectionItems(): SearchIndexItem[] {
       searchParts: ["Araçlar", "hesap aracı", "mühendislik aracı", TOOLS_HUB_HREF],
     }),
     createItem({
+      id: "section:3d-kutuphane",
+      href: "/3d-kutuphane",
+      title: "3D Kütüphane",
+      description: "MimarKatalog modelleri, hazır odalar, malzemeler ve mimari sahneler.",
+      category: "Mimarlık",
+      type: "section",
+      priority: 94,
+      searchParts: ["3D Kütüphane", "MimarKatalog", "mobilya", "GLB", "HDRI", "PBR", "Blender", "Three.js"],
+    }),
+    createItem({
       id: "section:sanal-tur",
       href: "/sanal-tur",
       title: "Sanal Tur · Mustafa Selvi",
