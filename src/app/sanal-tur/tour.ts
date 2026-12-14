@@ -32,11 +32,20 @@ function entrances(scene: T.Scene) {
     metalness: 0.45,
     roughness: 0.32,
   });
+  // Keep the recessed sanitary ware clear of the backing slab.
+  const stone = new T.MeshStandardMaterial({ color: 0xb8ac9d, roughness: 0.62 });
+  const slab = new T.Mesh(new T.PlaneGeometry(47.3, 23.3), stone);
+  slab.position.set(23.65, 11.65, -0.19);
+  scene.add(slab);
   const doors = portals.map(([unit, x, y, dx, dy]) => {
     const pivot = new T.Group();
     pivot.position.set(x - dy * 0.45, y + dx * 0.45, 0);
     const angle = Math.atan2(-dx, dy);
     pivot.rotation.z = angle;
+    const sill = new T.Mesh(new T.BoxGeometry(1, 0.24, 0.016), stone);
+    sill.position.set(x, y, 0.008);
+    sill.rotation.z = angle;
+    scene.add(sill);
     const add = (
       w: number,
       h: number,
@@ -88,10 +97,11 @@ function entrances(scene: T.Scene) {
         const distance = Math.hypot(door.x - x, door.y - y);
         door.pivot.rotation.z =
           door.angle +
-          Math.PI * 0.5 * (1 - T.MathUtils.smoothstep(distance, 0.96, 1.92));
+          Math.PI * 0.5 * (1 - T.MathUtils.smoothstep(distance, 0.78, 1.56));
       }
     },
     dispose() {
+      stone.dispose();
       wood.dispose();
       metal.dispose();
       doors.forEach((d) => {
@@ -168,6 +178,7 @@ export async function createTour(
     joyX = joyY = 0;
     travel = false;
   };
+  let wide = false;
   const resize = () => {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
@@ -177,7 +188,7 @@ export async function createTour(
     );
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    camera.fov = w < h ? 81 : 62;
+    camera.fov = wide ? (w < h ? 94 : 84) : w < h ? 81 : 62;
     camera.updateProjectionMatrix();
     dirty = true;
   };
@@ -247,7 +258,20 @@ export async function createTour(
       x = room.x;
       y = room.y;
       yaw = room.yaw;
-      pitch = room.label === "WC" ? -0.62 : room.area < 7 ? -0.36 : -0.13;
+      pitch =
+        room.unit === 0
+          ? -0.06
+          : room.label === "WC"
+            ? -0.93
+            : room.label === "Kiler"
+              ? -0.14
+              : room.area < 7
+                ? -0.36
+                : -0.13;
+      if (wide !== (room.unit === 0)) {
+        wide = room.unit === 0;
+        resize();
+      }
       current = room.id;
       onRoom(room);
       onLoad(false);

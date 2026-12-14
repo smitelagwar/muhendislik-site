@@ -256,7 +256,7 @@ Formülleri değiştirme. Sadece UI/UX iyileştirmesi kabul.
 - /sanal-tur sayfası, Mustafa Selvi ikinci katındaki D10–D15 ve kat holünü Three.js ile gösterir. Ana menüden ve aramadan erişilir.
 - Uygulama src/app/sanal-tur altında, statik varlıklar public/selvi altında tutulur. Model paketleri, aydınlatma atlası, yürüyüş haritası ve oda başlangıçları birbirine bağlıdır. Bunları aynı sahne sürümünden birlikte güncelleyin.
 - Tıklama serbest fare bakışını başlatır. Esc imleci serbest bırakır, M kat planını açar. Mobilde sol kumanda ve sağ sürükleme eşzamanlı çalışır. map.bin yalnız mimari sınırları ve geçişleri esas alır, mobilyaları engel saymaz.
-- Girişler yaklaşınca açılır. İç kapı geçişleri açıktır. Gerçek zamanlı görünümden bağımsız olarak Blender renderlarına galeri düğmesinden ulaşılır.
+- Girişler yaklaşınca açılır. İç kapı geçişleri açıktır. Galeri güncel Three.js modelinden alınmış görüntüler içerir. 14 Aralık 2026 revizyonunda MimarKatalog 7f91e50 sürümünden tr-vitra-arkitekt-alaturka (MimarKatalog TR Mimari CAD) ve ph-wicker-basket-02 (Poly Haven CC0) kullanıldı. Clip-in tavanların 30 cm modül başlangıcı ışık verisinin RG kanallarındadır.
 
 ## Mühendislik Standartları (Domain)
 

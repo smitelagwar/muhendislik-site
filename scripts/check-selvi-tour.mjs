@@ -62,3 +62,14 @@ test("Furniture footprints stay open, architectural boundaries stay solid", () =
   assert.equal(at(0, 291), 99);
   assert.ok(grid.filter(cell => cell >= 128).length / 625 > 770);
 });
+
+test("Lift finishes and measured wet-room ceilings are in the delivered packets", () => {
+  for (const unit of units) {
+    const data = gunzipSync(read("kat-" + unit + ".bin"));
+    const vertices = data.readUInt32LE(0);
+    const kinds = data.subarray(16 + 12 * vertices, 16 + 13 * vertices);
+    for (const channel of unit ? [13, 14] : [11, 12]) {
+      assert.ok(kinds.includes(channel), unit + " missing material " + channel);
+    }
+  }
+});

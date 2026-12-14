@@ -24,7 +24,7 @@ import styles from "./tour.module.css";
 type Panel = "plan" | "help" | "gallery" | null;
 const gallery = [
   ["Salon", "Salon"],
-  ["Yemek", "TV ve oturma alanı"],
+  ["Kiler", "Kiler ve çamaşır bölümü"],
   ["Mutfak", "Mutfak"],
   ["Oturma", "Oturma odası"],
   ["Yatak", "Yatak odası"],
@@ -33,6 +33,18 @@ const gallery = [
   ["Banyo", "Banyo"],
   ["Balkon", "Balkon"],
   ["SalonB", "Daire 15 · Salon"],
+  ["Raf", "Daire 15 · Kiler"],
+  ["Makineler", "Daire 15 · Gece holü"],
+  ["Asansor", "Kat holü · Asansör"],
+  ["Kapi", "Daire 12 · Çelik kapı"],
+  ["Yangin", "Ortak hol · Yangın dolabı"],
+  ["Tavan", "Banyo · Clip-in tavan"],
+  ["WC", "Daire 10 · WC"],
+  ["Lavabo", "Daire 10 · Lavabo"],
+  ["WC2", "Daire 15 · WC"],
+  ["Avize", "Salon · Aydınlatma"],
+  ["GencB", "Daire 15 · Çocuk odası"],
+  ["YatakB", "Daire 15 · Yatak odası"],
 ];
 const units = [10, 11, 12, 13, 14, 15, 0];
 function unitName(id: number) {
@@ -545,8 +557,8 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
                 dokunarak kat planını açın. Daire girişleri yaklaşınca açılır.
               </p>
               <p>
-                <b>Işık</b> Ay simgesi akşam aydınlatmasına geçer. Galeride aynı
-                projenin Blender renderları bulunur.
+                <b>Işık</b> Ay simgesi akşam aydınlatmasına geçer. Galeride
+                güncel 3B turdan alınan görüntüler bulunur.
               </p>
               <p>Manzara temsilidir. Model ikinci katla sınırlıdır.</p>
             </>
@@ -566,7 +578,7 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
                 </button>
                 <div>
                   <small>
-                    BLENDER &nbsp; / &nbsp; {image + 1} – {gallery.length}
+                    THREE.JS &nbsp; / &nbsp; {image + 1} – {gallery.length}
                   </small>
                   <h2>{gallery[image][1]}</h2>
                 </div>

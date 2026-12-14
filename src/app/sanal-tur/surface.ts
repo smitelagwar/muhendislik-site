@@ -55,6 +55,35 @@ void main(){
   c*=.79+.21*seams(st/vec2(1.2,.6),.003);
  }
  if(kind==5.)c*=.645+.43*texture2D(marble,st/2.3).rgb;
+ // Dark marble, brushed lift doors, perforated clip-in modules and woven storage.
+ if(kind==11.){
+   vec2 q=mat2(.83,.55,-.55,.83)*st;
+   vec3 stone=texture2D(marble,q*.53).rgb;
+   float layer=texture2D(travertine,q*.31).x;
+   float r=q.x*3.4+sin(q.y*3.)*.32+stone.g*1.6+layer*1.1;
+   float vein=abs(sin(r));
+   c=vec3(.102,.115,.139)+.21*pow(stone,vec3(3.))+.052*layer;
+   c+=vec3(.43,.342,.214)*(1.-smoothstep(.0,.095,vein));
+   c+=vec3(.22,.205,.19)*(1.-smoothstep(.0,.06,abs(sin(r*2.1+layer*3.))));
+ }
+ if(kind==12.){
+   c*=.79+.18*sin(st.x*5.7)+.16*pow(abs(sin(st.x*4.)),8.)+.06*texture2D(linen,st*vec2(.4,3.)).g;
+ }
+ if(kind==13. && axis.z>.9 && atlas.x>0.){
+   // Energy RG stores the phase of the 30 cm grid relative to the LED center.
+   vec2 q=p.xy-.3*energy.rg;
+   vec2 edge=.15-abs(mod(q+.15,.30)-.15);
+   float d=min(edge.x,edge.y);
+   float aa=max(fwidth(d),.0003);
+   float seam=smoothstep(.001,.002+aa,d);
+   float border=smoothstep(.009,.010+aa,d);
+   vec2 uv=q/.006;
+   float footprint=max(fwidth(uv.x),fwidth(uv.y));
+   float dots=1.-smoothstep(.16,.27+min(.2,footprint*.32),length(fract(uv)-.5));
+   float holes=mix(dots,.162,smoothstep(.28,.91,footprint));
+   c*=mix(.38,1.,seam)*(1.-border*(.04+.73*holes));
+ }
+ if(kind==14.)c*=.72+.4*texture2D(linen,st/.36).r+.07*sin(st.y*510.);
  if(kind==6.||kind==7.){
   c*=.925+.148*texture2D(linen,st/.22).ggg;
   if(kind==7.) c*=.94+.031*cos(st.x*34.)*cos(st.y*34.)+.021*cos(st.y*348.);
