@@ -33,7 +33,10 @@ function entrances(scene: T.Scene) {
     roughness: 0.32,
   });
   // Keep the recessed sanitary ware clear of the backing slab.
-  const stone = new T.MeshStandardMaterial({ color: 0xb8ac9d, roughness: 0.62 });
+  const stone = new T.MeshStandardMaterial({
+    color: 0xb8ac9d,
+    roughness: 0.62,
+  });
   const slab = new T.Mesh(new T.PlaneGeometry(47.3, 23.3), stone);
   slab.position.set(23.65, 11.65, -0.19);
   scene.add(slab);
@@ -364,9 +367,14 @@ export async function createTour(
       if (drag !== e.pointerId || paused) return;
       const dx = e.clientX - px,
         dy = e.clientY - py;
-      const speed = e.pointerType === "touch" ? 0.0052 : 0.0035;
-      yaw -= dx * speed;
-      pitch = T.MathUtils.clamp(pitch + dy * speed, -1.3, 1.25);
+      const speed = 0.0035;
+      if (e.pointerType === "touch") {
+        yaw += dx * 0.0062;
+        pitch = T.MathUtils.clamp(pitch - dy * 0.0042, -1.3, 1.25);
+      } else {
+        yaw -= dx * speed;
+        pitch = T.MathUtils.clamp(pitch + dy * speed, -1.3, 1.25);
+      }
       px = e.clientX;
       py = e.clientY;
       moved += Math.hypot(dx, dy);
@@ -386,7 +394,7 @@ export async function createTour(
     (e) => {
       if (drag !== e.pointerId || paused) return;
       drag = null;
-      if (moved > 6) return;
+      if (e.pointerType === "touch" || moved > 6) return;
       if (
         e.pointerType === "mouse" &&
         !e.shiftKey &&
@@ -544,6 +552,7 @@ export async function createTour(
   return {
     go,
     stick(dx: number, dy: number) {
+      if (!dx && !dy) velocityX = velocityY = 0;
       joyX = dx;
       joyY = dy;
       travel = false;

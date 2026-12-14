@@ -265,17 +265,62 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
     const i = rooms.indexOf(room);
     choose(rooms[(i + delta + rooms.length) % rooms.length]);
   }
-  function moveStick(e: PointerEvent<HTMLButtonElement>) {
-    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-    const box = e.currentTarget.getBoundingClientRect();
-    const dx = e.clientX - box.left - box.width / 2,
-      dy = e.clientY - box.top - box.height / 2;
-    const distance = Math.hypot(dx, dy);
-    const gain = Math.min(1, Math.max(0, (distance - 4) / (box.width * 0.31)));
-    const m = gain ? distance / gain : Infinity;
-    stick.current!.style.transform =
-      "translate(" + (dx / m) * 26 + "px," + (dy / m) * 26 + "px)";
-    tour.current?.stick(dx / m, -dy / m);
+  const pad = useRef<HTMLButtonElement>(null);
+  const origin = useRef<{ id: number; x: number; y: number } | null>(null);
+  function releaseStick() {
+    origin.current = null;
+    tour.current?.stick(0, 0);
+    if (stick.current) stick.current.style.transform = "none";
+    if (pad.current) {
+      pad.current.style.transform = "none";
+      delete pad.current.dataset.active;
+    }
+  }
+  useEffect(() => {
+    window.addEventListener("blur", releaseStick);
+    window.addEventListener("resize", releaseStick);
+    return () => {
+      window.removeEventListener("blur", releaseStick);
+      window.removeEventListener("resize", releaseStick);
+    };
+  }, []);
+  useEffect(() => {
+    if (panel || busy) releaseStick();
+  }, [panel, busy]);
+  function startStick(e: PointerEvent<HTMLDivElement>) {
+    if (origin.current || !pad.current || e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setHint(false);
+    const rect = pad.current.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2,
+      cy = rect.top + rect.height / 2;
+    const fixed = Math.hypot(e.clientX - cx, e.clientY - cy) <= rect.width / 2;
+    const x = fixed ? cx : e.clientX,
+      y = fixed ? cy : e.clientY;
+    origin.current = { id: e.pointerId, x, y };
+    pad.current.style.transform =
+      "translate(" + (x - cx) + "px," + (y - cy) + "px)";
+    pad.current.dataset.active = "true";
+    moveStick(e);
+  }
+  function moveStick(e: PointerEvent<HTMLDivElement>) {
+    const start = origin.current;
+    if (!start || start.id !== e.pointerId || !stick.current) return;
+    let dx = e.clientX - start.x,
+      dy = e.clientY - start.y;
+    if (Math.abs(dx) < Math.abs(dy) * 0.31) dx = 0;
+    if (Math.abs(dy) < Math.abs(dx) * 0.31) dy = 0;
+    const length = Math.hypot(dx, dy);
+    const power = Math.min(1, Math.max(0, (length - 5) / 34));
+    const x = (dx * power) / (length || 1),
+      y = (dy * power) / (length || 1);
+    stick.current.style.transform =
+      "translate(" + x * 34 + "px," + y * 34 + "px)";
+    tour.current?.stick(x, -y);
+  }
+  function endStick(e: PointerEvent<HTMLDivElement>) {
+    if (origin.current?.id === e.pointerId) releaseStick();
   }
   const showPlan = () => {
     setUnit(room.unit);
@@ -382,22 +427,28 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
               Kat planı <ArrowUpRight />
             </span>
           </button>
-          <button
-            className={styles.pad}
-            aria-label="Yürümek için sürükle"
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              setHint(false);
-              moveStick(e);
-            }}
+          <div
+            className={styles.moveZone}
+            onPointerDown={startStick}
             onPointerMove={moveStick}
-            onLostPointerCapture={() => {
-              tour.current?.stick(0, 0);
-              if (stick.current) stick.current.style.transform = "none";
-            }}
+            onPointerUp={endStick}
+            onPointerCancel={endStick}
+            onLostPointerCapture={endStick}
+            onContextMenu={(e) => e.preventDefault()}
           >
-            <span ref={stick} />
-          </button>
+            <button
+              ref={pad}
+              type="button"
+              className={styles.pad}
+              aria-label="Yürümek için sürükle"
+            >
+              <i />
+              <i />
+              <i />
+              <i />
+              <span ref={stick} />
+            </button>
+          </div>
           {locked && (
             <>
               <span className={styles.dot} aria-hidden="true" />
@@ -414,7 +465,7 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
                   : "Serbest bakış için tıkla · WASD ile yürü"}
               </span>
               <span className={styles.touchHint}>
-                Solda yürü · Sağda kaydırarak bak
+                Sol tarafı sürükle ve yürü · Sağda bak
               </span>
             </div>
           )}
@@ -543,14 +594,15 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
               <h2>Kontroller</h2>
               <p>
                 <b>Bakış</b> Sahneye tıklayın ve fareyi serbestçe hareket
-                ettirin. Esc ile imleci geri alın. Telefonda sağ elinizle
-                sürüklerken sol elinizle kumandayı kullanın.
+                ettirin. Esc ile imleci geri alın. Telefonda sol tarafta
+                istediğiniz noktadan ileri, geri veya yana sürükleyin. Sağ
+                tarafta kaydırarak çevrenize bakın.
               </p>
               <p>
                 <b>Yürüyüş</b> W A S D tuşlarını, yön tuşlarını veya dokunmatik
-                kumandayı kullanın. Shift ile hızlanın. Zemine dokunarak veya
-                Shift tuşuyla tıklayarak da ilerleyebilirsiniz. Mobilyaların
-                içinden geçebilirsiniz.
+                kumandayı kullanın. Shift ile hızlanın. Shift basılıyken zemine
+                tıklayarak da ilerleyebilirsiniz. Mobilyaların içinden
+                geçebilirsiniz.
               </p>
               <p>
                 <b>Konum</b> Serbest bakışta M tuşuyla veya alttaki oda adına
