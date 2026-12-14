@@ -1,0 +1,39 @@
+Mustafa Selvi | Three.js | MimarKatalog
+
+Models adapted for web display. Changes include mesh simplification, part selection, material changes, scaling, orientation and conversion to the tour geometry format.
+Apache-2.0 license included in LICENSE-2.0.txt.
+
+tr-stantli-laptop-klavye-seti — MimarKatalog Özel Türkiye İç Mekan CAD
+
+ph-potted-plant-04 — CC0 1.0 Public Domain
+https://polyhaven.com/a/potted_plant_04
+
+tr-mermer-kitap-tutuculu-dizi — MimarKatalog Özel Türkiye İç Mekan CAD
+
+exp-uc-ds-r717-01 — Apache-2.0 (NVIDIA USDCraft)
+https://huggingface.co/datasets/codepawl/usdcraft-glb/resolve/main/engine/ds_r717_01/ds_r717_01.glb
+
+exp-uc-ds-r003-01 — Apache-2.0 (NVIDIA USDCraft)
+https://huggingface.co/datasets/codepawl/usdcraft-glb/resolve/main/engine/ds_r003_01/ds_r003_01.glb
+
+tr-eca-artema-spiralli-mutfak-batarya — MimarKatalog TR Mimari CAD (Blender Ready)
+
+exp-uc-ds-r012-05 — Apache-2.0 (NVIDIA USDCraft)
+https://huggingface.co/datasets/codepawl/usdcraft-glb/resolve/main/engine/ds_r012_05/ds_r012_05.glb
+
+exp-uc-ds-r005-01 — Apache-2.0 (NVIDIA USDCraft)
+https://huggingface.co/datasets/codepawl/usdcraft-glb/resolve/main/engine/ds_r005_01/ds_r005_01.glb
+
+exp-uc-ds-r004-01 — Apache-2.0 (NVIDIA USDCraft)
+https://huggingface.co/datasets/codepawl/usdcraft-glb/resolve/main/engine/ds_r004_01/ds_r004_01.glb
+
+ph-round-spectacles — CC0 (Ticari Kullanım Serbest)
+https://polyhaven.com/a/round_spectacles
+
+ph-decor-tea-set-01 — CC0 1.0 Public Domain
+https://polyhaven.com/a/tea_set_01
+
+ph-wicker-basket-02 — Poly Haven CC0
+https://polyhaven.com/a/wicker_basket_02
+
+tr-vitra-arkitekt-alaturka — MimarKatalog TR
