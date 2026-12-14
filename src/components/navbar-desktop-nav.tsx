@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  View,
   Calculator,
   FileDown,
   FolderArchive,
@@ -21,6 +22,7 @@ import { cn } from "@/lib/utils";
 function NavIcon({ iconKey, className }: { iconKey?: SiteNavigationIconKey; className?: string }) {
   const cls = cn("h-3.5 w-3.5 shrink-0", className);
   switch (iconKey) {
+    case "tour": return <View className={cls} />;
     case "home": return <Home className={cls} />;
     case "scale": return <Scale className={cls} />;
     case "calculator": return <Calculator className={cls} />;

@@ -28,6 +28,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { pathname: "/", changeFrequency: "daily" as const, priority: 1 },
     { pathname: "/hesaplamalar", changeFrequency: "weekly" as const, priority: 0.85 },
     { pathname: "/belgeler", changeFrequency: "weekly" as const, priority: 0.85 },
+    { pathname: "/sanal-tur", changeFrequency: "monthly" as const, priority: 0.8 },
     { pathname: "/ingilizce", changeFrequency: "weekly" as const, priority: 0.85 },
     { pathname: "/kategori/araclar", changeFrequency: "weekly" as const, priority: 0.8 },
     { pathname: "/hakkimizda", changeFrequency: "monthly" as const, priority: 0.5 },

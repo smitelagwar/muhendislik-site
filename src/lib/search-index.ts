@@ -185,6 +185,16 @@ function getSectionItems(): SearchIndexItem[] {
       searchParts: ["Araçlar", "hesap aracı", "mühendislik aracı", TOOLS_HUB_HREF],
     }),
     createItem({
+      id: "section:sanal-tur",
+      href: "/sanal-tur",
+      title: "Sanal Tur · Mustafa Selvi",
+      description: "Altı daire ve ortak kat holünde 3B mimari gezinti.",
+      category: "Mimarlık",
+      type: "section",
+      priority: 93,
+      searchParts: ["Sanal Tur", "Mustafa Selvi", "mimari", "daire", "3D", "Blender", "Three.js"],
+    }),
+    createItem({
       id: "section:ingilizce",
       href: "/ingilizce",
       title: "İngilizce Stüdyosu",

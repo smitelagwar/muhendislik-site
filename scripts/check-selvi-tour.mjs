@@ -1,0 +1,53 @@
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import assert from "node:assert/strict";
+import test from "node:test";
+
+const read = (name) => readFileSync(new URL("../public/selvi/" + name, import.meta.url));
+const rooms = JSON.parse(read("rooms.json"));
+const units = [0, 10, 11, 12, 13, 14, 15];
+
+test("All 77 room starts are connected to the shared landing", () => {
+  const grid = gunzipSync(read("map.bin"));
+  const width = 1190;
+  assert.equal(grid.length, width * 590);
+  assert.equal(rooms.length, 77);
+  assert.deepEqual(units.map((u) => rooms.filter((r) => r.unit === u).length), [1,13,13,12,13,13,12]);
+  const index = (r) => Math.round(r.y * 25) * width + Math.round(r.x * 25);
+  const hall = rooms.find((r) => r.unit === 0);
+  const queue = [index(hall)];
+  const visited = new Uint8Array(grid.length);
+  visited[queue[0]] = 1;
+  for (let q = 0; q < queue.length; q++) {
+    for (const off of [-1, 1, -width, width]) {
+      const next = queue[q] + off;
+      if (grid[next] >= 128 && !visited[next]) {
+        visited[next] = 1;
+        queue.push(next);
+      }
+    }
+  }
+  for (const [i, room] of rooms.entries()) {
+    assert.equal(room.id, i + 1);
+    assert.equal(visited[index(room)], 1, room.unit + " / " + room.label);
+    assert.equal(grid[index(room)] - 128, room.id);
+    assert.ok(Number.isFinite(room.yaw) && room.area > 0);
+  }
+});
+
+test("Mesh packets contain complete vertex records and valid triangle indices", () => {
+  for (const unit of units) {
+    const data = gunzipSync(read("kat-" + unit + ".bin"));
+    let cursor = 16;
+    for (const pass of [0,1]) {
+      const vertices = data.readUInt32LE(8*pass);
+      const indices = data.readUInt32LE(8*pass+4);
+      assert.equal(indices % 3, 0);
+      cursor += vertices * 24;
+      for(let k=0;k<indices;k++, cursor+=4) {
+        if (data.readUInt32LE(cursor) >= vertices) assert.fail("Invalid triangle in unit " + unit);
+      }
+    }
+    assert.equal(cursor, data.length);
+  }
+});

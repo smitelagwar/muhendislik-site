@@ -1,4 +1,5 @@
 export type SiteNavigationIconKey =
+  | "tour"
   | "home"
   | "scale"
   | "calculator"
@@ -45,6 +46,13 @@ export const PRIMARY_NAV_ITEMS: SiteNavigationItem[] = [
     href: "/belgeler",
     matchPrefixes: ["/belgeler"],
     iconKey: "file-down",
+  },
+  {
+    id: "sanal-tur",
+    label: "Sanal Tur",
+    href: "/sanal-tur",
+    matchPrefixes: ["/sanal-tur"],
+    iconKey: "tour",
   },
   {
     id: "ingilizce",

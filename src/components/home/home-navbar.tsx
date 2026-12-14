@@ -15,6 +15,7 @@ const DESKTOP_NAV_LINKS = [
   { id: "araclar", label: "Araçlar", href: "/kategori/araclar" },
   { id: "mevzuat", label: "Mevzuat", href: "/kategori/deprem-yonetmelik" },
   { id: "belgeler", label: "Belgeler", href: "/belgeler" },
+  { id: "sanal-tur", label: "Sanal Tur", href: "/sanal-tur" },
   { id: "ingilizce", label: "İngilizce", href: "/ingilizce" },
   { id: "dokumantasyon", label: "Dokümantasyon", href: "/dokumantasyon" },
 ] as const;
@@ -25,6 +26,7 @@ const MOBILE_DRAWER_LINKS = [
   { id: "hesaplamalar", label: "Hesaplamalar", href: "/hesaplamalar" },
   { id: "araclar", label: "Araçlar", href: "/kategori/araclar" },
   { id: "belgeler", label: "Belgeler", href: "/belgeler" },
+  { id: "sanal-tur", label: "Sanal Tur", href: "/sanal-tur" },
   { id: "ingilizce", label: "İngilizce", href: "/ingilizce" },
   { id: "dokumantasyon", label: "Dokümantasyon", href: "/dokumantasyon" },
   { id: "iletisim", label: "İletişim", href: "/iletisim" },
@@ -50,8 +52,8 @@ export function HomeNavbar({ onOpenSearch, atmosphere }: HomeNavbarProps) {
           </Link>
         </div>
 
-        {/* Bölge 2: 6 tek satırlık ana portal bağlantısı */}
-        <nav aria-label="Ana navigasyon" className="hidden items-center gap-5 lg:flex xl:gap-7">
+        {/* Bölge 2: 7 tek satırlık ana portal bağlantısı */}
+        <nav aria-label="Ana navigasyon" className="hidden items-center gap-3 lg:flex xl:gap-6">
           {DESKTOP_NAV_LINKS.map((item) => (
             <Link
               key={item.id}
