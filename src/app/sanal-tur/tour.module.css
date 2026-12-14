@@ -397,7 +397,7 @@
 .gallery small {
   color: #e0bf98;
 }
-@media (pointer: coarse), (max-width: 900px) {
+@media (any-pointer: coarse), (max-width: 900px) {
   .studio .map,
   .studio .reset {
     display: none;
@@ -518,5 +518,62 @@
   .actions button,
   .brand a {
     min-width: 35px;
+  }
+}
+
+.hint,
+.keys,
+.dot {
+  pointer-events: none;
+}
+.touchHint {
+  display: none;
+}
+.dot,
+.keys {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 30px;
+}
+.dot {
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  background: white;
+  box-shadow:
+    0 0 0 1px #0006,
+    0 1px 6px #0009;
+}
+.keys {
+  bottom: 14px;
+  background: var(--glass);
+  padding: 9px 18px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.studio[data-locked="true"] :is(.bar, .actions, .pad, .reset, .brand) {
+  display: none;
+}
+@media (any-pointer: coarse) {
+  .mouseHint {
+    display: none;
+  }
+  .touchHint {
+    display: inline;
+  }
+  .studio .pad {
+    display: flex;
+    left: max(24px, env(safe-area-inset-left));
+  }
+  .studio .pad:active {
+    background: #17181277;
+    border-color: #ffdfb7;
+  }
+}
+@media (max-height: 520px) and (max-width: 620px) {
+  .studio .pad {
+    bottom: 90px;
   }
 }

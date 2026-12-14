@@ -155,6 +155,8 @@ export async function createTour(
     dirty = true,
     paused = false;
   const keys = new Set<string>();
+  let velocityX = 0,
+    velocityY = 0;
   let joyX = 0,
     joyY = 0,
     targetX = 0,
@@ -162,6 +164,7 @@ export async function createTour(
     travel = false;
   const clear = () => {
     keys.clear();
+    velocityX = velocityY = 0;
     joyX = joyY = 0;
     travel = false;
   };
@@ -285,10 +288,43 @@ export async function createTour(
     px = 0,
     py = 0,
     moved = 0;
+  const locked = () => document.pointerLockElement === canvas;
+  const unlock = () => {
+    if (locked()) document.exitPointerLock();
+  };
+  signal.addEventListener("abort", unlock, { once: true });
+  window.addEventListener("blur", unlock, opts);
+  document.addEventListener(
+    "pointerlockchange",
+    () => {
+      drag = null;
+      clear();
+      if (paused) unlock();
+    },
+    opts,
+  );
+  document.addEventListener(
+    "mousemove",
+    (e) => {
+      if (!locked() || paused) return;
+      yaw += e.movementX * 0.0023;
+      pitch = T.MathUtils.clamp(pitch - e.movementY * 0.0023, -1.3, 1.25);
+      dirty = true;
+    },
+    opts,
+  );
+  function captureMouse() {
+    try {
+      const pending = canvas.requestPointerLock();
+      pending?.catch(() => canvas.dispatchEvent(new Event("lookfallback")));
+    } catch {
+      canvas.dispatchEvent(new Event("lookfallback"));
+    }
+  }
   canvas.addEventListener(
     "pointerdown",
     (e) => {
-      if (paused || drag !== null) return;
+      if (locked() || e.button !== 0 || paused || drag !== null) return;
       canvas.setPointerCapture(e.pointerId);
       drag = e.pointerId;
       px = e.clientX;
@@ -316,8 +352,8 @@ export async function createTour(
   );
   canvas.addEventListener(
     "lostpointercapture",
-    () => {
-      drag = null;
+    (e) => {
+      if (e.pointerId === drag) drag = null;
     },
     opts,
   );
@@ -327,6 +363,15 @@ export async function createTour(
       if (drag !== e.pointerId || paused) return;
       drag = null;
       if (moved > 6) return;
+      if (
+        e.pointerType === "mouse" &&
+        !e.shiftKey &&
+        "requestPointerLock" in canvas
+      ) {
+        captureMouse();
+        return;
+      }
+      if (joyX || joyY) return;
       const box = canvas.getBoundingClientRect();
       const ray = new T.Vector3(
         ((e.clientX - box.left) * 2) / box.width - 1,
@@ -369,14 +414,24 @@ export async function createTour(
     const forward =
       held("KeyW") + held("ArrowUp") - held("KeyS") - held("ArrowDown") + joyY;
     const right = held("KeyD") - held("KeyA") + joyX;
-    if (forward || right) {
+    if (
+      forward ||
+      right ||
+      (!travel && Math.hypot(velocityX, velocityY) > 0.01)
+    ) {
       const stride =
-        ((held("ShiftLeft") || held("ShiftRight") ? 3.8 : 1.95) * dt) /
+        (held("ShiftLeft") || held("ShiftRight") ? 4.1 : 2.25) /
         Math.max(1, Math.hypot(right, forward));
-      move(
-        (Math.sin(yaw) * forward + Math.cos(yaw) * right) * stride,
-        (Math.cos(yaw) * forward - Math.sin(yaw) * right) * stride,
-      );
+      const ease = 1 - Math.exp(-dt * (forward || right ? 18 : 26));
+      velocityX +=
+        ((Math.sin(yaw) * forward + Math.cos(yaw) * right) * stride -
+          velocityX) *
+        ease;
+      velocityY +=
+        ((Math.cos(yaw) * forward - Math.sin(yaw) * right) * stride -
+          velocityY) *
+        ease;
+      move(velocityX * dt, velocityY * dt);
     } else if (travel) {
       const dx = targetX - x,
         dy = targetY - y,
@@ -471,6 +526,7 @@ export async function createTour(
     },
     pause(value: boolean) {
       paused = value;
+      if (paused) unlock();
       clear();
       dirty = true;
     },

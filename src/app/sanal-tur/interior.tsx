@@ -151,6 +151,8 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
     [failed, setFailed] = useState(false),
     [night, setNight] = useState(false);
   const [grid, setGrid] = useState<Uint8Array>();
+  const [locked, setLocked] = useState(false);
+  const [fallback, setFallback] = useState(false);
   const [hint, setHint] = useState(true);
   const canvas = useRef<HTMLCanvasElement>(null),
     marker = useRef<HTMLSpanElement>(null),
@@ -174,6 +176,32 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
       }
     };
     const view = canvas.current!;
+    const opts = { signal: abort.signal };
+    const unavailable = () => {
+      setFallback(true);
+      setHint(true);
+    };
+    document.addEventListener(
+      "pointerlockchange",
+      () => {
+        const active = document.pointerLockElement === view;
+        setLocked(active);
+        setFallback(false);
+        setHint(!active);
+      },
+      opts,
+    );
+    view.addEventListener("lookfallback", unavailable, opts);
+    document.addEventListener("pointerlockerror", unavailable, opts);
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (document.pointerLockElement !== view || event.repeat) return;
+        if (event.code === "Escape") document.exitPointerLock();
+        if (event.code === "KeyM") setPanel("plan");
+      },
+      opts,
+    );
     view.addEventListener("webglcontextlost", error, { signal: abort.signal });
     import("./tour")
       .then(async ({ createTour }) => {
@@ -207,7 +235,7 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
     if (busy) return;
     const timer = setTimeout(() => setHint(false), 6500);
     return () => clearTimeout(timer);
-  }, [busy]);
+  }, [busy, hint, fallback]);
   useEffect(() => {
     panelRef.current = panel;
     tour.current?.pause(!!panel);
@@ -230,7 +258,9 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
     const box = e.currentTarget.getBoundingClientRect();
     const dx = e.clientX - box.left - box.width / 2,
       dy = e.clientY - box.top - box.height / 2;
-    const m = Math.max(Math.hypot(dx, dy), box.width * 0.33);
+    const distance = Math.hypot(dx, dy);
+    const gain = Math.min(1, Math.max(0, (distance - 4) / (box.width * 0.31)));
+    const m = gain ? distance / gain : Infinity;
     stick.current!.style.transform =
       "translate(" + (dx / m) * 26 + "px," + (dy / m) * 26 + "px)";
     tour.current?.stick(dx / m, -dy / m);
@@ -242,7 +272,11 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
   const photo = (d: number) =>
     setImage((i) => (i + d + gallery.length) % gallery.length);
   return (
-    <div className={styles.studio} data-ready={!busy && !failed}>
+    <div
+      className={styles.studio}
+      data-ready={!busy && !failed}
+      data-locked={locked}
+    >
       <canvas
         className={styles.view}
         ref={canvas}
@@ -352,9 +386,24 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
           >
             <span ref={stick} />
           </button>
-          {hint && (
+          {locked && (
+            <>
+              <span className={styles.dot} aria-hidden="true" />
+              <div className={styles.keys}>
+                WASD · Yürü　 Shift · Koş　 M · Plan　 Esc · Çık
+              </div>
+            </>
+          )}
+          {hint && !locked && (
             <div className={styles.hint}>
-              Bakmak için sürükle · Yürümek için zemine dokun
+              <span className={styles.mouseHint}>
+                {fallback
+                  ? "Fareyle sürükle · WASD ile yürü"
+                  : "Serbest bakış için tıkla · WASD ile yürü"}
+              </span>
+              <span className={styles.touchHint}>
+                Solda yürü · Sağda kaydırarak bak
+              </span>
             </div>
           )}
           <nav aria-label="Tur konumu" className={styles.bar}>
@@ -481,15 +530,19 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
               <small>SANAL TUR</small>
               <h2>Kontroller</h2>
               <p>
-                <b>Bakış</b> Fareyle veya parmağınızla sürükleyin.
+                <b>Bakış</b> Sahneye tıklayın ve fareyi serbestçe hareket
+                ettirin. Esc ile imleci geri alın. Telefonda sağ elinizle
+                sürüklerken sol elinizle kumandayı kullanın.
               </p>
               <p>
                 <b>Yürüyüş</b> W A S D tuşlarını, yön tuşlarını veya dokunmatik
-                kumandayı kullanın. Zemine dokunarak da ilerleyebilirsiniz.
+                kumandayı kullanın. Shift ile hızlanın. Zemine dokunarak veya
+                Shift tuşuyla tıklayarak da ilerleyebilirsiniz. Mobilyaların
+                içinden geçebilirsiniz.
               </p>
               <p>
-                <b>Konum</b> Alttaki oda adına dokunarak kat planını açın. Daire
-                girişleri yaklaşınca açılır.
+                <b>Konum</b> Serbest bakışta M tuşuyla veya alttaki oda adına
+                dokunarak kat planını açın. Daire girişleri yaklaşınca açılır.
               </p>
               <p>
                 <b>Işık</b> Ay simgesi akşam aydınlatmasına geçer. Galeride aynı

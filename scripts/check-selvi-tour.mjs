@@ -51,3 +51,14 @@ test("Mesh packets contain complete vertex records and valid triangle indices", 
     assert.equal(cursor, data.length);
   }
 });
+
+test("Furniture footprints stay open, architectural boundaries stay solid", () => {
+  const grid = gunzipSync(read("map.bin"));
+  const at = (x, y) => grid[y * 1190 + x];
+  // Interior sample points from the Blender floor and obstacle masks at 25 px/m.
+  assert.equal(at(86, 63), 128 + 9);
+  assert.equal(at(70, 259), 128 + 12);
+  assert.equal(at(1032, 289), 99);
+  assert.equal(at(0, 291), 99);
+  assert.ok(grid.filter(cell => cell >= 128).length / 625 > 770);
+});
