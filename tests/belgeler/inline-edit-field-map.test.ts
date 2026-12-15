@@ -286,6 +286,11 @@ const templates: Record<
     expectedPages: 1,
     expectedFieldCount: 10,
   },
+  "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi": {
+    path: "public/belgeler/yapim-isleri-santiye-sefligi-hizmet-sozlesmesi.pdf",
+    expectedPages: 3,
+    expectedFieldCount: 21,
+  },
   "santiye-sefi-sozlesmesi": {
     path: "public/belgeler/santiye-sefi-sozlesmesi.pdf",
     expectedPages: 2,
@@ -424,11 +429,11 @@ async function testRealTemplates() {
 
   assert.equal(
     grandTotalMappedFields,
-    56,
-    `Tüm 5 belgede toplam 56 düzenlenebilir alan eşleşmeli (Bulunan: ${grandTotalMappedFields})`
+    77,
+    `Tüm 6 belgede toplam 77 düzenlenebilir alan eşleşmeli (Bulunan: ${grandTotalMappedFields})`
   );
 
-  console.log(`\nBAŞARILI: 5 belgenin tamamında toplam ${grandTotalMappedFields}/56 alan eksiksiz doğrulandı!`);
+  console.log(`\nBAŞARILI: 6 belgenin tamamında toplam ${grandTotalMappedFields}/77 alan eksiksiz doğrulandı!`);
 }
 
 testRealTemplates()

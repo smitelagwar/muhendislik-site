@@ -655,10 +655,10 @@ export function useBelgeAutoDraft<T extends object>({
   const markFieldEdited = useCallback((field: string) => {
     if (DOCUMENT_EDITABLE_FIELDS[documentId].some((key) => key === field)) {
       manualFieldsRef.current.add(field);
-      if (documentId === "santiye-sefi-sozlesmesi" && field === "santiye_sefi_ad") {
+      if ((documentId === "santiye-sefi-sozlesmesi" || documentId === "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi") && field === "santiye_sefi_ad") {
         manualFieldsRef.current.add("santiye_sefi_imza_adi");
       }
-      if (documentId === "santiye-sefi-sozlesmesi" && field === "muteahhit_unvan") {
+      if ((documentId === "santiye-sefi-sozlesmesi" || documentId === "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi") && field === "muteahhit_unvan") {
         manualFieldsRef.current.add("muteahhit_imza_unvan");
       }
       if (documentId === "santiye-sefi-taahhutnamesi" && field === "unvan") {

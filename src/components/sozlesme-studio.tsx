@@ -41,15 +41,22 @@ import { useBelgeStudioResizer } from "@/hooks/use-belge-studio-resizer";
 import { BelgeStudioResizer } from "@/components/belge-studio-resizer";
 import { maskDate } from "@/lib/belge-input-mask";
 import {
-  SOZLESME_DEFAULT_DATA,
-  SozlesmeData,
+  IMO_ID, type ImoData,
+  type SozlesmeData,
   downloadFilledSozlesmePdf,
   BELGE_DOCUMENT_GENERATORS,
   prewarmBelgeDocument,
 } from "@/lib/pdf-engine";
+import Link from "next/link";
+import { getDocumentById } from "@/lib/documents-data";
+import { getInlineFieldInputProps } from "@/lib/belge-inline-mobile";
+
+const imo = getDocumentById(IMO_ID)!;
+type ContractData = SozlesmeData & ImoData;
 
 interface SozlesmeStudioProps {
-  initialData?: Partial<SozlesmeData>;
+  documentId?: typeof IMO_ID | "santiye-sefi-sozlesmesi";
+  initialData?: Partial<ContractData>;
   onClose?: () => void;
   isModal?: boolean;
 }
@@ -60,10 +67,11 @@ export function SozlesmeStudio(props: SozlesmeStudioProps) {
     return <div role="status" className="flex h-full w-full items-center justify-center bg-background text-sm text-muted-foreground">Belge bilgileri yükleniyor...</div>;
   }
   const identityKey = account.scope.kind === "account" ? account.scope.accountId : "guest";
-  return <SozlesmeStudioInner key={identityKey} {...props} {...account} />;
+  return <SozlesmeStudioInner key={`${props.documentId ?? "sozlesme"}-${identityKey}`} {...props} {...account} />;
 }
 
 function SozlesmeStudioInner({
+  documentId = "santiye-sefi-sozlesmesi",
   initialData,
   onClose,
   isModal = false,
@@ -72,13 +80,15 @@ function SozlesmeStudioInner({
   warning,
   skipGuestRestore,
 }: SozlesmeStudioProps & BelgeStudioIdentity) {
-  const baseData = useMemo<SozlesmeData>(
-    () => ({ ...SOZLESME_DEFAULT_DATA, ...resolveBelgeBaseData("santiye-sefi-sozlesmesi", profile).data, ...initialData }),
-    [profile, initialData],
+  const isImo = documentId === IMO_ID;
+  const title = isImo ? imo.title : "Şantiye Şefi Hizmet Sözleşmesi";
+  const baseData = useMemo<ContractData>(
+    () => ({ ...resolveBelgeBaseData(documentId, profile).data, ...initialData }),
+    [documentId, profile, initialData],
   );
-  const [formData, setFormData] = useState<SozlesmeData>(() => ({ ...baseData }));
+  const [formData, setFormData] = useState<ContractData>(() => ({ ...baseData }));
 
-  const [undoData, setUndoData] = useState<SozlesmeData | null>(null);
+  const [undoData, setUndoData] = useState<ContractData | null>(null);
 
   const [isDownloading, setIsDownloading] = useState<boolean>(false);
   const [activeTabMobile, setActiveTabMobile] = useState<"form" | "preview">("preview");
@@ -86,7 +96,7 @@ function SozlesmeStudioInner({
   const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(null);
   const studioRootRef = useRef<HTMLDivElement | null>(null);
   const downloadInFlightRef = useRef(false);
-  const document = useBelgeStudioDocument(formData, BELGE_DOCUMENT_GENERATORS["santiye-sefi-sozlesmesi"]);
+  const document = useBelgeStudioDocument(formData, BELGE_DOCUMENT_GENERATORS[documentId]);
   const snapshot = document.snapshot;
   const layouts = document.status === "ready" ? snapshot?.layouts : undefined;
   const blobUrl = snapshot?.blobUrl ?? null;
@@ -119,18 +129,18 @@ function SozlesmeStudioInner({
     containerProps: formFocusContainerProps,
     clearSelection: clearFieldFocusSelection,
   } = useBelgeFieldFocus({
-    documentId: "santiye-sefi-sozlesmesi",
+    documentId,
     studioRootRef,
   });
 
   const sectionsApi = useBelgeStudioSections({
     studioRootRef,
-    documentId: "santiye-sefi-sozlesmesi",
+    documentId,
     formData: formData as unknown as Record<string, unknown>,
   });
 
   const shareApi = useBelgeShare({
-    documentId: "santiye-sefi-sozlesmesi",
+    documentId,
     getSnapshotValues: () => formData as unknown as Record<string, string>,
     isReady: document.status === "ready" && previewIsCurrent && previewResult.status === "ready",
     snapshotRevision: document.status === "ready" && previewIsCurrent && previewResult.status === "ready"
@@ -153,7 +163,7 @@ function SozlesmeStudioInner({
   }, [fieldFocus?.focusEventId, fieldFocus?.fieldKey, revealField]);
 
   const draft = useBelgeAutoDraft({
-    documentId: "santiye-sefi-sozlesmesi",
+    documentId,
     formData,
     setFormData,
     initialData: baseData,
@@ -163,17 +173,17 @@ function SozlesmeStudioInner({
   });
 
   useEffect(() => {
-    prewarmBelgeDocument("santiye-sefi-sozlesmesi");
-  }, []);
+    prewarmBelgeDocument(documentId);
+  }, [documentId]);
 
   // Field change handler
-  const [touchedFields, setTouchedFields] = useState<Partial<Record<keyof SozlesmeData, boolean>>>({});
-  const markFieldTouched = (key: keyof SozlesmeData) => {
+  const [touchedFields, setTouchedFields] = useState<Partial<Record<keyof ContractData, boolean>>>({});
+  const markFieldTouched = (key: keyof ContractData) => {
     setTouchedFields((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
   };
 
   const handleFieldChange = useCallback(
-    (field: keyof SozlesmeData, value: string) => {
+    (field: keyof ContractData, value: string) => {
       draft.markFieldEdited(field);
       setUndoData(null);
       setFormData((prev) => {
@@ -198,27 +208,27 @@ function SozlesmeStudioInner({
   );
 
   // Local per-field reset handler
-  const handleLocalFieldReset = useCallback((field: keyof SozlesmeData) => {
+  const handleLocalFieldReset = useCallback((field: keyof ContractData) => {
     handleFieldChange(field, baseData[field] ?? "");
     draft.clearManualField(field);
-  }, [handleFieldChange]);
+  }, [baseData, draft, handleFieldChange]);
 
   // Global reset to original PDF default values (Sıfırla - V3 onaysız ve anında kalıcı)
   const handleResetToPdfDefaults = useCallback(() => {
     clearFieldFocusSelection();
     setUndoData({ ...formData });
     draft.replaceAndPersist({ ...baseData }, "reset");
-  }, [clearFieldFocusSelection, draft, formData]);
+  }, [baseData, clearFieldFocusSelection, draft, formData]);
 
   // Clear all fields (Temizle - V3 onaysız ve anında kalıcı)
   const handleClearAll = useCallback(() => {
     clearFieldFocusSelection();
     setUndoData({ ...formData });
     const cleared = Object.fromEntries(
-      Object.keys(SOZLESME_DEFAULT_DATA).map((k) => [k, ""])
-    ) as SozlesmeData;
+      Object.keys(baseData).map((k) => [k, ""])
+    ) as ContractData;
     draft.replaceAndPersist(cleared, "clear");
-  }, [clearFieldFocusSelection, draft, formData]);
+  }, [baseData, clearFieldFocusSelection, draft, formData]);
 
   const handleUndo = useCallback(() => {
     if (!undoData) return;
@@ -228,7 +238,7 @@ function SozlesmeStudioInner({
   }, [draft, undoData]);
 
 
-    const handleDownload = async () => {
+  const handleDownload = async () => {
     if (downloadInFlightRef.current) return;
     const currentSnapshot = document.snapshot;
     if (document.status !== "ready" || !currentSnapshot) {
@@ -238,7 +248,7 @@ function SozlesmeStudioInner({
     downloadInFlightRef.current = true;
     try {
       setIsDownloading(true);
-      await downloadFilledSozlesmePdf(formData, undefined, currentSnapshot.bytes);
+      await downloadFilledSozlesmePdf(formData, undefined, currentSnapshot.bytes, documentId);
     } catch (error) {
       console.error("PDF indirme hatası:", error);
       window.alert("PDF indirilirken bir hata oluştu. Lütfen tekrar deneyin.");
@@ -256,12 +266,12 @@ function SozlesmeStudioInner({
   };
 
 // Helper for field headers with local reset buttons
-  const getFieldId = (fieldKey: keyof SozlesmeData) =>
-    `sozlesme-${String(fieldKey)}`;
+  const getFieldId = (fieldKey: keyof ContractData) =>
+    isImo ? `imo-${fieldKey}` : `sozlesme-${String(fieldKey)}`;
 
   const renderFieldHeader = (
     label: string,
-    fieldKey: keyof SozlesmeData,
+    fieldKey: keyof ContractData,
     badge?: string
   ) => {
     const isModified = formData[fieldKey] !== baseData[fieldKey];
@@ -327,8 +337,8 @@ function SozlesmeStudioInner({
 
       {/* Top Header Bar: Unified across modal and standard page views, desktop and mobile */}
       <BelgeStudioUnifiedHeader
-        title="Şantiye Şefi Hizmet Sözleşmesi"
-        subtitle="Müteahhit ↔ Şantiye Şefi 2 Sayfalı Hizmet Akdi"
+        title={title}
+        subtitle={isImo ? imo.subtitle : "Müteahhit ↔ Şantiye Şefi 2 Sayfalı Hizmet Akdi"}
         icon={<FileCheck2 className="h-4 w-4" />}
         isModal={isModal}
         onClose={onClose}
@@ -339,7 +349,7 @@ function SozlesmeStudioInner({
 
       {/* Draft Notification Banner (Consent / Recovery / Conflict / Error) */}
       <BelgeStudioDraftControls draftApi={draft} />
-      <BelgeProfileSampleNotice documentId="santiye-sefi-sozlesmesi" profile={profile} warning={warning} values={formData} />
+      <BelgeProfileSampleNotice documentId={documentId} profile={profile} warning={warning} values={formData} />
 
       {/* Main Split Layout: Left Form & Right Live PDF */}
       <div className={BELGE_STUDIO_MAIN_SPLIT_CLASS}>
@@ -388,13 +398,57 @@ function SozlesmeStudioInner({
             }}
           >
           <div {...contentWrapperProps}>
-          <BelgePdfLayoutWarnings documentId="santiye-sefi-sozlesmesi" layouts={layouts} excludedFields={["adres", "ucret", "sozlesme_tarihi"]} />
+          {isImo ? (
+            <div className="mb-3 rounded-lg border border-border bg-secondary/40 px-3 py-2 text-xs leading-5 text-muted-foreground">
+              <strong className="block text-foreground">İMO · TS.01.01.00 · 10.12.2026</strong>
+              Meslek, kaynak metinde “İnşaat Mühendisi” olarak sabittir.
+              <div className="mt-1 flex flex-wrap gap-x-4 font-semibold text-amber-700 dark:text-amber-400">
+                <Link href={imo.downloadUrl} download="IMO-TS.01.01.00.pdf" prefetch={false}>Orijinal PDF’yi indir</Link>
+                <Link href="https://kayit.imo.org.tr/tipsozlesme/santiye-sefligi" target="_blank" rel="noopener noreferrer">İMO kaynağı ↗</Link>
+              </div>
+            </div>
+          ) : <BelgePdfLayoutWarnings documentId={documentId} layouts={layouts} excludedFields={["adres", "ucret", "sozlesme_tarihi"]} />}
 
           <BelgeStudioSectionMasterControls
             sectionsApi={sectionsApi}
             onTogglePdfFocus={pdfFocus.onTogglePdfFocus}
           />
 
+          {isImo ? sectionsApi.sections.map(section => (
+            <BelgeStudioSection key={section.id} section={section}
+              isOpen={sectionsApi.isSectionOpen(section.id)}
+              onToggle={() => sectionsApi.toggleSection(section.id)}
+              filledCount={sectionsApi.getSectionFilledCount(section.id)}
+            >
+              {section.fields.map(name => {
+                const key = name as keyof ImoData;
+                const field = imo.fields.find(item => item.key === key)!;
+                const guidance = evaluateFieldGuidance(IMO_ID, key, formData[key], {
+                  layout: layouts?.[key], isTouched: touchedFields[key],
+                });
+                const props = {
+                  ...getInlineFieldInputProps(IMO_ID, key),
+                  id: getFieldId(key), value: formData[key] ?? "", placeholder: field.placeholder,
+                  onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+                    const value = event.target.value;
+                    handleFieldChange(key, key === "sozlesme_tarihi" ? maskDate(value) : value);
+                  },
+                  onBlur: () => markFieldTouched(key),
+                  "aria-describedby": guidance ? `imo-${key}-guidance` : undefined,
+                  className: "w-full rounded-md border border-border bg-background px-2.5 py-2 text-xs text-foreground placeholder:text-muted-foreground/70 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500/20",
+                };
+                return (
+                  <div key={key}>
+                    {renderFieldHeader(field.label, key)}
+                    {field.type === "textarea"
+                      ? <textarea {...props} rows={key === "ozel_durumlar" ? 4 : 2} />
+                      : <input type="text" {...props} />}
+                    <BelgeFieldGuidanceView id={`imo-${key}-guidance`} guidance={guidance} />
+                  </div>
+                );
+              })}
+            </BelgeStudioSection>
+          )) : <>
           {/* Section 1: Taraflar */}
           <BelgeStudioSection
             section={sectionsApi.sections[0]}
@@ -677,7 +731,7 @@ function SozlesmeStudioInner({
               </div>
             </div>
           </BelgeStudioSection>
-
+          </>}
           </div>
           </div>
         </div>
@@ -720,9 +774,9 @@ function SozlesmeStudioInner({
             fieldFocus={fieldFocus}
             onClearFieldFocus={clearFieldFocusSelection}
             editing={{
-              documentId: "santiye-sefi-sozlesmesi",
+              documentId,
               values: formData as unknown as Record<string, string>,
-              onCommit: (field, value) => handleFieldChange(field as keyof SozlesmeData, value),
+              onCommit: (field, value) => handleFieldChange(field as keyof ContractData, value),
             }}
             formView={formView}
             pdfFocus={pdfFocus}
@@ -743,12 +797,12 @@ function SozlesmeStudioInner({
         onDownload={handleDownload}
         ready={document.status === "ready"}
         downloading={isDownloading}
-        documentId="santiye-sefi-sozlesmesi"
-        templateFilename="SANTIYE_SEFI_SOZLESMESI_BOS.pdf"
+        documentId={documentId}
+        templateFilename={isImo ? "IMO_TS.01.01.00_BOS.pdf" : "SANTIYE_SEFI_SOZLESMESI_BOS.pdf"}
         formView={formView}
         readability={readability}
       />
-        <BelgeShareDialog share={shareApi} documentTitle="Şantiye Şefi Hizmet Sözleşmesi" />
+        <BelgeShareDialog share={shareApi} documentTitle={title} />
       </div>
     </BelgeStudioMobileProvider>
   );

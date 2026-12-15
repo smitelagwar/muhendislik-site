@@ -2,8 +2,8 @@
  * Belgeler Field Guidance & Semantic Quality Engine
  *
  * ASAMA_05 Sözleşmesi:
- * - 56/56 AcroForm düzenlenebilir alanının saf, seçici ve esnek kalite politikası.
- * - Yalnızca F (Tarih), K (T.C. Kimlik No), T (Telefon), Y (YİBF) ve P (Para/Ücret) semantik türlerinde validasyon.
+ * - 77/77 AcroForm düzenlenebilir alanının saf, seçici ve esnek kalite politikası.
+ * - F (Tarih), V (T.C./Vergi No), K (T.C. Kimlik No), T (Telefon), Y (YİBF) ve P (Para/Ücret) semantik türlerinde validasyon.
  * - N (Nominal/serbest metin) alanlarında kısıtlayıcı regex veya keyfî biçim uyarısı ÜRETİLMEZ.
  * - Boş ve '-' nötr değerler için uyarı üretilmez.
  * - Saf fonksiyondur: Sıfır DOM bağımlılığı, sıfır değer mutasyonu, PII sızıntısı yok.
@@ -15,6 +15,7 @@ import type { BelgeDocumentId } from "./belge-studio-inline-field-map";
 
 export type FieldSemanticPolicyType =
   | "F" // Takvim tarihi (GG.AA.YYYY)
+  | "V" // T.C. kimlik veya vergi numarası
   | "K" // T.C. Kimlik No (11 hane, ilk rakam 0 olamaz, d10/d11 checksum)
   | "T" // Telefon (Ulusal 10 hane, 0 ile 11 hane, +90 ile 12 hane)
   | "Y" // YİBF (Yumuşak 7 hane sistem kodu önerisi)
@@ -39,8 +40,8 @@ export interface FieldGuidanceResult {
 }
 
 /**
- * 56/56 Alanın Eksiksiz Semantik Politikaları Kayıt Defteri.
- * Belge sözleşmesindeki 5 belge ve 56 alan ile birebir eşlenir.
+ * 77/77 Alanın Eksiksiz Semantik Politikaları Kayıt Defteri.
+ * Belge sözleşmesindeki 6 belge ve 77 alan ile birebir eşlenir.
  */
 export const DOCUMENT_FIELD_POLICIES = {
   "beton-dokum-tutanagi": {
@@ -76,6 +77,29 @@ export const DOCUMENT_FIELD_POLICIES = {
     tc_deger: { type: "K", label: "T.C. Kimlik No" },
     iletisim_deger: { type: "T", label: "İletişim / Telefon" },
     adres_deger: { type: "N", label: "Adres" },
+  },
+  "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi": {
+    muteahhit_unvan: { type: "N", linkedSignature: true, label: "Adı soyadı veya işyeri unvanı" },
+    muteahhit_tc_vergi_no: { type: "V", label: "T.C. kimlik veya vergi numarası" },
+    yetki_belge_no: { type: "N", label: "Yetki belgesi numarası" },
+    muteahhit_adres: { type: "N", multiline: true, label: "Müteahhit adresi veya KEP adresi" },
+    tc_kimlik_no: { type: "K", label: "T.C. kimlik numarası" },
+    santiye_sefi_ad: { type: "N", linkedSignature: true, label: "Şantiye şefi adı soyadı" },
+    oda_sicil_no: { type: "N", label: "Oda sicil numarası" },
+    sef_adres: { type: "N", multiline: true, label: "Şantiye şefi adresi veya KEP adresi" },
+    il: { type: "N", label: "İl" },
+    ilce: { type: "N", label: "İlçe" },
+    adres: { type: "N", label: "İşyeri adresi" },
+    pafta: { type: "N", label: "Pafta" },
+    ada: { type: "N", label: "Ada" },
+    parsel: { type: "N", label: "Parsel" },
+    ucret: { type: "P", label: "Aylık brüt ücret (TL)" },
+    ozel_durumlar: { type: "N", multiline: true, label: "Özel durumlar" },
+    yetkili_il: { type: "N", label: "Yetkili mahkemelerin bulunduğu il" },
+    sozlesme_tarihi: { type: "F", label: "Sözleşme tarihi" },
+    nusha_sayisi: { type: "N", label: "Nüsha sayısı" },
+    santiye_sefi_imza_adi: { type: "N", linkedSignature: true, label: "Şantiye şefi imza adı" },
+    muteahhit_imza_unvan: { type: "N", linkedSignature: true, label: "Müteahhit imza adı veya unvanı" },
   },
   "santiye-sefi-sozlesmesi": {
     muteahhit_unvan: { type: "N", linkedSignature: true, label: "Yapı Müteahhidi Unvanı" },
@@ -420,9 +444,9 @@ export function validatePrice(value: string): FieldGuidanceResult | null {
 }
 
 /**
- * 56 Alan İçin Evrensel Alan Rehberlik Değerlendiricisi
+ * 77 Alan İçin Evrensel Alan Rehberlik Değerlendiricisi
  *
- * @param documentId Beş resmî stüdyo belgesinden biri
+ * @param documentId Altı resmî stüdyo belgesinden biri
  * @param fieldKey İlgili belgedeki AcroForm alan anahtarı
  * @param rawValue Kullanıcının girdiği ham metin
  * @returns FieldGuidanceResult veya null (geçerli/uyarısız)
@@ -453,6 +477,13 @@ export function getFieldGuidance(
   }
 
   switch (policy.type) {
+    case "V": {
+      const value = rawValue.trim();
+      if (!value || value === "-" || /^\d{10}$/.test(value)) return null;
+      if (/^\d{11}$/.test(value)) return validateTcKimlikNo(value);
+      return { code: "identity-length", severity: "warning", kind: "format",
+        message: "Vergi numarası için 10, T.C. kimlik numarası için 11 rakam girin." };
+    }
     case "K":
       return validateTcKimlikNo(rawValue);
     case "F":
@@ -462,6 +493,10 @@ export function getFieldGuidance(
     case "Y":
       return validateYibf(rawValue);
     case "P":
+      if (documentId === "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi" && /(?:TL|₺)/i.test(rawValue)) {
+        return { code: "price-unit", severity: "warning", kind: "format",
+          message: "TL ibaresi sözleşmede basılıdır. Yalnızca tutarı yazın." };
+      }
       return validatePrice(rawValue);
     case "N":
       // N alanları için format validasyonu yapılmaz (saf nominal metin serbesttir).

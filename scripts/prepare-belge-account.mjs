@@ -6,9 +6,17 @@
 import { readFileSync } from "node:fs";
 import { neon } from "@neondatabase/serverless";
 
+const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL ||
+  process.env.POSTGRES_PRISMA_URL || process.env.POSTGRES_URL_NON_POOLING ||
+  process.env.NEON_DATABASE_URL || process.env.STORAGE_POSTGRES_URL || process.env.VERCEL_POSTGRES_URL;
+
+if (process.env.VERCEL_ENV === "production" && connectionString) {
+  const migration = readFileSync(new URL("../db/migrations/011_imo_tip_sozlesme.sql", import.meta.url), "utf8");
+  await neon(connectionString).query(migration);
+  process.stdout.write("İMO paylaşım şeması kontrol edildi.\n");
+}
+
 if (process.env.VERCEL_ENV === "production" && process.env.BELGE_ACCOUNT_ENABLED === "true") {
-  const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL ||
-    process.env.POSTGRES_PRISMA_URL || process.env.POSTGRES_URL_NON_POOLING;
   const key = process.env.BELGE_ACCOUNT_PROFILE_KEY || "";
   const salt = process.env.BELGE_ACCOUNT_RATE_SALT || "";
   if (!connectionString || !/^[A-Za-z0-9+/]{43}=$/.test(key) ||

@@ -324,7 +324,7 @@ export function BelgelerOfflinePrepare() {
           error ? error :
           progress?.state === "cancelled_by_user" ? "İndirme iptal edildi. İndirilen dosyalar korundu." :
           pausedState(progress?.state) ? "İndirme duraklatıldı; yeniden devam edilebilir." :
-          ready ? "5 belge çevrimdışı kullanılabilir." : "Çevrimdışı hazırlama için internet gerekir."}
+          ready ? "6 belge çevrimdışı kullanılabilir." : "Çevrimdışı hazırlama için internet gerekir."}
       </span>
       {detailsOpen && (
         <div id={detailsId} role="region" aria-label="Çevrimdışı belgeler seçenekleri"
@@ -335,7 +335,7 @@ export function BelgelerOfflinePrepare() {
               <h2 className="text-sm font-bold">Çevrimdışı belgeler</h2>
               <p className="mt-1 text-xs leading-5 text-muted-foreground">
                 {!available ? "Bu tarayıcıda çevrimdışı kaydetme desteklenmiyor veya bu özellik kapalı. Sayfayı güncel Chrome ya da Safari tarayıcısında normal sekmede açmayı deneyin." :
-                  ready ? "5 belge bu cihazda internet olmadan açılabilir ve PDF olarak indirilebilir." :
+                  ready ? "6 belge bu cihazda internet olmadan açılabilir ve PDF olarak indirilebilir." :
                   busy ? "Belgeler cihazınıza kaydediliyor. Arka plana geçildiğinde durabilir; geri döndüğünüzde eksik kaynaklardan devam edilir." :
                   progress?.state === "cancelled_by_user" ? "İndirme iptal edildi. İndirilen dosyalar korundu." :
                   "Belgeleri internet yokken kullanmak için bir kez hazırlayın."}

@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-const src=p=>readFileSync(p,"utf8");
+const src=(p: string)=>readFileSync(p,"utf8");
 test("root worker exclusively intercepts homepage navigation",()=>{
   const sw=src("public/belgeler-home-sw.js");
   assert.match(sw,/url\.pathname!=="\/"/);
@@ -18,11 +18,11 @@ test("Belgeler worker scope and data privacy remain unchanged",()=>{
   assert.match(sw,/url\.pathname\.startsWith\("\/b\/"\)/);
   const client=src("src/lib/belgeler-offline-client.ts");
   assert.match(client,/scope: "\/belgeler"/);
-  assert.match(client,/cachedResource\(url,kind\)/);
+  assert.match(client,/cachedResource\(url,\s*kind,\s*true\)/);
   assert.match(client,/readPreparationJournal/);
   assert.match(client,/navigator\.onLine/);
   assert.match(client,/locks\.request/);
-  assert.match(client,/openAndInspect\(path,true\)/);
+  assert.match(client,/cachedResource\(path,\s*"page",\s*true\)/);
 });
 test("PDF export and autosave mechanics stay untouched",()=>{
   const srcPdf=src("src/lib/pdf-engine.ts");

@@ -43,6 +43,7 @@ const DOCUMENT_NAME_MAP: Record<string, string> = {
   "santiye-sefi-taahhutnamesi": "Taahhütname",
   "santiye-sefi-istifa-dilekcesi": "İstifa Dilekçesi",
   "insaat-ruhsati-dilekcesi": "Ruhsat Dilekçesi",
+  "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi": "İMO Yapım İşleri Sözleşmesi",
   "santiye-sefi-sozlesmesi": "Hizmet Sözleşmesi",
 };
 

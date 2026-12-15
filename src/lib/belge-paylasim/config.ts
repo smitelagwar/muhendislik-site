@@ -35,6 +35,7 @@ export const BELGE_SHARE_CONFIG = {
     "santiye-sefi-taahhutnamesi",
     "santiye-sefi-istifa-dilekcesi",
     "insaat-ruhsati-dilekcesi",
+    "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi",
     "santiye-sefi-sozlesmesi",
   ] as const,
 } as const;

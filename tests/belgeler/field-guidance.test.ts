@@ -13,10 +13,10 @@ import {
 import type { BelgeDocumentId } from "../../src/lib/belge-studio-inline-field-map";
 
 describe("ASAMA_05: Belgeler Saf ve Esnek Alan Kalite Kuralları", () => {
-  // 1. 56/56 Alan Sözleşmesi Kapsama Testi
-  it("Bölüm 4'teki 56 alanın tamamı kayıt defterinde (DOCUMENT_FIELD_POLICIES) tam eşlenmiş olmalıdır", () => {
+  // 1. 77/77 Alan Sözleşmesi Kapsama Testi
+  it("Bölüm 4'teki 77 alanın tamamı kayıt defterinde (DOCUMENT_FIELD_POLICIES) tam eşlenmiş olmalıdır", () => {
     const docIds = Object.keys(DOCUMENT_EDITABLE_FIELDS) as BelgeDocumentId[];
-    assert.equal(docIds.length, 5, "Tam 5 resmî belge stüdyosu bulunmalıdır.");
+    assert.equal(docIds.length, 6, "Tam 6 resmî belge stüdyosu bulunmalıdır.");
 
     let totalPolicyFields = 0;
     for (const docId of docIds) {
@@ -41,7 +41,7 @@ describe("ASAMA_05: Belgeler Saf ve Esnek Alan Kalite Kuralları", () => {
       totalPolicyFields += policyKeys.length;
     }
 
-    assert.equal(totalPolicyFields, 56, "Politika defterinde tam 56 alan bulunmalıdır.");
+    assert.equal(totalPolicyFields, 77, "Politika defterinde tam 77 alan bulunmalıdır.");
   });
 
   it("Sözleşme harici bilinmeyen alan veya belge sorgulandığında güvenli uyarı döndürmelidir", () => {
@@ -277,5 +277,19 @@ describe("ASAMA_05: Belgeler Saf ve Esnek Alan Kalite Kuralları", () => {
         null
       );
     });
+  });
+});
+
+describe("İMO taraf ve ücret alanları", () => {
+  const id = "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi";
+  it("vergi numarası ile T.C. kimlik numarasını ayrı değerlendirir", () => {
+    assert.equal(getFieldGuidance(id, "muteahhit_tc_vergi_no", "0123456789"), null);
+    assert.equal(getFieldGuidance(id, "muteahhit_tc_vergi_no", "11111111110"), null);
+    assert.equal(getFieldGuidance(id, "muteahhit_tc_vergi_no", "123")?.code, "identity-length");
+    assert.equal(getFieldGuidance(id, "muteahhit_tc_vergi_no", "12345678901")?.code, "tckn-checksum");
+  });
+  it("basılı TL ibaresinin tekrarlanmasını bildirir", () => {
+    assert.equal(getFieldGuidance(id, "ucret", "75.000,00 TL")?.code, "price-unit");
+    assert.equal(getFieldGuidance(id, "ucret", "75.000,00"), null);
   });
 });

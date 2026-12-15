@@ -5,14 +5,14 @@ import { generateIstifaDilekcesiPdf, ISTIFA_DILEKCESI_DEFAULT_DATA } from "../..
 import { DOCUMENT_EDITABLE_FIELDS } from "../../src/lib/document-field-contracts";
 
 describe("ASAMA_01: Kırmızı Regresyon ve Başlangıç Güvenlik Denetimi", () => {
-  // Test 1: 56/56 Alan Sözleşmesi ve PDF Şablon Bütünlüğü
-  it("56/56 düzenlenebilir alan eksiksiz tanımlı ve PDF-only alanlar korunuyor", () => {
+  // Test 1: 77/77 Alan Sözleşmesi ve PDF Şablon Bütünlüğü
+  it("77/77 düzenlenebilir alan eksiksiz tanımlı ve PDF-only alanlar korunuyor", () => {
     let totalFields = 0;
     for (const [docId, fields] of Object.entries(DOCUMENT_EDITABLE_FIELDS)) {
       totalFields += fields.length;
       assert.ok(fields.length > 0, `${docId} içinde en az 1 alan olmalı`);
     }
-    assert.strictEqual(totalFields, 56, "Toplam 56 düzenlenebilir alan olmalı");
+    assert.strictEqual(totalFields, 77, "Toplam 77 düzenlenebilir alan olmalı");
   });
 
   // Test 2: (c) İstifa Dilekçesi Uzun Adres PDF Yazı Tipi Küçülme Kanıtı (Mevcut Durum)

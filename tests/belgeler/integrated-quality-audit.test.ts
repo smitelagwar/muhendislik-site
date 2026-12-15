@@ -2,8 +2,8 @@
  * ASAMA_08: Belgeler Entegre Kalite, Veri Güvenliği ve Sıfır Veri Kaybı (0 Truncation) Denetimi
  *
  * Kapsam:
- * 1. 56/56 düzenlenebilir alan, 3 salt-PDF etiketi ve 7 FreeText anotasyonunun şablon bütünlüğü
- * 2. 5 belgenin tamamında gerçek PDF üretimi: nominal, sınır, negatif ve stres verileri
+ * 1. 77/77 düzenlenebilir alan, 3 salt-PDF etiketi ve 7 FreeText anotasyonunun şablon bütünlüğü
+ * 2. 6 belgenin tamamında gerçek PDF üretimi: nominal, sınır, negatif ve stres verileri
  * 3. Sıfır sessiz kesme (0 silent truncation): girilen tüm karakterlerin AcroForm alanında tam korunması
  * 4. Bağlı imza ve unvan senkronizasyon mantığı
  * 5. Format ve okunabilirlik rehberliğinin saf, güvenli ve tutarlı çalışması
@@ -37,14 +37,14 @@ import type { BelgeDocumentId } from "../../src/lib/belge-studio-inline-field-ma
 const REPO_ROOT = resolve(process.cwd());
 
 test("ASAMA_08: Entegre Kalite ve Veri Güvenliği Denetimi", async (t) => {
-  // 1. Sözleşme ve Şablon Bütünlüğü (56/56 Alan, 3 PDF-Only, 7 FreeText)
-  await t.test("1. 56/56 Alan Sözleşmesi ve Şablon Bütünlüğü", async () => {
+  // 1. Sözleşme ve Şablon Bütünlüğü (77/77 Alan, 3 PDF-Only, 7 FreeText)
+  await t.test("1. 77/77 Alan Sözleşmesi ve Şablon Bütünlüğü", async () => {
     let totalEditable = 0;
     for (const [docId, fields] of Object.entries(DOCUMENT_EDITABLE_FIELDS)) {
       totalEditable += fields.length;
       assert.ok(fields.length > 0, `${docId} alan listesi boş olamaz`);
     }
-    assert.equal(totalEditable, 56, "Toplam düzenlenebilir alan sayısı 56 olmalıdır");
+    assert.equal(totalEditable, 77, "Toplam düzenlenebilir alan sayısı 77 olmalıdır");
 
     // İstifa dilekçesinde 3 salt-PDF etiketi
     const istifaPdfOnly = DOCUMENT_PDF_ONLY_FIELDS["santiye-sefi-istifa-dilekcesi"];

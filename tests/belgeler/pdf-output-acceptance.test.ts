@@ -13,7 +13,10 @@ import { getDocumentPdfProfiles, type BelgeDocumentId } from "../../src/lib/belg
 import { measurePdfAppearance, validatePdfFieldLayout, type PdfFieldLayout } from "../../src/lib/belgeler-pdf-layout";
 import { assessFieldReadability } from "../../src/lib/belgeler-pdf-readability";
 
+import { imoExample } from "./fixtures/imo";
+
 const cases: Array<[BelgeDocumentId, object, number]> = [
+  ["yapim-isleri-santiye-sefligi-hizmet-sozlesmesi", imoExample, 3],
   ["beton-dokum-tutanagi", BETON_DOKUM_DEFAULT_DATA, 1],
   ["santiye-sefi-istifa-dilekcesi", ISTIFA_DILEKCESI_DEFAULT_DATA, 1],
   ["insaat-ruhsati-dilekcesi", INSAAT_RUHSATI_DEFAULT_DATA, 1],
@@ -107,4 +110,26 @@ test("Kabul denetimi 5 pt, kaymış taban, örnek verili boş belge ve gerçek k
   const clipped = measurePdfAppearance(operations, metrics, { x: 0, y: 0, width: 225, height: 36 }, 1);
   assert.equal(clipped.overflow, true);
   assert.ok(validatePdfFieldLayout({ ...good, overflow: clipped.overflow, widgets: [clipped] }, profile).includes("clipped-glyphs"));
+});
+
+test("İMO TS.01.01.00 kaynağı, üç sayfadaki alan dağılımı ve salt okunur çıktı", async () => {
+  const { createHash } = await import("node:crypto");
+  const { renderFlattenedPdf } = await import("../../src/lib/belge-paylasim/server-pdf");
+  const { IMO_ID } = await import("../../src/lib/pdf-engine");
+  const source = readFileSync("public/belgeler/imo-ts-01-01-00.pdf");
+  assert.equal(createHash("sha256").update(source).digest("hex"),
+    "6495cce4325be50fb1fc8d7821833d90b5958e081ce03363b54dd8b1ec15f1d4");
+  const result = await generateBelgeDocument(IMO_ID, imoExample);
+  const pdf = await PDFDocument.load(result.bytes);
+  assert.equal(pdf.getForm().getFields().length, 21);
+  assert.deepEqual(pdf.getPages().map(page => page.node.Annots()?.size()), [14, 1, 6]);
+  for (const [key, value] of Object.entries(imoExample)) {
+    const field = pdf.getForm().getTextField(key);
+    assert.equal(field.getText(), value);
+    assert.equal(field.acroField.getWidgets()[0].P(), pdf.getPage(getDocumentPdfProfiles(IMO_ID)[key].page - 1).ref);
+  }
+  const shared = await renderFlattenedPdf(IMO_ID, imoExample);
+  const flat = await PDFDocument.load(shared.pdfBytes);
+  assert.equal(flat.getPageCount(), 3);
+  assert.equal(flat.catalog.has(PDFName.of("AcroForm")), false);
 });

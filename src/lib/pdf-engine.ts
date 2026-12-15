@@ -196,7 +196,7 @@ function getNodeFileModules() {
   return { fs, path };
 }
 
-async function getPdfTemplateBytes(docType: "beton-dokum" | "taahhutname" | "istifa" | "insaat-ruhsati" | "sozlesme"): Promise<Uint8Array> {
+async function getPdfTemplateBytes(docType: "beton-dokum" | "taahhutname" | "istifa" | "insaat-ruhsati" | "sozlesme" | "imo"): Promise<Uint8Array> {
   if (cachedPdfBytes[docType]) return cachedPdfBytes[docType].slice(0);
   const pending = pdfTemplatePromises.get(docType);
   if (pending) return (await pending).slice(0);
@@ -206,6 +206,11 @@ async function getPdfTemplateBytes(docType: "beton-dokum" | "taahhutname" | "ist
     "taahhutname": { api: "/api/document-template/santiye-sefi-taahhutnamesi", direct: "/belgeler/santiye-sefi-taahhutnamesi.pdf", disk: "santiye-sefi-taahhutnamesi.pdf" },
     "istifa": { api: "/api/document-template/santiye-sefi-istifa-dilekcesi", direct: "/belgeler/santiye-sefi-istifa-dilekcesi.pdf", disk: "santiye-sefi-istifa-dilekcesi.pdf" },
     "insaat-ruhsati": { api: "/api/document-template/insaat-ruhsati-dilekcesi", direct: "/belgeler/insaat-ruhsati-dilekcesi.pdf", disk: "insaat-ruhsati-dilekcesi.pdf" },
+    "imo": {
+      api: "/api/document-template/yapim-isleri-santiye-sefligi-hizmet-sozlesmesi",
+      direct: "/belgeler/yapim-isleri-santiye-sefligi-hizmet-sozlesmesi.pdf",
+      disk: "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi.pdf",
+    },
     "sozlesme": {
       api: "/api/document-template/santiye-sefi-sozlesmesi?v=default-location-20260816",
       direct: "/belgeler/santiye-sefi-sozlesmesi.pdf?v=default-location-20260816",
@@ -410,6 +415,10 @@ function attachCachedFont(pdfDoc: PDFDocument, embedder: CustomFontEmbedder, reg
 // 5. ŞANTİYE ŞEFİ HİZMET SÖZLEŞMESİ
 // ==========================================
 
+export const IMO_ID = "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi" as const;
+export const IMO_DEFAULT_DATA = getBlankDocumentData(IMO_ID);
+export type ImoData = Partial<Record<keyof (typeof import("./belgeler-pdf-profiles").DOCUMENT_PDF_PROFILES)[typeof IMO_ID], string>>;
+
 export interface SozlesmeData {
   muteahhit_unvan?: string;
   santiye_sefi_ad?: string;
@@ -483,7 +492,7 @@ function updateInlineFieldAppearance(field: PDFTextField, font: PDFFont, metrics
 
 // Generic Form Populator
 async function populateForm<T extends object>(
-  docType: "beton-dokum" | "taahhutname" | "istifa" | "insaat-ruhsati" | "sozlesme",
+  docType: "beton-dokum" | "taahhutname" | "istifa" | "insaat-ruhsati" | "sozlesme" | "imo",
   data: T,
   documentId: BelgeDocumentId,
   options: { flatten?: boolean; onlyField?: string } = { flatten: false }
@@ -512,6 +521,12 @@ async function populateForm<T extends object>(
   const layouts: PdfFieldLayouts = {};
 
   const form = pdfDoc.getForm();
+  if (docType === "imo") {
+    // Form görüntüleyicide yeniden düzenlenirken Türkçe glifler de çözülebilsin.
+    form.acroForm.dict.set(PDFName.of("DR"), pdfDoc.context.obj({
+      Font: { [regularFont.name]: regularFont.ref, [boldFont.name]: boldFont.ref },
+    }));
+  }
 
   for (const [key, spec] of Object.entries(specs)) {
     if (options.onlyField && options.onlyField !== key) continue;
@@ -572,6 +587,19 @@ async function populateForm<T extends object>(
       field.acroField.dict.delete(PDFName.of("MaxLen"));
       field.setText(val);
 
+      if (docType === "imo" && val.trim()) {
+        // Kaynakta adres ve özel koşul satırları girintili. Yalnız dolu alanın
+        // kutusunun dışında kalan noktalı uzantıları kapat, boş formu aynen bırak.
+        const page = pdfDoc.getPage(spec.page - 1);
+        if (key === "muteahhit_adres" || key === "sef_adres") {
+          page.drawRectangle({ x: 419.5, y: spec.baseline + 11, width: 104, height: 5, color: rgb(1, 1, 1) });
+        }
+        if (key === "ozel_durumlar") {
+          page.drawRectangle({ x: 70, y: 430, width: 96, height: 18, color: rgb(1, 1, 1) });
+        }
+        for (const widget of widgets) widget.getOrCreateAppearanceCharacteristics().setBackgroundColor([1, 1, 1]);
+      }
+
       const widgetLayouts: PdfWidgetLayout[] = [];
       const metrics = spec.bold ? fontMetrics.bold : fontMetrics.regular;
       const recordLayout = (widgetLayout: PdfWidgetLayout) => widgetLayouts.push(widgetLayout);
@@ -584,7 +612,9 @@ async function populateForm<T extends object>(
         };
         field.acroField.dict.set(PDFName.of("DA"), makeDefaultAppearance(useFont.name, layouts[key].fontSize));
       };
-      if (spec.renderer === "inline") {
+      const singleLineAddress = docType === "imo" && (key === "muteahhit_adres" || key === "sef_adres")
+        && !val.includes("\n") && useFont.widthOfTextAtSize(val, spec.size) <= spec.rect.width - 2;
+      if (spec.renderer === "inline" || singleLineAddress) {
         updateInlineFieldAppearance(field, useFont, metrics, spec.size, spec.baseline - spec.rect.y, recordLayout);
         saveLayout();
         continue;
@@ -871,6 +901,10 @@ export async function downloadFilledInsaatRuhsatiPdf(
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+export async function generateImoPdf(data: ImoData, options: { flatten?: boolean } = {}) {
+  return (await populateForm("imo", data, IMO_ID, options)).bytes;
+}
+
 export async function generateSozlesmePdf(
   data: SozlesmeData,
   options: { flatten?: boolean } = { flatten: false }
@@ -881,15 +915,16 @@ export async function generateSozlesmePdf(
 export async function downloadFilledSozlesmePdf(
   data: SozlesmeData,
   fileName?: string,
-  generatedBytes?: Uint8Array
+  generatedBytes?: Uint8Array,
+  documentId: typeof IMO_ID | "santiye-sefi-sozlesmesi" = "santiye-sefi-sozlesmesi",
 ): Promise<void> {
   if (typeof window === "undefined") return;
 
-  const pdfBytes = generatedBytes ?? await generateSozlesmePdf(data, { flatten: false });
+  const pdfBytes = generatedBytes ?? (await generateBelgeDocument(documentId, data)).bytes;
   const blob = new Blob([pdfBytes as unknown as BlobPart], { type: "application/pdf" });
   const url = URL.createObjectURL(blob);
 
-  const finalFileName = fileName || buildBelgeFilename("santiye-sefi-sozlesmesi", data);
+  const finalFileName = fileName || buildBelgeFilename(documentId, data);
 
   const link = document.createElement("a");
   link.href = url;
@@ -905,6 +940,7 @@ export async function downloadFilledSozlesmePdf(
 const DOCUMENT_TEMPLATE_TYPES = {
   "beton-dokum-tutanagi": "beton-dokum", "santiye-sefi-taahhutnamesi": "taahhutname",
   "santiye-sefi-istifa-dilekcesi": "istifa", "insaat-ruhsati-dilekcesi": "insaat-ruhsati",
+  [IMO_ID]: "imo",
   "santiye-sefi-sozlesmesi": "sozlesme",
 } as const;
 export async function generateBelgeDocument(id: BelgeDocumentId, data: object): Promise<BelgePdfResult> {

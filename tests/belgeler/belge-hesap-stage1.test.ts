@@ -3,16 +3,17 @@ import assert from "node:assert/strict";
 import { ALL_BELGE_DOCUMENT_IDS, getKeyForMode, getScopedRecoveryKey } from "../../src/lib/belge-ux-config";
 import { isValidTcKimlikNo } from "../../src/lib/belge-hesap/profile-schema";
 import { resolveBelgeBaseData } from "../../src/lib/belge-hesap/resolve-base-data";
-import { BETON_DOKUM_DEFAULT_DATA, ISTIFA_DILEKCESI_DEFAULT_DATA, SOZLESME_DEFAULT_DATA, INSAAT_RUHSATI_DEFAULT_DATA, TAAHHUTNAME_DEFAULT_DATA } from "../../src/lib/pdf-engine";
+import { IMO_DEFAULT_DATA, BETON_DOKUM_DEFAULT_DATA, ISTIFA_DILEKCESI_DEFAULT_DATA, SOZLESME_DEFAULT_DATA, INSAAT_RUHSATI_DEFAULT_DATA, TAAHHUTNAME_DEFAULT_DATA } from "../../src/lib/pdf-engine";
 
 const defaults = {
+  "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi": IMO_DEFAULT_DATA,
   "beton-dokum-tutanagi": BETON_DOKUM_DEFAULT_DATA,
   "insaat-ruhsati-dilekcesi": INSAAT_RUHSATI_DEFAULT_DATA,
   "santiye-sefi-istifa-dilekcesi": ISTIFA_DILEKCESI_DEFAULT_DATA,
   "santiye-sefi-sozlesmesi": SOZLESME_DEFAULT_DATA,
   "santiye-sefi-taahhutnamesi": TAAHHUTNAME_DEFAULT_DATA,
 };
-test("Guest defaults are unchanged across all five documents", () => {
+test("Guest defaults are unchanged across all six documents", () => {
   for (const id of ALL_BELGE_DOCUMENT_IDS) {
     assert.deepEqual(resolveBelgeBaseData(id, null).data, defaults[id]);
     assert.deepEqual(resolveBelgeBaseData(id, null).profileKeys, []);

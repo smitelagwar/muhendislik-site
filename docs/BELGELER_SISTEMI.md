@@ -7,6 +7,14 @@ Bu doküman, Mühendis Mimar Portalı bünyesindeki **Belgeler (`/belgeler`)** m
 
 ---
 
+## İMO TS.01.01.00 · 10 Aralık 2026
+
+Altıncı stüdyo `/belgeler/yapim-isleri-santiye-sefligi-hizmet-sozlesmesi` adresindedir. Önceki iki sayfalık sözleşmenin rotası ve taslakları değişmez. [İMO yayını](https://kayit.imo.org.tr/tipsozlesme/santiye-sefligi) üç A4 sayfada 21 alan tanımlar. Toplam 77 düzenlenebilir alan ve üç sabit etiket bulunur. Aşağıdaki eski aşama sayıları ilgili tarihin envanteridir.
+
+- Değiştirilmemiş kaynak `public/belgeler/imo-ts-01-01-00.pdf` dosyasıdır. `node --import tsx scripts/create-imo-template.ts` SHA-256 özetini kontrol edip kaynak sayfalarına 14, 1 ve 6 form alanı ekler. Yayın değişirse profiller ve kaynak özeti birlikte incelenir.
+- SozlesmeStudio ortak akışı kullanılır. Misafir verileri boştur. Profil yalnız şefin kendi bilgilerini doldurur. Şefin mesleği ve TL ibaresi kaynakta basılıdır. İmza adları elle değiştirilene kadar taraf adlarını izler.
+- `npm run check:belgeler-pdf` boş çıktıyı doğrudan kaynakla karşılaştırır, Türkçe değerleri ve salt okunur paylaşım PDF’sini sınar. Üretim hazırlığında `011_imo_tip_sozlesme.sql` paylaşım tablosundaki belge listesini genişletir.
+
 ## 1. Temel Mimari ve Çalışma Prensibi
 
 Sistem, kullanıcıların belge şablonlarını tarayıcıda doldurmasına, **gerçek PDF üzerinde canlı önizlemesine** ve indirilebilir A4 PDF çıktısı almasına olanak tanır. Çıktının hukuki geçerliliği kullanılan şablona ve ilgili kurumun güncel gerekliliklerine bağlıdır.

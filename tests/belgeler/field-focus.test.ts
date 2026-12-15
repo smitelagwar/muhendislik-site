@@ -225,7 +225,7 @@ describe("ASAMA_01: Belge Form ↔ PDF Odak Vurgusu Saf Fonksiyon ve Şablon Kon
     });
   });
 
-  describe("4. Gerçek 5 PDF Şablonu ile Geometri ve Alan Kontratı Doğrulaması", () => {
+  describe("4. Gerçek 6 PDF Şablonu ile Geometri ve Alan Kontratı Doğrulaması", () => {
     const templates: Record<
       BelgeDocumentId,
       { path: string; expectedPages: number; expectedFieldCount: number }
@@ -245,6 +245,11 @@ describe("ASAMA_01: Belge Form ↔ PDF Odak Vurgusu Saf Fonksiyon ve Şablon Kon
         expectedPages: 1,
         expectedFieldCount: 10,
       },
+      "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi": {
+        path: "public/belgeler/yapim-isleri-santiye-sefligi-hizmet-sozlesmesi.pdf",
+        expectedPages: 3,
+        expectedFieldCount: 21,
+      },
       "santiye-sefi-sozlesmesi": {
         path: "public/belgeler/santiye-sefi-sozlesmesi.pdf",
         expectedPages: 2,
@@ -257,7 +262,7 @@ describe("ASAMA_01: Belge Form ↔ PDF Odak Vurgusu Saf Fonksiyon ve Şablon Kon
       },
     };
 
-    it("Beş şablonun tamamında toplam 56/56 alan eksiksiz ve 0..1 aralığında normalize edilmelidir", async () => {
+    it("Altı şablonun tamamında toplam 77/77 alan eksiksiz ve 0..1 aralığında normalize edilmelidir", async () => {
       let totalFieldsFound = 0;
 
       for (const [docIdStr, config] of Object.entries(templates)) {
@@ -311,7 +316,7 @@ describe("ASAMA_01: Belge Form ↔ PDF Odak Vurgusu Saf Fonksiyon ve Şablon Kon
         }
       }
 
-      assert.equal(totalFieldsFound, 56, "Toplam 56/56 alan eksiksiz çıkarılmış olmalıdır");
+      assert.equal(totalFieldsFound, 77, "Toplam 77/77 alan eksiksiz çıkarılmış olmalıdır");
     });
 
     it("Beton Döküm Tutanağı 'yer' alanı gerçek PDF'den ölçülüp doğrulanmalıdır", async () => {
@@ -703,11 +708,12 @@ describe("ASAMA_01: Belge Form ↔ PDF Odak Vurgusu Saf Fonksiyon ve Şablon Kon
     });
 
     it("B05: Farklı form verileriyle üretilen PDF'lerde widget geometrisinin sabit kaldığı kanıtlanmalıdır", async () => {
-      // 5 şablonun tamamında aynı şablonun farklı içerikli PDF'lerinde geometri sabit kalır
+      // 6 şablonun tamamında aynı şablonun farklı içerikli PDF'lerinde geometri sabit kalır
       const docIds: BelgeDocumentId[] = [
         "beton-dokum-tutanagi",
         "insaat-ruhsati-dilekcesi",
         "santiye-sefi-istifa-dilekcesi",
+        "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi",
         "santiye-sefi-sozlesmesi",
         "santiye-sefi-taahhutnamesi",
       ];

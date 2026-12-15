@@ -10,6 +10,7 @@ import type { BelgeDocumentId } from "../src/lib/belgeler-pdf-profiles";
 
 const output = "test-output/belgeler-visual-acceptance";
 const cases: Array<[string, BelgeDocumentId, object, number]> = [
+  ["imo", "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi", {}, 3],
   ["beton", "beton-dokum-tutanagi", BETON_DOKUM_DEFAULT_DATA, 1],
   ["istifa", "santiye-sefi-istifa-dilekcesi", ISTIFA_DILEKCESI_DEFAULT_DATA, 1],
   ["ruhsat", "insaat-ruhsati-dilekcesi", INSAAT_RUHSATI_DEFAULT_DATA, 1],
@@ -33,13 +34,14 @@ async function main() {
   try {
     mkdirSync(output, { recursive: true });
     const report = [];
+    execFileSync("pdftoppm", ["-r", "144", "-png", "public/belgeler/imo-ts-01-01-00.pdf", `${output}/original`], { timeout: 15_000 });
     for (const [name, id, data, pages] of cases) {
       const result = await generateBelgeDocument(id, data);
       writeFileSync(`${output}/${name}.pdf`, result.bytes);
       writeFileSync(`${output}/${name}-layouts.json`, JSON.stringify(result.layouts, null, 2));
       execFileSync("pdftoppm", ["-r", "144", "-png", `${output}/${name}.pdf`, `${output}/${name}`], { timeout: 15_000, stdio: "pipe" });
       for (let page = 1; page <= pages; page++) {
-        const before = await pixels(`tests/fixtures/belgeler-approved/${name}-${page}.png`);
+        const before = await pixels(name === "imo" ? `${output}/original-${page}.png` : `tests/fixtures/belgeler-approved/${name}-${page}.png`);
         const after = await pixels(`${output}/${name}-${page}.png`);
         assert.equal(after.width, before.width);
         assert.equal(after.height, before.height);
@@ -57,7 +59,7 @@ async function main() {
       }
     }
     writeFileSync(`${output}/report.json`, JSON.stringify(report, null, 2));
-    console.log("Altı sayfanın görsel koruma denetimi geçti; değişiklikler yalnız istifa iletişim bloğunda.");
+    console.log("Dokuz sayfanın görsel koruma denetimi geçti; değişiklikler yalnız istifa iletişim bloğunda.");
   } catch (error) {
     console.error(error);
     process.exitCode = 1;

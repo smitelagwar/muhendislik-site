@@ -2,7 +2,7 @@
  * Belge Stüdyosu — Akıllı Bölüm (Akordeon) Şeması ve Alan Haritası (ASAMA_05 & ASAMA_06)
  *
  * Kurallar:
- * 1. 5 belgenin 56 düzenlenebilir alanının her biri tam olarak TEK bir bölüme aittir.
+ * 1. 6 belgenin 77 düzenlenebilir alanının her biri tam olarak TEK bir bölüme aittir.
  * 2. İstifa dilekçesindeki PDF-only sabit etiketler (`adres_etiket`, `tc_etiket`, `iletisim_etiket`)
  *    form alanı olmadığı için bölümlere dahil edilmez.
  * 3. Bölüm başlıkları mevcut JSX formundaki görünür isimlerle birebir aynıdır.
@@ -89,6 +89,21 @@ export const BELGE_STUDIO_SECTIONS: Record<
         "adres_deger",
       ],
     },
+  ],
+
+  "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi": [
+    { id: "muteahhit", title: "Yapı müteahhidi (işveren)",
+      fields: ["muteahhit_unvan", "muteahhit_tc_vergi_no", "yetki_belge_no", "muteahhit_adres"] },
+    { id: "sef", title: "Şantiye şefi (işçi)",
+      fields: ["tc_kimlik_no", "santiye_sefi_ad", "oda_sicil_no", "sef_adres"] },
+    { id: "isyeri", title: "İşyeri ve tapu bilgileri",
+      fields: ["il", "ilce", "adres", "pafta", "ada", "parsel"] },
+    { id: "ucret", title: "Ücret · Madde 6",
+      fields: ["ucret"] },
+    { id: "kosullar", title: "Özel durumlar ve diğer hükümler",
+      fields: ["ozel_durumlar", "yetkili_il", "sozlesme_tarihi", "nusha_sayisi"] },
+    { id: "imzalar", title: "İmza bilgileri",
+      fields: ["santiye_sefi_imza_adi", "muteahhit_imza_unvan"] },
   ],
 
   "santiye-sefi-sozlesmesi": [

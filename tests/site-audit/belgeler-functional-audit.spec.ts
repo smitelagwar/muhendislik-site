@@ -10,6 +10,7 @@ const expectedPrefixes: Record<keyof typeof DOCUMENT_EDITABLE_FIELDS, string> = 
   "beton-dokum-tutanagi": "Beton-Tutanagi",
   "insaat-ruhsati-dilekcesi": "Ruhsat-Dilekcesi",
   "santiye-sefi-istifa-dilekcesi": "Istifa-Dilekcesi",
+  "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi": "IMO-Yapim-Isleri",
   "santiye-sefi-sozlesmesi": "Hizmet-Sozlesmesi",
   "santiye-sefi-taahhutnamesi": "Taahhutname",
 };
@@ -58,8 +59,12 @@ for (const id of documentIds) {
     await actions.getByRole("button", { name: "Geri al", exact: true }).click();
     await expect(first).toHaveValue(customValue);
 
-    await actions.getByRole("button", { name: "Temizle", exact: true }).click();
-    await expect(actions.getByRole("button", { name: "Geri al", exact: true })).toBeEnabled();
+    if (!initialValue) {
+      await first.fill("Yeni unvan");
+    } else {
+      await actions.getByRole("button", { name: "Temizle", exact: true }).click();
+      await expect(actions.getByRole("button", { name: "Geri al", exact: true })).toBeEnabled();
+    }
     await form.getByRole("button", { name: /alanını varsayılana sıfırla/ }).first().click();
     await expect(first).toHaveValue(initialValue);
     await expect(actions.getByRole("button", { name: "Geri al", exact: true })).toBeDisabled();
@@ -67,6 +72,8 @@ for (const id of documentIds) {
 }
 
 for (const linked of [
+  { id: "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi", name: "imo-muteahhit_unvan", signature: "imo-muteahhit_imza_unvan" },
+  { id: "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi", name: "imo-santiye_sefi_ad", signature: "imo-santiye_sefi_imza_adi" },
   { id: "santiye-sefi-sozlesmesi", name: "sozlesme-muteahhit_unvan", signature: "sozlesme-muteahhit_imza_unvan" },
   { id: "santiye-sefi-sozlesmesi", name: "sozlesme-santiye_sefi_ad", signature: "sozlesme-santiye_sefi_imza_adi" },
   { id: "santiye-sefi-taahhutnamesi", name: "taahhutname-unvan", signature: "taahhutname-unvan_imza" },

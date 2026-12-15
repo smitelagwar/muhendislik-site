@@ -16,6 +16,12 @@ export const BELGE_PROFILE_FIELD_MAP: Record<BelgeDocumentId, Partial<Record<str
     iletisim_deger: (p) => formattedPhone(p.telefon),
     adres_deger: personAddress,
   },
+  "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi": {
+    santiye_sefi_ad: uppercaseName, santiye_sefi_imza_adi: uppercaseName,
+    tc_kimlik_no: (p) => p.tcKimlikNo?.trim() || undefined,
+    oda_sicil_no: (p) => p.odaSicilNo?.trim() || undefined,
+    sef_adres: personAddress,
+  },
   "santiye-sefi-sozlesmesi": {
     santiye_sefi_ad: uppercaseName, santiye_sefi_imza_adi: uppercaseName,
   },

@@ -8,6 +8,7 @@ import {
   generateBetonDokumPdf,
   generateInsaatRuhsatiPdf,
   generateIstifaDilekcesiPdf,
+  generateImoPdf, IMO_ID,
   generateSozlesmePdf,
   generateTaahhutnamePdf,
   type BetonDokumData,
@@ -59,6 +60,9 @@ export async function renderFlattenedPdf(
         break;
       case "insaat-ruhsati-dilekcesi":
         pdfBytes = await generateInsaatRuhsatiPdf(values as unknown as InsaatRuhsatiData, { flatten: true });
+        break;
+      case IMO_ID:
+        pdfBytes = await generateImoPdf(values, { flatten: true });
         break;
       case "santiye-sefi-sozlesmesi":
         pdfBytes = await generateSozlesmePdf(values as unknown as SozlesmeData, { flatten: true });
@@ -118,7 +122,7 @@ export async function validateFlattenedPdf(
 
   try {
     const document = await PDFDocument.load(pdfBytes, { updateMetadata: false, throwOnInvalidObject: true });
-    const expectedPages = documentId === "santiye-sefi-sozlesmesi" ? 2 : 1;
+    const expectedPages = documentId === IMO_ID ? 3 : documentId === "santiye-sefi-sozlesmesi" ? 2 : 1;
     if (document.getPageCount() !== expectedPages) {
       throw new ServerPdfRenderError("INVALID_PDF_PAGE_COUNT", "Belge sayfa sayısı doğrulanamadı.");
     }

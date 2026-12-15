@@ -157,12 +157,13 @@ describe("ASAMA_04: Belge Paylaşım Sunucu ve Altyapı Birim Testleri", () => {
       }
     });
 
-    it("2.3 Desteklenen 5 belge kimliği tanımlı olmalıdır", () => {
-      assert.strictEqual(BELGE_SHARE_CONFIG.SUPPORTED_DOCUMENTS.length, 5);
+    it("2.3 Desteklenen 6 belge kimliği tanımlı olmalıdır", () => {
+      assert.strictEqual(BELGE_SHARE_CONFIG.SUPPORTED_DOCUMENTS.length, 6);
       assert.ok(BELGE_SHARE_CONFIG.SUPPORTED_DOCUMENTS.includes("beton-dokum-tutanagi"));
       assert.ok(BELGE_SHARE_CONFIG.SUPPORTED_DOCUMENTS.includes("santiye-sefi-taahhutnamesi"));
       assert.ok(BELGE_SHARE_CONFIG.SUPPORTED_DOCUMENTS.includes("santiye-sefi-istifa-dilekcesi"));
       assert.ok(BELGE_SHARE_CONFIG.SUPPORTED_DOCUMENTS.includes("insaat-ruhsati-dilekcesi"));
+      assert.ok(BELGE_SHARE_CONFIG.SUPPORTED_DOCUMENTS.includes("yapim-isleri-santiye-sefligi-hizmet-sozlesmesi"));
       assert.ok(BELGE_SHARE_CONFIG.SUPPORTED_DOCUMENTS.includes("santiye-sefi-sozlesmesi"));
     });
 

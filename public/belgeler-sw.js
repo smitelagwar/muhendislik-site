@@ -18,9 +18,10 @@ const ROUTES = new Set([
   "/belgeler/santiye-sefi-taahhutnamesi",
   "/belgeler/santiye-sefi-istifa-dilekcesi",
   "/belgeler/insaat-ruhsati-dilekcesi",
+  "/belgeler/yapim-isleri-santiye-sefligi-hizmet-sozlesmesi",
   "/belgeler/santiye-sefi-sozlesmesi"
 ]);
-const PDF = /^\/belgeler\/(?:beton-dokum-tutanagi|santiye-sefi-taahhutnamesi|santiye-sefi-istifa-dilekcesi|insaat-ruhsati-dilekcesi|santiye-sefi-sozlesmesi)\.pdf$/;
+const PDF = /^\/belgeler\/(?:imo-ts-01-01-00|beton-dokum-tutanagi|santiye-sefi-taahhutnamesi|santiye-sefi-istifa-dilekcesi|insaat-ruhsati-dilekcesi|santiye-sefi-sozlesmesi|yapim-isleri-santiye-sefligi-hizmet-sozlesmesi)\.pdf$/;
 const FONTS = /^\/fonts\/(?:Arial-(?:Bold|Regular)|IBMPlexSerif-(?:Bold|Regular))\.ttf$/;
 const PDFJS = /^\/vendor\/pdfjs\/v[\d.]+\/(?:pdf\.min\.mjs|compat-polyfills\.mjs|worker-entry\.mjs|pdf\.worker\.min\.mjs|(?:cmaps|standard_fonts|wasm|iccs)\/[A-Za-z0-9_.-]+)$/;
 const INSTALL_ASSETS = new Set([OFFLINE_PAGE, "/belgeler-pwa.webmanifest", "/icon.svg"]);

@@ -1,3 +1,6 @@
+import { DOCUMENT_FIELD_POLICIES } from "./belgeler-field-guidance";
+import { DOCUMENT_EDITABLE_FIELDS } from "./document-field-contracts";
+
 export type DocumentCategory = "all" | "santiye-tutanak" | "taahhutname" | "dilekce" | "sozlesme";
 
 export interface DocumentFormField {
@@ -37,6 +40,15 @@ export const DOCUMENT_CATEGORIES: Array<{ id: DocumentCategory; label: string; c
   { id: "sozlesme", label: "Sözleşmeler" },
   { id: "dilekce", label: "Dilekçeler & Başvurular" },
 ];
+
+const imoId = "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi";
+const imoHints: Record<string, string> = {
+  muteahhit_tc_vergi_no: "10 veya 11 hane",
+  tc_kimlik_no: "11 hane",
+  ucret: "Yalnızca tutar, ör. 75.000,00",
+  ozel_durumlar: "Diğer maddelerle çelişmeyen özel koşullar",
+  sozlesme_tarihi: "GG.AA.YYYY",
+};
 
 export const DOCUMENTS: DocumentItem[] = [
   {
@@ -274,6 +286,29 @@ export const DOCUMENTS: DocumentItem[] = [
       "                                                " + (values.unvan || "Yapı Sahibi") + "\n\n" +
       (values.adres || "-") + "\n\n" +
       (values.tel || "-"),
+  },
+  {
+    id: imoId,
+    title: "Yapım İşleri Şantiye Şefliği Hizmet Sözleşmesi",
+    subtitle: "İMO · TS.01.01.00 · 3 sayfa",
+    description: "İMO’nun 10 Aralık 2026 tarihli tip sözleşmesi. Üç sayfadaki 21 alanı doldurup imzaya hazır PDF indirin.",
+    category: "sozlesme",
+    categoryLabel: "İMO · TS.01.01.00",
+    badge: "Düzenlenebilir PDF Form",
+    fileSize: "116 KB",
+    downloadUrl: "/belgeler/imo-ts-01-01-00.pdf",
+    studioUrl: `/belgeler/${imoId}`,
+    updatedAt: "2026-12-10",
+    tags: ["sözleşme", "şantiye şefi", "müteahhit", "İMO", "TMMOB", "TS.01.01.00", "iş akdi"],
+    targetAudience: "İnşaat mühendisleri ve yapı müteahhitleri",
+    usageGuide: "Tarafları, işyerini, brüt ücreti ve özel koşulları girin. İmzadan önce tarih, nüsha sayısı ve imza adlarını kontrol edin.",
+    legalReference: "TMMOB İnşaat Mühendisleri Odası · TS.01.01.00",
+    fields: DOCUMENT_EDITABLE_FIELDS[imoId].map((key) => {
+      const policy = DOCUMENT_FIELD_POLICIES[imoId][key];
+      return { key, label: policy.label, placeholder: imoHints[key],
+        type: "multiline" in policy ? "textarea" : "text" };
+    }),
+    defaultValues: Object.fromEntries(DOCUMENT_EDITABLE_FIELDS[imoId].map(key => [key, ""])),
   },
   {
     id: "santiye-sefi-sozlesmesi",

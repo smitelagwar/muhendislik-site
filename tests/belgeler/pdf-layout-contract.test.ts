@@ -5,7 +5,7 @@ import { DOCUMENT_EDITABLE_FIELDS, DOCUMENT_PDF_ONLY_FIELDS } from "../../src/li
 import { getDocumentPdfProfiles, getBlankDocumentData, type BelgeDocumentId } from "../../src/lib/belgeler-pdf-profiles";
 import { generateIstifaDilekcesiPdf, ISTIFA_DILEKCESI_DEFAULT_DATA } from "../../src/lib/pdf-engine";
 
-test("Profiller mevcut 56 alan ve üç sabit etiket sözleşmesini tam karşılar", () => {
+test("Profiller mevcut 77 alan ve üç sabit etiket sözleşmesini tam karşılar", () => {
   let total = 0;
   for (const id of Object.keys(DOCUMENT_EDITABLE_FIELDS) as BelgeDocumentId[]) {
     const profiles = getDocumentPdfProfiles(id);
@@ -15,7 +15,7 @@ test("Profiller mevcut 56 alan ve üç sabit etiket sözleşmesini tam karşıla
     for (const key of DOCUMENT_PDF_ONLY_FIELDS[id]) assert.ok(blank[key]);
     total += Object.keys(profiles).length;
   }
-  assert.equal(total, 59);
+  assert.equal(total, 80);
 });
 
 test("İstifa adresinin ilk çizim tabanı etiketiyle aynı olmalıdır", async () => {

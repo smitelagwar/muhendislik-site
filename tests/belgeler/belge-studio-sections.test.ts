@@ -165,11 +165,12 @@ describe("ASAMA_05: Akordeon Bölüm Eşleştirme ve Tercih Birim Testleri", () 
     assert.ok(res3.has("belge-kayit"));
   });
 
-  it("6. ASAMA_06: 5 belgenin 56 düzenlenebilir alanının tamamı eksiksiz ve çakışmasız haritalanmalıdır", () => {
+  it("6. ASAMA_06: 6 belgenin 77 düzenlenebilir alanının tamamı eksiksiz ve çakışmasız haritalanmalıdır", () => {
     const documentIds = [
       "beton-dokum-tutanagi",
       "insaat-ruhsati-dilekcesi",
       "santiye-sefi-istifa-dilekcesi",
+      "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi",
       "santiye-sefi-sozlesmesi",
       "santiye-sefi-taahhutnamesi",
     ] as const;
@@ -217,8 +218,8 @@ describe("ASAMA_05: Akordeon Bölüm Eşleştirme ve Tercih Birim Testleri", () 
       totalMappedFieldsCount += mappedFields.length;
     }
 
-    // 56 alanın tamamı
-    assert.equal(totalMappedFieldsCount, 56, "5 belgenin toplam 56 düzenlenebilir alanı haritalanmış olmalıdır");
+    // 77 alanın tamamı
+    assert.equal(totalMappedFieldsCount, 77, "6 belgenin toplam 77 düzenlenebilir alanı haritalanmış olmalıdır");
   });
 
   it("7. ASAMA_06: İstifa Dilekçesi PDF-only alanları bölümlere sızmamalıdır", () => {

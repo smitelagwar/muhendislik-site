@@ -31,6 +31,11 @@ export const BELGE_DOCUMENT_DESCRIPTORS: Record<BelgePaylasimDocumentId, BelgeDo
     title: "İnşaat Ruhsatı Başvuru Dilekçesi",
     downloadFilename: "Insaat-Ruhsati-Dilekcesi.pdf",
   },
+  "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi": {
+    id: "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi",
+    title: "Yapım İşleri Şantiye Şefliği Hizmet Sözleşmesi",
+    downloadFilename: "IMO-Yapim-Isleri-Santiye-Sefligi.pdf",
+  },
   "santiye-sefi-sozlesmesi": {
     id: "santiye-sefi-sozlesmesi",
     title: "Şantiye Şefliği Hizmet Sözleşmesi",

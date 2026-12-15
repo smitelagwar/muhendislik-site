@@ -16,6 +16,7 @@ const nextConfig: NextConfig = {
       "./public/belgeler/beton-dokum-tutanagi.pdf",
       "./public/belgeler/insaat-ruhsati-dilekcesi.pdf",
       "./public/belgeler/santiye-sefi-istifa-dilekcesi.pdf",
+      "./public/belgeler/yapim-isleri-santiye-sefligi-hizmet-sozlesmesi.pdf",
       "./public/belgeler/santiye-sefi-sozlesmesi.pdf",
       "./public/belgeler/santiye-sefi-taahhutnamesi.pdf",
       "./public/fonts/Arial-Bold.ttf",

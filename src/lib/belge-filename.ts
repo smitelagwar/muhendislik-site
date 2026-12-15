@@ -7,6 +7,7 @@ export type SupportedBelgeDocId =
   | "santiye-sefi-taahhutnamesi"
   | "santiye-sefi-istifa-dilekcesi"
   | "insaat-ruhsati-dilekcesi"
+  | "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi"
   | "santiye-sefi-sozlesmesi";
 
 interface DocNamingConfig {
@@ -37,6 +38,11 @@ const DOC_NAMING_CONFIGS: Record<string, DocNamingConfig> = {
     prefix: "Ruhsat-Dilekcesi",
     nameField: "ad_soyad",
     dateField: "tarih",
+  },
+  "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi": {
+    prefix: "IMO-Yapim-Isleri",
+    nameField: "santiye_sefi_ad",
+    dateField: "sozlesme_tarihi",
   },
   "santiye-sefi-sozlesmesi": {
     prefix: "Hizmet-Sozlesmesi",

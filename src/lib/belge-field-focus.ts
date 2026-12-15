@@ -51,6 +51,7 @@ export const DOCUMENT_STUDIO_PREFIXES: Record<BelgeDocumentId, string> = {
   "beton-dokum-tutanagi": "beton-dokum-",
   "insaat-ruhsati-dilekcesi": "insaat-ruhsati-",
   "santiye-sefi-istifa-dilekcesi": "istifa-",
+  "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi": "imo-",
   "santiye-sefi-sozlesmesi": "sozlesme-",
   "santiye-sefi-taahhutnamesi": "taahhutname-",
 };

@@ -56,6 +56,7 @@ async function applyV3Schema(database: PGlite): Promise<void> {
   await database.exec(atomicQuota);
   const cleanupQueue = await readFile(path.join(projectRoot, "db/migrations/009_belge_paylasim_cleanup_queue.sql"), "utf8");
   await database.exec(cleanupQueue);
+  await applyMigrations(database, ["011_imo_tip_sozlesme.sql"]);
 }
 
 async function withDatabase<T>(run: (database: PGlite) => Promise<T>): Promise<T> {
@@ -72,6 +73,12 @@ test("ASAMA_02/04: boş PostgreSQL veritabanında 001→007 kurulumu ve migratio
     await applyMigrations(database, migrationFilesBeforeV3);
     await applyV3Schema(database);
     await applyV3Schema(database);
+
+    const check = await database.query<{ definition: string }>(
+      "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conname = 'chk_belge_paylasim_document_id'"
+    );
+    assert.match(check.rows[0].definition, /yapim-isleri-santiye-sefligi-hizmet-sozlesmesi/);
+    assert.match(check.rows[0].definition, /santiye-sefi-sozlesmesi/);
 
     const version = await database.query<{ schema_version: number }>(
       "SELECT schema_version FROM belge_paylasim_schema_version WHERE singleton = TRUE"

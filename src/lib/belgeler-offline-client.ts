@@ -141,11 +141,12 @@ const ROUTES = [
   "/belgeler/santiye-sefi-taahhutnamesi",
   "/belgeler/santiye-sefi-istifa-dilekcesi",
   "/belgeler/insaat-ruhsati-dilekcesi",
+  "/belgeler/yapim-isleri-santiye-sefligi-hizmet-sozlesmesi",
   "/belgeler/santiye-sefi-sozlesmesi",
 ] as const;
 const PDF_PATHS = ROUTES.slice(1).map(path => path + ".pdf");
 const CORE = [
-  ...PDF_PATHS,
+  ...PDF_PATHS, "/belgeler/imo-ts-01-01-00.pdf",
   "/fonts/Arial-Bold.ttf", "/fonts/Arial-Regular.ttf",
   "/fonts/IBMPlexSerif-Bold.ttf", "/fonts/IBMPlexSerif-Regular.ttf",
   PDFJS_MAIN, PDFJS_POLYFILLS, PDFJS_WORKER, PDFJS_BASE + "/pdf.worker.min.mjs",
@@ -551,7 +552,7 @@ async function runPreparation(onProgress: (p: PreparationProgress) => void, sign
     await (await caches.open(META_CACHE)).delete(READY_MARKER);
     throw cause;
   }
-  update("ready", "5 belgenin çevrimdışı kaynakları doğrulandı.");
+  update("ready", `${PDF_PATHS.length} belgenin çevrimdışı kaynakları doğrulandı.`);
 }
 
 export async function prepareBelgelerOffline(

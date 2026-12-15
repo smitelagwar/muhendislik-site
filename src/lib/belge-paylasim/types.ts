@@ -62,6 +62,7 @@ export type BelgePaylasimDocumentId =
   | "santiye-sefi-taahhutnamesi"
   | "santiye-sefi-istifa-dilekcesi"
   | "insaat-ruhsati-dilekcesi"
+  | "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi"
   | "santiye-sefi-sozlesmesi";
 
 export interface BelgePaylasimRecord {

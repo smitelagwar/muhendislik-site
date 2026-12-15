@@ -34,7 +34,7 @@ export function BelgeProfileSampleNotice({
     const samples = resolveBelgeBaseData(documentId, null).data;
     const current = values as Record<string, unknown>;
     for (const [field, mapper] of Object.entries(BELGE_PROFILE_FIELD_MAP[documentId])) {
-      if (!mapper || mapper(profile) || String(current[field] ?? "") !== samples[field]) continue;
+      if (!samples[field] || !mapper || mapper(profile) || String(current[field] ?? "") !== samples[field]) continue;
       const label = NAMES[field];
       if (label) names.add(label);
     }
@@ -45,7 +45,7 @@ export function BelgeProfileSampleNotice({
     <p data-testid="belge-profile-sample-notice" role="status"
       className="shrink-0 border-b border-amber-500/20 bg-amber-500/5 px-3 py-1.5 text-[11px] leading-snug text-amber-800 dark:text-amber-300">
       {warning
-        ? "Profil yüklenemedi. Misafir/örnek bilgiler kullanılıyor; PDF'yi kontrol edin."
+        ? "Profil yüklenemedi. Çıktı almadan önce kişisel bilgilerinizi kontrol edin."
         : "Eksik profil bilgileri örnek değerlerle tamamlandı: " + missing.join(", ") + ". Çıktı almadan önce kontrol edin."}
     </p>
   );

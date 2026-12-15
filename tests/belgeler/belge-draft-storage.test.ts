@@ -4,7 +4,7 @@
  * Test Kapsamı:
  * 1. Türkçe, emoji ve uzun alan serileştirme/geri okuma.
  * 2. Temiz/boş string içeren form değerlerinin geçerli kabulü.
- * 3. 5 belgenin 56 düzenlenebilir alanının tam eşleme testi.
+ * 3. 6 belgenin 77 düzenlenebilir alanının tam eşleme testi.
  * 4. wrong-document ve documentId uyuşmazlığı.
  * 5. Bozuk JSON (bad JSON) yönetimi.
  * 6. Prototype pollution (__proto__, constructor, prototype) ve İstifa PDF-only alan engellemesi.
@@ -149,7 +149,7 @@ describe("ASAMA_01: Saf Taslak ve Depolama Çekirdeği Testleri", () => {
     }
   });
 
-  it("3. 5 belgenin 56 düzenlenebilir alanını eksiksiz olarak doğrulamalıdır", () => {
+  it("3. 6 belgenin 77 düzenlenebilir alanını eksiksiz olarak doğrulamalıdır", () => {
     let totalFieldsValidated = 0;
 
     for (const docId of ALL_BELGE_DOCUMENT_IDS) {
@@ -164,8 +164,8 @@ describe("ASAMA_01: Saf Taslak ve Depolama Çekirdeği Testleri", () => {
       }
     }
 
-    // Toplam tam 56 düzenlenebilir alan olmalı
-    assert.equal(totalFieldsValidated, 56);
+    // Toplam tam 77 düzenlenebilir alan olmalı
+    assert.equal(totalFieldsValidated, 77);
   });
 
   it("4. wrong-document: beklenen belge kimliği ile zarf uyuşmazlığında reddetmelidir", () => {
