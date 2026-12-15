@@ -83,3 +83,82 @@ Playwright kabul dosyası yayın doğrulaması sonrası silindi; commit'e test d
 
 `docs/ingilizce-performans/PLAN.md` (performans planı) hâlâ aktif `internal-*` worktree'sinde
 untracked olarak duruyor; bu senkronizasyon commit'ine dahil edilmedi.
+
+---
+
+# İkinci Tur — Kaynak Parite Regresyon Düzeltmeleri (15 Aralık 2026)
+
+Yayın sonrası kullanıcı, "menü/tuşlar arasında geçişlerde hiç yapmadığım animasyonlar oluşuyor"
+ve "bazı şeyleri sıkıntılı yapmışsın" şikâyetiyle döndü. Kaynak repo `a70fb05` (yalnız doküman)
+ve kaynaktaki `ISTEMEDIKLERIM.md` + `docs/brain/MISTAKES_AND_GUARDRAILS.md` kırmızı çizgileri
+birlikte denetlendi; **5 gerçek regresyon** bulundu. Hepsi bu turda düzeltildi.
+
+## 1. Gramer atölyesinde düşen durum sıfırlamaları (en ağır bulgu)
+
+Kaynakta "yeni soru/ekran değişince durumu sıfırla" `useEffect`'leri vardı
+(`setSelected(null)`, `setExamplesModalTab(null)`, `setStepIdx(0)`, `setHintOpen(false)`,
+`setPlayingSlot(null)`, `setListenedSlots(new Set())`, `setIndex(0)`, `setFinished(false)` …).
+Önceki senkronizasyonlar bunları React lint düzeltmesi sırasında **sildi** (render-phase
+desenine çevirmek yerine). Sonuç: atölyede **ilk soru cevaplandıktan sonra seçenekler
+`disabled` kalıyor** ve kullanıcı sonraki soruları cevaplayamıyor; ayrıca önceki sorunun
+seçim/animasyon durumu sonraki soruya taşınıyordu.
+
+Düzeltme: 9 noktada kaynak davranışı **render-phase düzeltme deseniyle** geri getirildi
+(`previousX !== X` karşılaştırması + durum sıfırlama). Yan etkisi olan `stopSpeech()` çağrıları
+etki içinde bırakıldı.
+
+## 2. Geçersiz `@keyframes` kapsamlaması
+
+Portal CSS'inde `@keyframes audio-eq-bar` ve `@keyframes audio-ripple` kuralları
+`.ingilizce-scope @keyframes ...` biçiminde kapsamlanmıştı. `@keyframes` bir seçici içinde
+tanımlanamaz; tarayıcı bu kuralları ** sessizce düşürüyordu** → kaynaktaki ses eşitleştirici
+ve akustik ripple animasyonları portalda hiç çalışmıyordu. Kaynakla aynı hâlde
+(`@keyframes ...`) düzeltildi.
+
+## 3. Portal genel CSS'inin İngilizce yüzeyine sızması
+
+`src/app/globals.css` içindeki `.glass-card` ve `.glass-panel` kuralları koşulsuz
+`backdrop-filter` (ve `.glass-card` için `transition: transform 0.3s`) taşıyor. İngilizce
+yüzeyi bu sınıfları 79 + 9 yerde kullanıyor. Sonuç:
+
+- Kaynağın bu delta'da **sildiği** mobil blur yasağı ihlal ediliyordu
+  (kaynak veto listesi: "Mobilde `backdrop-filter` kesinlikle yasaktır", `blurredVisibleCount === 0`).
+- Genel `transition: transform` kuralları Motion animasyonlarıyla çakışıyordu.
+
+Düzeltme: kapsam içinde `backdrop-filter: none` + `.glass-card` için `transition: none`
+(portal adaptörü olarak yorumlandı).
+
+## 4. Giriş fazında hydration kaynaklı yeniden çizim
+
+Portal, giriş kararını `useSyncExternalStore` ile **canlı** URL'den türetiyordu; sunucu
+HTML'i ise karşılama ekranını basıyordu. Deep link'lerde (`?mode=grammar`, `?deck=…`)
+hydration sonrası faz "welcome" → "ready" değişiyor, karşılama ekranı flaş yapıyor ve
+giriş animasyonu yeniden oynatılıyordu.
+
+Düzeltme: karar artık **sunucudan** geliyor — `src/app/ingilizce/page.tsx` `searchParams`'i
+çözüp `initialSearch` olarak veriyor, `EnglishApp` bunu tek seferlik snapshot olarak
+kullanıyor (kaynaktaki davranışın birebir karşılığı). Sunucu HTML'i ile ilk istemci render'ı
+artık birebir aynı.
+
+## 5. Ayarlar kategorisi değişiminde sıfır onayının düşmesi
+
+`settings-sheet.tsx` içindeki "veri ekranı dışındaki kategorilerde sıfır onayını temizle"
+etkisi kaybolmuştu; render-phase karşılığı geri getirildi.
+
+Ayrıca kaynakta silinmiş olan bayat `767px` mobil blur bloğu portal CSS'inden kaldırıldı.
+
+## Doğrulama (ikinci tur)
+
+| Kontrol | Sonuç |
+|---|---|
+| `npx tsx --test tests/ingilizce/*.test.ts` | **94/94 geçti** |
+| `npx tsc -p tsconfig.next.json --noEmit --incremental false` | Temiz |
+| `npx eslint src/components/ingilizce src/lib/ingilizce src/app/ingilizce tests/ingilizce` | 0 hata (1 bilinçli `<img>` uyarısı) |
+| `npm run build` | Başarılı; `/ingilizce` artık `ƒ (Dynamic)` (sunucu URL'i çözdüğü için) |
+| `npm run check:site-quality`, `check:navigation`, `check:site-seo` | Geçti |
+| `tests/site-audit/english-parity.spec.ts` (1366 + 390) | **5/5 geçti**: deep-link flaşı yok, mobilde **0** görünür `backdrop-filter`, atölyede sonraki soruya geçince seçim sıfırlanıyor |
+| Kaynak ↔ portal yan yana ölçümü (aynı makine, aynı akış) | `blurOnDecks 0=0`, `blurOnGrammar 0=0`, `optionDisabledAfterAnswer true=true`, `optionEnabledOnNextItem true=true`, konsol hatası `0=0` |
+
+Yan yana ölçüm ekran görüntüleri `_sync15/compare-out/` altındadır
+(`kaynak-*` ve `portal-*` çiftleri aynı akışın kareleridir).
+

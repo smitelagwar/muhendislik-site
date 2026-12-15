@@ -324,6 +324,15 @@ function SettingsSheetContent({
     setNav((prev) => popSettingsCategory(prev));
   }, []);
 
+  // Portal adaptörü: kategori değişince (veri ekranı dışındakilerde) sıfır onayı temizlenir.
+  const [previousSettingsRoute, setPreviousSettingsRoute] = useState(currentRoute);
+  if (previousSettingsRoute !== currentRoute) {
+    setPreviousSettingsRoute(currentRoute);
+    if (currentRoute !== "data") {
+      setConfirmResetTarget(null);
+    }
+  }
+
   // Reset scroll to top cleanly when switching between root and subcategories
   useEffect(() => {
     if (scrollRef.current) {

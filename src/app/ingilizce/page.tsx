@@ -16,6 +16,26 @@ export const metadata: Metadata = buildSeoMetadata({
   ],
 });
 
-export default function IngilizcePage() {
-  return <EnglishApp />;
+interface IngilizcePageProps {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+/**
+ * Portal adaptörü: giriş kararı (karşılama ekranı mı, doğrudan uygulama mı) URL'den
+ * alınır. Next.js SSR'da tarayıcı URL'i bulunmadığı için sorgu sunucuda çözülür ve
+ * `initialSearch` olarak aşağı verilir. Böylece sunucu HTML'i ile ilk istemci
+ * render'ı birebir aynı olur: hydration uyuşmazlığı, deep-link'te karşılama ekranı
+ * flaşı ve giriş animasyonunun yeniden oynatılması ortadan kalkar (ADR-061).
+ */
+export default async function IngilizcePage({ searchParams }: IngilizcePageProps) {
+  const params = await searchParams;
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (typeof value === "string") {
+      query.set(key, value);
+    } else if (Array.isArray(value)) {
+      for (const item of value) query.append(key, item);
+    }
+  }
+  return <EnglishApp initialSearch={query.toString()} />;
 }

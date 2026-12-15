@@ -273,7 +273,9 @@ html.dark body:has([data-english-studio]) {
     0 16px 36px -18px rgba(0, 0, 0, 0.72);
 }
 /* GPU-only 3-bar audio equalizer wave (pure transform: scaleY, zero layout/paint) */
-.ingilizce-scope @keyframes audio-eq-bar {
+/* Portal adaptörü: @keyframes bir seçici içinde kapsamlanamaz; kaynaktaki gibi
+   global isimle tanımlanır (kapsamlanmış hâli tarayıcıda geçersiz kural olarak düşerdi). */
+@keyframes audio-eq-bar {
 
   0%,
   100% {
@@ -333,7 +335,8 @@ html.dark body:has([data-english-studio]) {
   width: 4px;
 }
 /* GPU-only concentric acoustic ripple for active Audio Quiz playback */
-.ingilizce-scope @keyframes audio-ripple {
+/* Portal adaptörü: @keyframes bir seçici içinde kapsamlanamaz (kaynakla aynı). */
+@keyframes audio-ripple {
 
   0% {
     transform: scale(0.92);
@@ -465,14 +468,29 @@ html.dark body:has([data-english-studio]) {
   }
 }
 
+/* Portal adaptörü: kaynak bu mobil bloğu kaldırdı (mobilde blur değişkenleri
+   artık kullanılmıyor; blur yalnızca masaüstü media sorgusunda uygulanıyor). */
 @media (max-width: 767px), (hover: none) and (pointer: coarse) {
   .ingilizce-scope {
-
-    --glass-blur-card: 10px;
-    --glass-blur-control: 8px;
-    --glass-blur-dock: 12px;
-    --glass-blur-sheet: 14px;
+    --glass-blur-dock: 14px;
+    --glass-blur-sheet: 16px;
   }
+}
+
+/* Portal adaptörü — genel CSS sızıntısı engeli:
+   Portalın `src/app/globals.css` dosyası `.glass-card` ve `.glass-panel` sınıflarına
+   koşulsuz `backdrop-filter` ve (`.glass-card` için) `transition: transform` ekler.
+   Kaynakta bu sınıflar blur taşımaz ve transform geçişi Motion'a aittir; sızma
+   mobilde yasak olan blur'ı (kaynak veto listesi: "mobilde 0 backdrop-blur") ve
+   Motion animasyonlarıyla çakışan CSS geçişini üretiyordu. */
+.ingilizce-scope .glass-card {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition: none;
+}
+.ingilizce-scope .glass-panel {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .ingilizce-scope button,

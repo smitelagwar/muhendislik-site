@@ -198,6 +198,14 @@ function MeaningFirstStage({
     ];
   }, [extraExamples, item.contrastTagA, item.contrastTagB, item.meaningATr, item.meaningBTr]);
 
+  // Portal adaptörü: kaynaktaki "yeni soruda seçimi sıfırla" etkisinin
+  // React Compiler uyumlu render-phase karşılığı.
+  const [previousItemId, setPreviousItemId] = useState(item.id);
+  if (previousItemId !== item.id) {
+    setPreviousItemId(item.id);
+    setSelected(null);
+    setExamplesModalTab(null);
+  }
 
   const handleSelect = (idx: number) => {
     if (answered) return;
@@ -500,6 +508,14 @@ function MinimalPairStage({
     ];
   }, [extraExamples, item.choices, item.sentence0Tr, item.sentence1Tr]);
 
+  // Portal adaptörü: kaynaktaki "yeni soruda seçimi sıfırla" etkisinin
+  // React Compiler uyumlu render-phase karşılığı.
+  const [previousPairItemId, setPreviousPairItemId] = useState(item.id);
+  if (previousPairItemId !== item.id) {
+    setPreviousPairItemId(item.id);
+    setSelected(null);
+    setExamplesModalTab(null);
+  }
 
   const handleChoose = (idx: 0 | 1) => {
     if (answered) return;
@@ -1133,6 +1149,13 @@ function TransformationStage({
   const [stepIdx, setStepIdx] = useState(0);
   const [solvedSteps, setSolvedSteps] = useState<Set<string>>(() => new Set());
 
+  // Portal adaptörü: yeni zincir başlayınca adım ve çözülen adımlar sıfırlanır.
+  const [previousChainId, setPreviousChainId] = useState(chain.id);
+  if (previousChainId !== chain.id) {
+    setPreviousChainId(chain.id);
+    setStepIdx(0);
+    setSolvedSteps(new Set());
+  }
 
   const step = chain.steps[stepIdx] ?? chain.steps[0];
   const isLastStep = stepIdx >= chain.steps.length - 1;
@@ -1290,6 +1313,12 @@ function ProductionStage({
 }) {
   const [hintOpen, setHintOpen] = useState(false);
 
+  // Portal adaptörü: yeni soruya geçince ipucu paneli kapanır.
+  const [previousHintItemId, setPreviousHintItemId] = useState(item.id);
+  if (previousHintItemId !== item.id) {
+    setPreviousHintItemId(item.id);
+    setHintOpen(false);
+  }
 
   const bankChunks = useMemo(
     () => [...item.correctChunks, ...item.trapChunks],
@@ -1388,6 +1417,19 @@ function AudioPatternStage({
   const [listenedSlots, setListenedSlots] = useState<Set<"A" | "B">>(
     () => new Set()
   );
+
+  // Portal adaptörü: yeni soruya geçince ses durur ve ses/oynanmış durumları sıfırlanır.
+  const [previousAudioItemId, setPreviousAudioItemId] = useState(item.id);
+  if (previousAudioItemId !== item.id) {
+    setPreviousAudioItemId(item.id);
+    setSelected(null);
+    setPlayingSlot(null);
+    setListenedSlots(new Set());
+  }
+  useEffect(() => {
+    stopSpeech();
+  }, [item.id]);
+
   const mountedRef = useRef(true);
 
   const answered = selected !== null;
@@ -1732,6 +1774,13 @@ function SrsVariantStage({
   const answered = selected !== null;
   const isCorrect = selected === question.correctIndex;
 
+  // Portal adaptörü: yeni SRS sorusuna geçince seçim sıfırlanır.
+  const srsIdentity = `${question.id}|${srsEntry?.id ?? ""}`;
+  const [previousSrsIdentity, setPreviousSrsIdentity] = useState(srsIdentity);
+  if (previousSrsIdentity !== srsIdentity) {
+    setPreviousSrsIdentity(srsIdentity);
+    setSelected(null);
+  }
 
   const handleSelect = (idx: number) => {
     if (answered) return;
@@ -1921,6 +1970,12 @@ function TopicLabStage({
   const answered = selected !== null;
   const isCorrect = selected === drill.correctIndex;
 
+  // Portal adaptörü: yeni drill değişince seçim sıfırlanır.
+  const [previousDrillId, setPreviousDrillId] = useState(drill.id);
+  if (previousDrillId !== drill.id) {
+    setPreviousDrillId(drill.id);
+    setSelected(null);
+  }
 
   const handleSelect = (idx: number) => {
     if (answered) return;
@@ -2240,6 +2295,22 @@ export const GrammarLabSession = memo(function GrammarLabSession({
   const [srsReviewQueue, setSrsReviewQueue] = useState<
     { entry: GrammarSrsEntry; question: SrsVariantQuestion }[] | null
   >(null);
+
+  // Portal adaptörü: mod veya seviye değişince oturum temiz başlar
+  // (kaynaktaki useEffect sıfırlamasının render-phase karşılığı).
+  const sessionScope = `${mode}|${levelFilter}`;
+  const [previousSessionScope, setPreviousSessionScope] = useState(sessionScope);
+  if (previousSessionScope !== sessionScope) {
+    setPreviousSessionScope(sessionScope);
+    setIndex(0);
+    setFinished(false);
+    setTopicView("drills");
+    setSessionStats({ correct: 0, wrong: 0 });
+    setSrsReviewQueue(null);
+  }
+  useEffect(() => {
+    stopSpeech();
+  }, [mode, levelFilter]);
 
   const activeTopicLab = useMemo(() => {
     if (typeof mode === "string" && mode.startsWith("topic:")) {

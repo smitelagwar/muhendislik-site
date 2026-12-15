@@ -8,7 +8,6 @@ import {
   useEffect,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import {
   AnimatePresence,
@@ -125,26 +124,6 @@ type ScreenMode =
   | "grammar"
   | "grammar-lesson";
 
-// Portal adaptörü: URL arama parametresi hydration güvenli okuma (useSyncExternalStore).
-function subscribeToLocation(onStoreChange: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener("popstate", onStoreChange);
-  window.addEventListener("hashchange", onStoreChange);
-  return () => {
-    window.removeEventListener("popstate", onStoreChange);
-    window.removeEventListener("hashchange", onStoreChange);
-  };
-}
-
-function getLocationSearch(): string {
-  if (typeof window === "undefined") return "";
-  return window.location.search;
-}
-
-function getServerLocationSearch(): string {
-  return "";
-}
-
 function updateUrlParams(
   deckId: DeckId | "QUICK" | null,
   mode?: "audio-quiz" | "grammar" | null,
@@ -175,7 +154,7 @@ function updateUrlParams(
   }
 }
 
-export function EnglishApp() {
+export function EnglishApp({ initialSearch }: { initialSearch?: string }) {
   const [bundle, setBundle] = useState<LexiconBundle | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [screen, setScreen] = useState<ScreenMode>("decks");
@@ -202,17 +181,13 @@ export function EnglishApp() {
     nextShuffleSeed(0)
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // Portal adaptörü: Next.js SSR'da sunucu ve ilk istemci render'ı aynı olmalı
-  // (hydration). URL arama parametresi hydration güvenli biçimde okunur: sunucu
-  // anında boş dize, tarayıcıda gerçek sorgu; fark mount sonrası yeniden çizime
-  // yol açar ama ilk render eşleşir.
-  const search = useSyncExternalStore(
-    subscribeToLocation,
-    getLocationSearch,
-    getServerLocationSearch
-  );
+  // Portal adaptörü: kaynak giriş kararını URL'den TEK SEFER (snapshot) alır.
+  // Next.js SSR'da tarayıcı URL'i yoktur; bu yüzden sunucu gerçek sorguyu
+  // `initialSearch` ile verir. Böylece sunucu HTML'i ile ilk istemci render'ı
+  // birebir aynı olur: hydration uyuşmazlığı, deep-link'te karşılama ekranı
+  // flaşı ve giriş animasyonunun yeniden oynatılması yaşanmaz.
   const [hasMountedSettings, setHasMountedSettings] = useState(false);
-  const startedWithWelcome = shouldShowWelcomeIntro(search);
+  const startedWithWelcome = shouldShowWelcomeIntro(initialSearch ?? "");
   const [entryPhaseOverride, setEntryPhaseOverride] = useState<AppEntryPhase | null>(
     null
   );
