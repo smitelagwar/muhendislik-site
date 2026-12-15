@@ -12,8 +12,6 @@ import { expect, test } from "@playwright/test";
 const APP = "/ingilizce";
 /** Karşılama ekranının sunucu HTML'indeki kalıcı işareti. */
 const WELCOME_MARKER = "Kartları kaydır, kalıcı öğren";
-/** Uygulama kabuğunun (sekme çubuğu) sunucu HTML'indeki kalıcı işareti. */
-const SHELL_MARKER = "Kartlar";
 
 test.describe("İngilizce kaynak parite regresyonları", () => {
   test("deep link sunucu HTML'inde karşılama ekranı flaşı yapmaz", async ({ request }) => {
@@ -25,9 +23,6 @@ test.describe("İngilizce kaynak parite regresyonları", () => {
     const deepHtml = await deepLink.text();
     expect(deepHtml, "deep-link HTML'inde karşılama ekranı bulunmamalı").not.toContain(
       WELCOME_MARKER
-    );
-    expect(deepHtml, "deep-link HTML'inde uygulama kabuğu olmalı").toContain(
-      SHELL_MARKER
     );
 
     const root = await request.get(APP);

@@ -2760,7 +2760,6 @@ export const GrammarLabSession = memo(function GrammarLabSession({
             </div>
           ) : mode === "meaning-first" && meaningItems[index] ? (
             <MeaningFirstStage
-              key={meaningItems[index].id}
               item={meaningItems[index]}
               settings={settings}
               isLast={index >= meaningItems.length - 1}
@@ -2787,7 +2786,6 @@ export const GrammarLabSession = memo(function GrammarLabSession({
             />
           ) : mode === "minimal-pairs" && minimalItems[index] ? (
             <MinimalPairStage
-              key={minimalItems[index].id}
               item={minimalItems[index]}
               settings={settings}
               isLast={index >= minimalItems.length - 1}
@@ -2815,7 +2813,6 @@ export const GrammarLabSession = memo(function GrammarLabSession({
             />
           ) : mode === "transformation" && transformChains[index] ? (
             <TransformationStage
-              key={transformChains[index].id}
               chain={transformChains[index]}
               settings={settings}
               isLastChain={index >= transformChains.length - 1}
@@ -2842,7 +2839,6 @@ export const GrammarLabSession = memo(function GrammarLabSession({
             />
           ) : mode === "production" && productionItems[index] ? (
             <ProductionStage
-              key={productionItems[index].id}
               item={productionItems[index]}
               settings={settings}
               isLast={index >= productionItems.length - 1}
@@ -2869,7 +2865,6 @@ export const GrammarLabSession = memo(function GrammarLabSession({
             />
           ) : mode === "audio-pattern" && audioItems[index] ? (
             <AudioPatternStage
-              key={audioItems[index].id}
               item={audioItems[index]}
               settings={settings}
               isLast={index >= audioItems.length - 1}
@@ -2896,7 +2891,6 @@ export const GrammarLabSession = memo(function GrammarLabSession({
             />
           ) : mode === "diagnostic" && diagnosticItems[index] ? (
             <SrsVariantStage
-              key={diagnosticItems[index].id}
               question={diagnosticItems[index]}
               settings={settings}
               isLast={index >= diagnosticItems.length - 1}
@@ -2925,7 +2919,6 @@ export const GrammarLabSession = memo(function GrammarLabSession({
             srsReviewQueue &&
             srsReviewQueue[index] ? (
             <SrsVariantStage
-              key={`${srsReviewQueue[index].question.id}:${srsReviewQueue[index].entry.id}`}
               question={srsReviewQueue[index].question}
               srsEntry={srsReviewQueue[index].entry}
               settings={settings}
@@ -2944,7 +2937,6 @@ export const GrammarLabSession = memo(function GrammarLabSession({
             />
           ) : activeTopicLab && activeTopicLab.drills[index] ? (
             <TopicLabStage
-              key={activeTopicLab.drills[index].id}
               lab={activeTopicLab}
               drill={activeTopicLab.drills[index]}
               activeView={topicView}

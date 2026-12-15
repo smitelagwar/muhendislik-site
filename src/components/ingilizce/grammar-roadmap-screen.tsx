@@ -214,7 +214,6 @@ export const GrammarRoadmapScreen = memo(function GrammarRoadmapScreen({
     return (
       <Suspense fallback={<GrammarSubviewFallback />}>
         <GrammarLabSession
-          key={`${activeLabMode}:${selectedLevel}`}
           mode={activeLabMode}
           levelFilter={selectedLevel}
           snapshot={labSnapshot}

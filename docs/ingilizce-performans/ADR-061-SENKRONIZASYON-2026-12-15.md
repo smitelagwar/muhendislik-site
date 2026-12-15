@@ -151,6 +151,28 @@ etkisi kaybolmuştu; render-phase karşılığı geri getirildi.
 
 Ayrıca kaynakta silinmiş olan bayat `767px` mobil blur bloğu portal CSS'inden kaldırıldı.
 
+## 6. Kaynakta olmayan `key` prop'ları (animasyon tekrarının asıl nedeni)
+
+Önceki senkronizasyonlar, silinen durum sıfırlamalarını telafi etmek için atölye
+sahnelerine `key={...id}` prop'ları eklemişti; **kaynakta bu `key`'ler yok**. Sonuç:
+
+- Her soru değişinde sahne bileşeni **unmount + mount** oluyordu → giriş animasyonu
+  (AnimatePresence varyantları) **her soruda yeniden oynatılıyordu**. Bu, kullanıcının
+  "menü/tuşlar arasında geçişlerde hiç yapmadığım animasyonlar oluşuyor" şikâyetinin
+  doğrudan nedenidir.
+- Durum sıfırlamaları hiç tetiklenmiyordu (mount zaten sıfır bir durumla başlıyordu).
+
+Düzeltme: 9 portal-only `key` prop'u kaldırıldı (8 atölye sahnesi + `GrammarLabSession`).
+Böylece kaynaktaki mekanizma (durum sıfırlama) devreye girer ve sahne yeniden mount
+olmaz → animasyon kaynakla birebir aynıdır.
+
+## 7. Portalanmış overlay'lerde kapsam kaybı
+
+`sentence-xray-panel.tsx` `document.body`'ye portal açıyor ve portal kökünde
+`ingilizce-scope` sınıfı **yoktu** → kaynağın `.glass-sheet` yüzey stilleri (zemin,
+kenarlık, gölge) uygulanmıyordu. Diğer iki portal (`word-lookup-popover`,
+`audio-quiz-word-modal`) kapsam sınıfını taşıyordu. Eksik olan eklendi.
+
 ## Doğrulama (ikinci tur)
 
 | Kontrol | Sonuç |
@@ -163,10 +185,14 @@ Ayrıca kaynakta silinmiş olan bayat `767px` mobil blur bloğu portal CSS'inden
 | `tests/site-audit/english-parity.spec.ts` (1366 + 390) | **5/5 geçti**: deep-link flaşı yok, mobilde **0** görünür `backdrop-filter`, atölyede sonraki soruya geçince seçim sıfırlanıyor |
 | Kaynak ↔ portal yan yana ölçümü (aynı makine, aynı akış) | `blurOnDecks 0=0`, `blurOnGrammar 0=0`, `optionDisabledAfterAnswer true=true`, `optionEnabledOnNextItem true=true`, konsol hatası `0=0` |
 | Kaynak ↔ portal **hesaplanmış stil** ölçümü (`glass-card`, `glass-control`, `glass-track`, `mobile-tab-bar`) | `borderRadius 20px=20px`, `backdropFilter none=none`, `transitionProperty` ve `transitionDuration` birebir aynı |
+| Kaynak ↔ portal **remount ölçümü** (soru değişince sahne DOM düğümü) | `remounted false = false`, `nextOptionEnabled true = true` → animasyon artık yeniden oynatılmıyor |
 
 Genel CSS sızıntı taraması (İngilizce yüzeyinin kullandığı sınıflar ∩ `globals.css`
 kuralları) yalnız `.glass-card` ve `.glass-panel` sızıntısını gösterdi; ikisi de kökten
 engellendi. Diğer tüm sınıflarda çakışma yok.
+
+Parite testi artık bir npm kapısı olarak bağlıdır: `npm run check:ingilizce-parite`
+(`tests/site-audit/english-parity.spec.ts` → masaüstü 1366 + mobil 390).
 
 Yan yana ölçüm ekran görüntüleri `_sync15/compare-out/` altındadır
 (`kaynak-*` ve `portal-*` çiftleri aynı akışın kareleridir).
