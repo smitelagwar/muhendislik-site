@@ -1697,8 +1697,14 @@ body:has([data-studio-locked="true"]) > div.flex.min-h-screen > main.flex-grow {
   100% { background-position: -200% 0; }
 }
 
-/* --- Glass Utility Classes --- */
-.glass-panel {
+/* --- Glass Utility Classes ---
+   Portal adaptörü (ADR-061): bu kurallar katmansız (unlayered) olduğu için
+   Tailwind utility katmanını ezer ve `/ingilizce` stüdyosuna sızardı. Sızma,
+   kaynak uygulamada olmayan yarıçap (1.5rem), `transition: transform` ve mobil
+   `backdrop-filter` uyguluyordu. Bu yüzden kurallar İngilizce kapsamı dışında
+   uygulanır: `:not(:where(.ingilizce-scope *))` yalnızca stüdyo dışındaki öğeleri
+   hedefler ve özgüllüğü değiştirmez; portalın kendi sayfaları etkilenmez. */
+.glass-panel:not(:where(.ingilizce-scope *)) {
   background: rgba(255, 255, 255, 0.06);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -1706,7 +1712,7 @@ body:has([data-studio-locked="true"]) > div.flex.min-h-screen > main.flex-grow {
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
-.glass-panel-light {
+.glass-panel-light:not(:where(.ingilizce-scope *)) {
   background: rgba(255, 255, 255, 0.6);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -1714,19 +1720,19 @@ body:has([data-studio-locked="true"]) > div.flex.min-h-screen > main.flex-grow {
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 
-:root .glass-panel {
+:root .glass-panel:not(:where(.ingilizce-scope *)) {
   background: rgba(255, 255, 255, 0.6);
   border: 1px solid rgba(255, 255, 255, 0.5);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 
-.dark .glass-panel {
+.dark .glass-panel:not(:where(.ingilizce-scope *)) {
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
-.glass-card {
+.glass-card:not(:where(.ingilizce-scope *)) {
   background: rgba(255, 255, 255, 0.04);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
@@ -1736,25 +1742,25 @@ body:has([data-studio-locked="true"]) > div.flex.min-h-screen > main.flex-grow {
   transition: border-color 0.3s ease, box-shadow 0.3s ease, transform 0.3s ease;
 }
 
-:root .glass-card {
+:root .glass-card:not(:where(.ingilizce-scope *)) {
   background: rgba(255, 255, 255, 0.55);
   border: 1px solid rgba(255, 255, 255, 0.6);
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.05);
 }
 
-.dark .glass-card {
+.dark .glass-card:not(:where(.ingilizce-scope *)) {
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.1);
 }
 
-.glass-card:hover {
+.glass-card:not(:where(.ingilizce-scope *)):hover {
   border-color: rgba(245, 158, 11, 0.35);
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.14), 0 0 40px rgba(245, 158, 11, 0.08);
   transform: translateY(-2px);
 }
 
-:root .glass-card:hover {
+:root .glass-card:not(:where(.ingilizce-scope *)):hover {
   border-color: rgba(245, 158, 11, 0.25);
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.08), 0 0 40px rgba(245, 158, 11, 0.06);
 }

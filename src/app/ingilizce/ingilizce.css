@@ -478,20 +478,13 @@ html.dark body:has([data-english-studio]) {
 }
 
 /* Portal adaptörü — genel CSS sızıntısı engeli:
-   Portalın `src/app/globals.css` dosyası `.glass-card` ve `.glass-panel` sınıflarına
-   koşulsuz `backdrop-filter` ve (`.glass-card` için) `transition: transform` ekler.
-   Kaynakta bu sınıflar blur taşımaz ve transform geçişi Motion'a aittir; sızma
-   mobilde yasak olan blur'ı (kaynak veto listesi: "mobilde 0 backdrop-blur") ve
-   Motion animasyonlarıyla çakışan CSS geçişini üretiyordu. */
-.ingilizce-scope .glass-card {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  transition: none;
-}
-.ingilizce-scope .glass-panel {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
+   Portalın `src/app/globals.css` dosyasındaki `.glass-card` / `.glass-panel` kuralları
+   katmansız (unlayered) olduğu için Tailwind utility katmanını ezer ve stüdyoya
+   sızıyordu: kaynakta olmayan 1.5rem yarıçap, `transition: transform` ve mobilde
+   yasak olan `backdrop-filter` uygulanıyordu. Sızma **kökten** engellendi
+   (globals.css'teki kurallar `:where(:not(.ingilizce-scope))` ile stüdyo dışına
+   alındı); bu yüzden kaynakta var olan Tailwind `transition`/`rounded-*`
+   utility'leri artık doğru şekilde geçerli olur. */
 
 .ingilizce-scope button,
 .ingilizce-scope input,

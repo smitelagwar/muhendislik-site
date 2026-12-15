@@ -117,16 +117,20 @@ ve akustik ripple animasyonları portalda hiç çalışmıyordu. Kaynakla aynı 
 
 ## 3. Portal genel CSS'inin İngilizce yüzeyine sızması
 
-`src/app/globals.css` içindeki `.glass-card` ve `.glass-panel` kuralları koşulsuz
-`backdrop-filter` (ve `.glass-card` için `transition: transform 0.3s`) taşıyor. İngilizce
-yüzeyi bu sınıfları 79 + 9 yerde kullanıyor. Sonuç:
+`src/app/globals.css` içindeki `.glass-card` ve `.glass-panel` kuralları **katmansız**
+(unlayered) olduğu için Tailwind utility katmanını eziyordu. İngilizce yüzeyi bu sınıfları
+79 + 9 yerde kullanıyor. Sonuç:
 
 - Kaynağın bu delta'da **sildiği** mobil blur yasağı ihlal ediliyordu
   (kaynak veto listesi: "Mobilde `backdrop-filter` kesinlikle yasaktır", `blurredVisibleCount === 0`).
 - Genel `transition: transform` kuralları Motion animasyonlarıyla çakışıyordu.
+- Genel `border-radius: 1.5rem` kuralı, bileşenlerin `rounded-*` utility'sini eziyordu
+  (kaynakta 20 px, portaldaki ölçümde 24 px).
 
-Düzeltme: kapsam içinde `backdrop-filter: none` + `.glass-card` için `transition: none`
-(portal adaptörü olarak yorumlandı).
+Düzeltme **kökten** yapıldı: genel kurallar artık `.glass-card:not(:where(.ingilizce-scope *))`
+biçiminde yalnızca **stüdyo dışındaki** öğeleri hedefler. `:not(:where(...))` kullanıldığı için
+kuralların özgüllüğü değişmez ve portalın kendi sayfaları etkilenmez. Böylece kaynaktaki
+Tailwind `rounded-*` / `transition` utility'leri de kaynakla aynı sonucu verir.
 
 ## 4. Giriş fazında hydration kaynaklı yeniden çizim
 
@@ -158,6 +162,11 @@ Ayrıca kaynakta silinmiş olan bayat `767px` mobil blur bloğu portal CSS'inden
 | `npm run check:site-quality`, `check:navigation`, `check:site-seo` | Geçti |
 | `tests/site-audit/english-parity.spec.ts` (1366 + 390) | **5/5 geçti**: deep-link flaşı yok, mobilde **0** görünür `backdrop-filter`, atölyede sonraki soruya geçince seçim sıfırlanıyor |
 | Kaynak ↔ portal yan yana ölçümü (aynı makine, aynı akış) | `blurOnDecks 0=0`, `blurOnGrammar 0=0`, `optionDisabledAfterAnswer true=true`, `optionEnabledOnNextItem true=true`, konsol hatası `0=0` |
+| Kaynak ↔ portal **hesaplanmış stil** ölçümü (`glass-card`, `glass-control`, `glass-track`, `mobile-tab-bar`) | `borderRadius 20px=20px`, `backdropFilter none=none`, `transitionProperty` ve `transitionDuration` birebir aynı |
+
+Genel CSS sızıntı taraması (İngilizce yüzeyinin kullandığı sınıflar ∩ `globals.css`
+kuralları) yalnız `.glass-card` ve `.glass-panel` sızıntısını gösterdi; ikisi de kökten
+engellendi. Diğer tüm sınıflarda çakışma yok.
 
 Yan yana ölçüm ekran görüntüleri `_sync15/compare-out/` altındadır
 (`kaynak-*` ve `portal-*` çiftleri aynı akışın kareleridir).
