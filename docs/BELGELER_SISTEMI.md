@@ -13,6 +13,7 @@ Altıncı stüdyo `/belgeler/yapim-isleri-santiye-sefligi-hizmet-sozlesmesi` adr
 
 - Değiştirilmemiş kaynak `public/belgeler/imo-ts-01-01-00.pdf` dosyasıdır. `node --import tsx scripts/create-imo-template.ts` SHA-256 özetini kontrol edip kaynak sayfalarına 14, 1 ve 6 form alanı ekler. Yayın değişirse profiller ve kaynak özeti birlikte incelenir.
 - SozlesmeStudio ortak akışı kullanılır. Misafir verileri boştur. Profil yalnız şefin kendi bilgilerini doldurur. Şefin mesleği ve TL ibaresi kaynakta basılıdır. İmza adları elle değiştirilene kadar taraf adlarını izler.
+- Dolu belgede iki tarafın adresi ikişer satıra, Madde 12 ise 3 satırdan 16 satıra kadar büyüyebilir. Ayrılan yer dolduğunda punto küçülür. Satır kaydırma AcroForm değerini değiştirmez. Alt paragraflar ve alanları birlikte taşınır. Yeni kaynakta imo-paragraphs.ts içindeki MCID işaretlerini, imza boşluğunu ve PDF üzerindeki tıklama konumlarını tekrar doğrulayın.
 - `npm run check:belgeler-pdf` boş çıktıyı doğrudan kaynakla karşılaştırır, Türkçe değerleri ve salt okunur paylaşım PDF’sini sınar. Üretim hazırlığında `011_imo_tip_sozlesme.sql` paylaşım tablosundaki belge listesini genişletir.
 
 ## 1. Temel Mimari ve Çalışma Prensibi

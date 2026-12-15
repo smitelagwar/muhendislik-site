@@ -1,3 +1,4 @@
+import { layoutImoParagraphs } from "./imo-paragraphs";
 import { componentsToColor, CustomFontEmbedder, defaultTextFieldAppearanceProvider, drawTextField, PDFArray, PDFContext, PDFDict, PDFDocument, PDFFont, PDFName, PDFNumber, PDFRawStream, PDFString, rgb, setTextMatrix, type PDFTextField } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import { getDocumentPdfProfiles, getBlankDocumentData, normalizePdfFieldValue, type BelgeDocumentId } from "./belgeler-pdf-profiles";
@@ -517,7 +518,10 @@ async function populateForm<T extends object>(
     bold: boldEmbedder.font as unknown as fontkit.Font,
     regular: regularEmbedder.font as unknown as fontkit.Font,
   };
-  const specs = getDocumentPdfProfiles(documentId);
+  const specs = { ...getDocumentPdfProfiles(documentId) };
+  const paragraphs = docType === "imo"
+    ? layoutImoParagraphs(pdfDoc, data as Record<string, unknown>, regularFont, specs, options.onlyField)
+    : undefined;
   const layouts: PdfFieldLayouts = {};
 
   const form = pdfDoc.getForm();
@@ -612,9 +616,27 @@ async function populateForm<T extends object>(
         };
         field.acroField.dict.set(PDFName.of("DA"), makeDefaultAppearance(useFont.name, layouts[key].fontSize));
       };
-      const singleLineAddress = docType === "imo" && (key === "muteahhit_adres" || key === "sef_adres")
-        && !val.includes("\n") && useFont.widthOfTextAtSize(val, spec.size) <= spec.rect.width - 2;
-      if (spec.renderer === "inline" || singleLineAddress) {
+      const paragraph = paragraphs?.get(key);
+      if (paragraph) {
+        const { lines, size, step, lift } = paragraph;
+        field.updateAppearances(useFont, (_, widget) => {
+          const rect = widget.getRectangle();
+          widget.dict.set(PDFName.of("DA"), makeDefaultAppearance(useFont.name, size));
+          const operations = drawTextField({
+            x: 0, y: 0, width: rect.width, height: rect.height, borderWidth: 0, padding: 0.1,
+            color: rgb(1, 1, 1), borderColor: undefined, textColor: rgb(0, 0, 0),
+            font: useFont.name, fontSize: size,
+            textLines: lines.map((line, index) => ({
+              encoded: useFont.encodeText(line), x: 1.5, y: spec.baseline - rect.y + lift - index * step,
+            })),
+          });
+          recordLayout(measurePdfAppearance(operations, metrics, rect, 0.1));
+          return operations;
+        });
+        saveLayout();
+        continue;
+      }
+      if (spec.renderer === "inline" || (docType === "imo" && spec.multiline)) {
         updateInlineFieldAppearance(field, useFont, metrics, spec.size, spec.baseline - spec.rect.y, recordLayout);
         saveLayout();
         continue;

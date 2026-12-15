@@ -707,8 +707,7 @@ describe("ASAMA_01: Belge Form ↔ PDF Odak Vurgusu Saf Fonksiyon ve Şablon Kon
       assert.ok(rect.top + rect.height <= 1.0, `top + height (${rect.top + rect.height}) <= 1.0 olmalıdır`);
     });
 
-    it("B05: Farklı form verileriyle üretilen PDF'lerde widget geometrisinin sabit kaldığı kanıtlanmalıdır", async () => {
-      // 6 şablonun tamamında aynı şablonun farklı içerikli PDF'lerinde geometri sabit kalır
+    it("B05: Yalnız İMO adresleri ve Madde 12 uzadığında ilgili blokların geometrisi değişir", async () => {
       const docIds: BelgeDocumentId[] = [
         "beton-dokum-tutanagi",
         "insaat-ruhsati-dilekcesi",
@@ -721,7 +720,7 @@ describe("ASAMA_01: Belge Form ↔ PDF Odak Vurgusu Saf Fonksiyon ve Şablon Kon
       for (const docId of docIds) {
         const fields = DOCUMENT_EDITABLE_FIELDS[docId];
         const shortData = Object.fromEntries(fields.map((key) => [key, "Kısa veri"]));
-        const longData = Object.fromEntries(fields.map((key) => [key, "Türkçe uzun veri ğüşiöç ".repeat(8)]));
+        const longData = Object.fromEntries(fields.map((key) => [key, "Türkçe uzun veri ğüşiöç ".repeat(key === "ozel_durumlar" ? 24 : 8)]));
         const first = await generateBelgeDocument(docId, shortData);
         const second = await generateBelgeDocument(docId, longData);
         const tasks = [first, second].map(({ bytes }) => pdfjsLib.getDocument({
@@ -732,6 +731,26 @@ describe("ASAMA_01: Belge Form ↔ PDF Odak Vurgusu Saf Fonksiyon ve Şablon Kon
           const geo1 = await extractFieldFocusRects(pdf1, docId);
           const geo2 = await extractFieldFocusRects(pdf2, docId);
           assert.equal(Object.keys(geo1.rects).length, fields.length);
+          if (docId === "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi") {
+            for (const key of fields) {
+              const before = geo1.rects[key];
+              const after = geo2.rects[key];
+              const growing = ["muteahhit_adres", "sef_adres", "ozel_durumlar"].includes(key);
+              const rows = before.pageNumber === 1
+                ? Number(before.top > geo1.rects.muteahhit_adres.top) + Number(before.top > geo1.rects.sef_adres.top)
+                : 0;
+              const dy = before.pageNumber === 3 && !growing
+                ? geo2.rects.ozel_durumlar.height - geo1.rects.ozel_durumlar.height
+                : rows * 12.6 / 841.92;
+              assert.equal(after.pageNumber, before.pageNumber);
+              assert.equal(after.left, before.left);
+              assert.equal(after.width, before.width);
+              assert.ok(Math.abs(after.top - before.top - dy) < 0.00001, key);
+              if (growing) assert.ok(after.height > before.height, key);
+              else assert.ok(Math.abs(after.height - before.height) < 0.00001, key);
+            }
+            continue;
+          }
           assert.deepEqual(geo1.rects, geo2.rects, `${docId}: içerik değişimi widget geometrisini değiştirmemelidir`);
         } finally {
           await Promise.all(tasks.map((task) => task.destroy()));

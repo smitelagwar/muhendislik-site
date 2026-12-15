@@ -248,7 +248,8 @@ export function BelgeStudioPdfPreview({
       geometryFailureCountRef.current = 0;
       setFieldFocusRects(null);
     }
-    if (geometryCacheRef.current) {
+    // İMO adresleri ve Madde 12 metinle uzar. Yeni PDF kendi alan konumlarını taşır.
+    if (geometryCacheRef.current && docId !== "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi") {
       setFieldFocusRects(geometryCacheRef.current);
       return;
     }

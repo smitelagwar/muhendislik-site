@@ -133,3 +133,40 @@ test("İMO TS.01.01.00 kaynağı, üç sayfadaki alan dağılımı ve salt okunu
   assert.equal(flat.getPageCount(), 3);
   assert.equal(flat.catalog.has(PDFName.of("AcroForm")), false);
 });
+
+test("İMO Madde 12 kesintisiz metni küçültmeden böler, satırları ve imza alanını korur", async () => {
+  const { IMO_ID } = await import("../../src/lib/pdf-engine");
+  for (const [count, expected] of [[91, 2], [92, 2], [165, 3], [500, 9]]) {
+    const text = "A".repeat(count);
+    const result = await generateBelgeDocument(IMO_ID, { ...imoExample, ozel_durumlar: text });
+    const layout = result.layouts.ozel_durumlar;
+    assert.equal(layout.fontSize, 9.5);
+    assert.equal(layout.lineCount, expected);
+    assert.equal(layout.overflow, false);
+    const field = (await PDFDocument.load(result.bytes)).getForm().getTextField("ozel_durumlar");
+    assert.equal(field.getText(), text);
+    const stream = field.acroField.getWidgets()[0].getAppearances()?.normal;
+    assert.ok(stream instanceof PDFRawStream);
+    const ap = Buffer.from(decodePDFRawStream(stream).decode()).toString("ascii");
+    const glyphs = [...ap.matchAll(/<([\da-f]+)> Tj/gi)].map(match => match[1].length / 4);
+    assert.equal(glyphs.length, expected);
+    assert.equal(glyphs.reduce((a, b) => a + b, 0), count);
+    assert.ok(Math.abs(result.layouts.sozlesme_tarihi.widgets[0].baselines[0]
+      - (356.09 - Math.max(0, expected - 3) * 12.6)) < 0.01);
+  }
+  const text = Array.from({ length: 16 }, (_, n) => (n + 1) + ". Çalışma günleri görüşülecek.").join("\n");
+  const data = { ...imoExample, ozel_durumlar: text, sef_adres: "İnönü Mahallesi\nÇankaya / Ankara",
+    muteahhit_adres: "Cumhuriyet Mahallesi Atatürk Bulvarı Şehitler Caddesi Şantiye Blokları No 12 Çankaya / Ankara" };
+  const { layouts } = await generateBelgeDocument(IMO_ID, data);
+  assert.equal(layouts.ozel_durumlar.lineCount, 16);
+  assert.equal(layouts.ozel_durumlar.fontSize, 9.5);
+  assert.ok(layouts.muteahhit_imza_unvan.widgets[0].rect.y > 140);
+  for (const key of ["sef_adres", "muteahhit_adres"]) {
+    assert.equal(layouts[key].lineCount, 2);
+    assert.equal(layouts[key].fontSize, 10);
+  }
+  for (const field of Object.values(layouts)) assert.equal(field.overflow, false, field.fieldKey);
+  const draft = await measureBelgeDraft(IMO_ID, "ozel_durumlar", text + "\nSon satır");
+  assert.equal(draft.lineCount, 17);
+  assert.equal(draft.overflow, false);
+});
