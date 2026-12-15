@@ -1,5 +1,6 @@
 "use client";
 
+import { maskDate } from "@/lib/belge-input-mask";
 import { useEffect, useRef, useState } from "react";
 import type { BelgeDocumentId, InlineFieldDescriptor } from "@/lib/belge-studio-inline-field-map";
 import type { PdfFieldLayout } from "@/lib/belgeler-pdf-layout";
@@ -88,7 +89,10 @@ export function useBelgeInlineDraft({ documentId, field, currentValue, layout, o
 
   return {
     draft,
-    setDraft,
+    setDraft: (value: string) => setDraft(
+      documentId === "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi" && field.fieldKey === "sozlesme_tarihi"
+        ? maskDate(value) : value,
+    ),
     openingValue,
     isDirty,
     conflictError,

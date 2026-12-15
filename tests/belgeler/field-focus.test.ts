@@ -707,7 +707,45 @@ describe("ASAMA_01: Belge Form ↔ PDF Odak Vurgusu Saf Fonksiyon ve Şablon Kon
       assert.ok(rect.top + rect.height <= 1.0, `top + height (${rect.top + rect.height}) <= 1.0 olmalıdır`);
     });
 
-    it("B05: Yalnız İMO adresleri ve Madde 12 uzadığında ilgili blokların geometrisi değişir", async () => {
+    it("İMO uzun pafta ve imza ile kaynak metni ve imza etiketlerini korur", async () => {
+      const docId = "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi";
+      const values = {
+        pafta: "M37-A-12-D-3-B", ada: "12345", parsel: "1234",
+        muteahhit_imza_unvan: "Örnek Yapı İnşaat Taahhüt Mühendislik Sanayi ve Ticaret Limited Şirketi",
+        ozel_durumlar: Array(16).fill("Özel durum").join("\n"),
+      };
+      const result = await generateBelgeDocument(docId, values);
+      for (const key of ["pafta", "ada", "parsel", "muteahhit_imza_unvan"]) {
+        assert.equal(result.layouts[key].overflow, false);
+        assert.equal(result.layouts[key].fontSize, 10);
+      }
+      const signature = result.layouts.muteahhit_imza_unvan;
+      assert.equal(signature.lineCount, 2);
+      const tasks = [await generateBelgeDocument(docId, {}), result].map(({ bytes }) =>
+        pdfjsLib.getDocument({ data: bytes.slice(), useSystemFonts: true, disableFontFace: true }));
+      try {
+        const [original, filled] = await Promise.all(tasks.map(task => task.promise));
+        for (const page of [1, 2, 3]) {
+          const [before, after] = await Promise.all([original, filled].map(async pdf => {
+            const content = await (await pdf.getPage(page)).getTextContent();
+            return content.items.flatMap(item => "str" in item ? [item] : []);
+          }));
+          const text = (items: typeof after) => items.map(item => item.str).join("").replace(/\s/g, "");
+          assert.equal(text(after), text(before));
+          if (page === 3) {
+            const labels = after.filter(item => item.str.trim() === "İmza");
+            assert.equal(labels.length, 2);
+            for (const item of labels) {
+              assert.ok(item.transform[5] < signature.widgets[0].rect.y && item.transform[5] > 110);
+            }
+          }
+        }
+      } finally {
+        await Promise.all(tasks.map(task => task.destroy()));
+      }
+    });
+
+    it("B05: İMO değişken alanları büyürken diğer belgelerin geometrisi sabit kalır", async () => {
       const docIds: BelgeDocumentId[] = [
         "beton-dokum-tutanagi",
         "insaat-ruhsati-dilekcesi",
@@ -719,7 +757,7 @@ describe("ASAMA_01: Belge Form ↔ PDF Odak Vurgusu Saf Fonksiyon ve Şablon Kon
 
       for (const docId of docIds) {
         const fields = DOCUMENT_EDITABLE_FIELDS[docId];
-        const shortData = Object.fromEntries(fields.map((key) => [key, "Kısa veri"]));
+        const shortData = Object.fromEntries(fields.map((key) => [key, "1"]));
         const longData = Object.fromEntries(fields.map((key) => [key, "Türkçe uzun veri ğüşiöç ".repeat(key === "ozel_durumlar" ? 24 : 8)]));
         const first = await generateBelgeDocument(docId, shortData);
         const second = await generateBelgeDocument(docId, longData);
@@ -735,16 +773,21 @@ describe("ASAMA_01: Belge Form ↔ PDF Odak Vurgusu Saf Fonksiyon ve Şablon Kon
             for (const key of fields) {
               const before = geo1.rects[key];
               const after = geo2.rects[key];
-              const growing = ["muteahhit_adres", "sef_adres", "ozel_durumlar"].includes(key);
+              const growing = ["muteahhit_adres", "sef_adres", "ozel_durumlar",
+                "muteahhit_imza_unvan", "santiye_sefi_imza_adi"].includes(key);
               const rows = before.pageNumber === 1
                 ? Number(before.top > geo1.rects.muteahhit_adres.top) + Number(before.top > geo1.rects.sef_adres.top)
                 : 0;
-              const dy = before.pageNumber === 3 && !growing
+              const dy = before.pageNumber === 3 && key !== "ozel_durumlar"
                 ? geo2.rects.ozel_durumlar.height - geo1.rects.ozel_durumlar.height
                 : rows * 12.6 / 841.92;
               assert.equal(after.pageNumber, before.pageNumber);
-              assert.equal(after.left, before.left);
-              assert.equal(after.width, before.width);
+              const shifts: Record<string, [number, number]> = {
+                pafta: [0, 48], ada: [48, 24], parsel: [72, 24],
+              };
+              const [dx, dw] = shifts[key] ?? [0, 0];
+              assert.ok(Math.abs(after.left - before.left - dx / 595.32) < 0.00001, key);
+              assert.ok(Math.abs(after.width - before.width - dw / 595.32) < 0.00001, key);
               assert.ok(Math.abs(after.top - before.top - dy) < 0.00001, key);
               if (growing) assert.ok(after.height > before.height, key);
               else assert.ok(Math.abs(after.height - before.height) < 0.00001, key);

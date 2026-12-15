@@ -107,6 +107,8 @@ export type InlineFieldInputProps = {
 
 // Sol formdaki inputMode/autoComplete değerlerinin birebir aynasıdır.
 const NUMERIC_FIELDS = new Set([
+  "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi:sozlesme_tarihi",
+  "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi:nusha_sayisi",
   "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi:muteahhit_tc_vergi_no",
   "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi:tc_kimlik_no",
   "yapim-isleri-santiye-sefligi-hizmet-sozlesmesi:oda_sicil_no",

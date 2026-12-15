@@ -520,7 +520,7 @@ async function populateForm<T extends object>(
   };
   const specs = { ...getDocumentPdfProfiles(documentId) };
   const paragraphs = docType === "imo"
-    ? layoutImoParagraphs(pdfDoc, data as Record<string, unknown>, regularFont, specs, options.onlyField)
+    ? layoutImoParagraphs(pdfDoc, data as Record<string, unknown>, regularFont, boldFont, specs, options.onlyField)
     : undefined;
   const layouts: PdfFieldLayouts = {};
 
@@ -585,7 +585,7 @@ async function populateForm<T extends object>(
 
       const rawValue = spec.fixedValue ?? (data as Record<string, unknown>)[key];
       const val = normalizePdfFieldValue(rawValue, spec.multiline);
-      if (spec.multiline) field.enableMultiline(); else field.disableMultiline();
+      if (spec.multiline || paragraphs?.has(key)) field.enableMultiline(); else field.disableMultiline();
       // Arayüz karakter sayısını kilitlemez; AcroForm şablonundaki eski sınırı
       // da kaldır ki uzun metin sessizce reddedilmesin.
       field.acroField.dict.delete(PDFName.of("MaxLen"));
@@ -627,7 +627,9 @@ async function populateForm<T extends object>(
             color: rgb(1, 1, 1), borderColor: undefined, textColor: rgb(0, 0, 0),
             font: useFont.name, fontSize: size,
             textLines: lines.map((line, index) => ({
-              encoded: useFont.encodeText(line), x: 1.5, y: spec.baseline - rect.y + lift - index * step,
+              encoded: useFont.encodeText(line),
+              x: spec.q === 1 ? (rect.width - useFont.widthOfTextAtSize(line, size)) / 2 : 1.5,
+              y: spec.baseline - rect.y + lift - index * step,
             })),
           });
           recordLayout(measurePdfAppearance(operations, metrics, rect, 0.1));
