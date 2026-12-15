@@ -192,7 +192,13 @@ kuralları) yalnız `.glass-card` ve `.glass-panel` sızıntısını gösterdi; 
 engellendi. Diğer tüm sınıflarda çakışma yok.
 
 Parite testi artık bir npm kapısı olarak bağlıdır: `npm run check:ingilizce-parite`
-(`tests/site-audit/english-parity.spec.ts` → masaüstü 1366 + mobil 390).
+(i) `scripts/check-ingilizce-parite.mjs` — kaynaktaki durum sıfırlamalarının portal
+karşılığını **bileşen kapsamı düzeyinde** karşılaştırır (67 desen); kaynak depo yoksa
+SKIP döner, (ii) `tests/site-audit/english-parity.spec.ts` — Playwright kabulü
+(masaüstü 1366 + mobil 390).
+
+Kapının duyarlılığı doğrulandı: düzeltme öncesi sürümle (`8d2496c2`) çalıştırıldığında
+8 eksik sıfırlamayı raporlayıp FAIL veriyor, düzeltmeli sürümde PASS veriyor.
 
 Yan yana ölçüm ekran görüntüleri `_sync15/compare-out/` altındadır
 (`kaynak-*` ve `portal-*` çiftleri aynı akışın kareleridir).
