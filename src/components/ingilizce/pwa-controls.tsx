@@ -15,7 +15,7 @@ export function OfflineBanner() {
       role="status"
       aria-live="polite"
       data-testid="offline-banner"
-      className="shrink-0 border-b border-amber-500/30 bg-amber-500/12 px-3 py-1.5 pt-[calc(0.375rem+env(safe-area-inset-top))] text-center text-xs font-medium text-amber-900 backdrop-blur-md dark:text-amber-200"
+      className="shrink-0 border-b border-amber-500/30 bg-amber-500/15 px-3 py-1.5 pt-[calc(0.375rem+env(safe-area-inset-top))] text-center text-xs font-medium text-amber-900 md:backdrop-blur-md dark:text-amber-200"
     >
       <div className="inline-flex items-center justify-center gap-1.5">
         <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -85,7 +85,7 @@ export function PWAInstallButton({
             role="dialog"
             aria-modal="true"
             aria-label="iPhone veya iPad kurulum rehberi"
-            className="fixed inset-0 z-[140] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+            className="fixed inset-0 z-[140] flex items-center justify-center bg-black/55 p-4 md:bg-black/50 md:backdrop-blur-xs"
             onClick={() => setShowIOSGuide(false)}
           >
             <div
@@ -119,3 +119,4 @@ export function PWAInstallButton({
 
   return null;
 }
+

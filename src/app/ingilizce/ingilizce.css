@@ -67,12 +67,17 @@ html.dark body:has([data-english-studio]) {
   --dial-glow: rgba(15, 118, 110, 0.22);
   --deck-card-bg: #ffffff;
   --deck-card-back-bg: #f1f1ee;
-  --glass-blur-card: 16px;
-  --glass-blur-control: 12px;
-  --glass-blur-dock: 18px;
-  --glass-blur-sheet: 20px;
+  --glass-blur-dock: 14px;
+  --glass-blur-sheet: 16px;
 }
-
+@media (max-width: 1024px), (hover: none) and (pointer: coarse) {
+  .ingilizce-scope {
+    --glass-shadow: 0 1px 2px rgba(17, 19, 21, 0.045),
+      0 6px 18px -12px rgba(17, 19, 21, 0.08);
+    --glass-shadow-float: 0 12px 28px -12px rgba(17, 19, 21, 0.14),
+      0 2px 8px -2px rgba(17, 19, 21, 0.06);
+  }
+}
 .dark .ingilizce-scope {
 
   --site-bg: #09090b;
@@ -124,12 +129,22 @@ html.dark body:has([data-english-studio]) {
   --deck-card-bg: #141418;
   --deck-card-back-bg: #0f0f12;
 }
+@media (max-width: 1024px), (hover: none) and (pointer: coarse) {
+  .dark .ingilizce-scope {
+    --glass-bg: #131317;
+    --glass-bg-strong: rgba(16, 16, 20, 0.96);
+    --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.35),
+      0 10px 24px -14px rgba(0, 0, 0, 0.62);
+    --glass-shadow-float: 0 16px 36px -14px rgba(0, 0, 0, 0.78),
+      0 3px 10px -3px rgba(0, 0, 0, 0.5);
+  }
+}
 /* Clean architectural canvas surface (no muddy yellow/amber fog) */
 .ingilizce-scope .app-atmosphere {
 
   background-color: var(--background);
 }
-/* Primary frosted glass card with specular top edge */
+/* Primary architectural card with specular top edge (zero redundant backdrop-filter over solid canvas) */
 .ingilizce-scope .glass-card {
 
   background-color: var(--glass-bg);
@@ -137,8 +152,7 @@ html.dark body:has([data-english-studio]) {
   box-shadow:
     inset 0 1px 0 var(--glass-highlight),
     var(--glass-shadow);
-  backdrop-filter: blur(var(--glass-blur-card)) saturate(155%);
-  -webkit-backdrop-filter: blur(var(--glass-blur-card)) saturate(155%);
+  contain: layout style paint;
 }
 /* Solid opaque physical flashcard surface (prevents stacked cards bleeding through & isolates paint) */
 .ingilizce-scope .study-deck-card {
@@ -182,20 +196,18 @@ html.dark body:has([data-english-studio]) {
   border: 1px solid var(--glass-border);
   box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.04);
 }
-/* Circular / soft-corner interactive glass button */
+/* Circular / soft-corner interactive control (GPU-friendly crisp bevel, no per-button blur stall) */
 .ingilizce-scope .glass-control {
 
   background-color: var(--glass-control-bg);
   border: 1px solid var(--glass-border);
   box-shadow:
     inset 0 1px 0 var(--glass-highlight),
-    0 4px 14px -6px rgba(0, 0, 0, 0.16);
-  backdrop-filter: blur(var(--glass-blur-control)) saturate(145%);
-  -webkit-backdrop-filter: blur(var(--glass-blur-control)) saturate(145%);
+    0 3px 10px -5px rgba(0, 0, 0, 0.14);
   transition:
-    background-color 180ms ease,
-    border-color 180ms ease,
-    color 180ms ease;
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
 }
 @media (hover: hover) and (pointer: fine) {
   .ingilizce-scope .glass-control:hover {
@@ -204,7 +216,7 @@ html.dark body:has([data-english-studio]) {
     border-color: var(--glass-border-strong);
   }
 }
-/* Floating bottom dock (Runmo pill dock) */
+/* Floating bottom dock (Runmo pill dock) — frosted blur on desktop, crisp high-opacity surface on touch/mobile */
 .ingilizce-scope .glass-dock {
 
   background-color: var(--glass-bg-strong);
@@ -212,10 +224,8 @@ html.dark body:has([data-english-studio]) {
   box-shadow:
     inset 0 1px 0 var(--glass-highlight),
     var(--glass-shadow-float);
-  backdrop-filter: blur(var(--glass-blur-dock)) saturate(165%);
-  -webkit-backdrop-filter: blur(var(--glass-blur-dock)) saturate(165%);
 }
-/* Bottom sheet & popover frosted surface (also supports root portaled .ingilizce-scope.glass-sheet) */
+/* Bottom sheet & popover surface */
 .ingilizce-scope .glass-sheet, .ingilizce-scope.glass-sheet {
 
   background-color: var(--glass-bg-strong);
@@ -223,8 +233,16 @@ html.dark body:has([data-english-studio]) {
   box-shadow:
     inset 0 1px 0 var(--glass-highlight),
     var(--glass-shadow-float);
-  backdrop-filter: blur(var(--glass-blur-sheet)) saturate(165%);
-  -webkit-backdrop-filter: blur(var(--glass-blur-sheet)) saturate(165%);
+}
+@media (min-width: 1025px) and (hover: hover) and (pointer: fine) {
+  .ingilizce-scope .glass-dock {
+    backdrop-filter: blur(var(--glass-blur-dock)) saturate(145%);
+    -webkit-backdrop-filter: blur(var(--glass-blur-dock)) saturate(145%);
+  }
+  .ingilizce-scope .glass-sheet, .ingilizce-scope.glass-sheet {
+    backdrop-filter: blur(var(--glass-blur-sheet)) saturate(145%);
+    -webkit-backdrop-filter: blur(var(--glass-blur-sheet)) saturate(145%);
+  }
 }
 /* High-FPS virtualized scroll surface (avoids multi-hundred-thousand-px backdrop-filter GPU stalls) */
 .ingilizce-scope .virtual-list-surface {
@@ -351,6 +369,8 @@ html.dark body:has([data-english-studio]) {
 
   scrollbar-width: thin;
   scrollbar-color: rgba(128, 128, 128, 0.26) transparent;
+  -webkit-overflow-scrolling: touch;
+  contain: layout style;
 }
 .ingilizce-scope .app-scroll::-webkit-scrollbar {
 
@@ -376,6 +396,11 @@ html.dark body:has([data-english-studio]) {
   width: 0;
   height: 0;
 }
+/* Off-screen list section paint/layout skipping for 60fps mobile scroll */
+.ingilizce-scope .cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 340px;
+}
 /* Native mobil dokunma hissi ve çentik/jest çubuğu güvenli alan desteği */
 .ingilizce-scope button,
 .ingilizce-scope [role="button"],
@@ -393,19 +418,12 @@ html.dark body:has([data-english-studio]) {
 
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+/* Crisp opaque-tinted mobile tab bar (zero per-frame scroll-behind backdrop-filter GPU readback) */
 .ingilizce-scope .mobile-tab-bar {
-
-  background: color-mix(in srgb, var(--site-bg) 88%, transparent);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  background: color-mix(in srgb, var(--site-bg) 95%, var(--site-surface));
   border-top: 1px solid var(--site-border);
-}
-@media (max-width: 1024px) {
-  .ingilizce-scope .mobile-tab-bar {
-
-    backdrop-filter: blur(12px) saturate(125%);
-    -webkit-backdrop-filter: blur(12px) saturate(125%);
-  }
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  contain: layout style paint;
 }
 .ingilizce-scope .no-scrollbar {
 
@@ -463,3 +481,4 @@ html.dark body:has([data-english-studio]) {
 .ingilizce-scope textarea {
   -webkit-tap-highlight-color: transparent;
 }
+

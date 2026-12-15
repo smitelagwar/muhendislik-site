@@ -43,6 +43,7 @@ import {
   GrammarPracticePanel,
   type PracticeQueueItem,
 } from "./grammar-practice-panel";
+import { RepeatSentenceButton } from "./grammar-speak-context";
 import { SpeakButton } from "./speak-button";
 
 export interface GrammarLessonScreenProps {
@@ -477,13 +478,22 @@ export const GrammarLessonScreen = memo(function GrammarLessonScreen({
                               {activeFormula.exampleTr}
                             </p>
                           </div>
-                          <SpeakButton
-                            text={activeFormula.exampleEn}
-                            accent={settings.accent}
-                            rate={settings.rate}
-                            size="sm"
-                            testId="grammar-formula-speak"
-                          />
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <SpeakButton
+                              text={activeFormula.exampleEn}
+                              accent={settings.accent}
+                              rate={settings.rate}
+                              size="sm"
+                              testId="grammar-formula-speak"
+                            />
+                            <RepeatSentenceButton
+                              text={activeFormula.exampleEn}
+                              tr={activeFormula.exampleTr}
+                              contextLabel={`${unit.level} · ${activeFormula.label}`}
+                              size="sm"
+                              testId="grammar-formula-repeat"
+                            />
+                          </div>
                         </div>
                       </div>
                     ) : null}
@@ -528,13 +538,23 @@ export const GrammarLessonScreen = memo(function GrammarLessonScreen({
                               ) : null}
                             </div>
 
-                            <SpeakButton
-                              text={ex.en}
-                              accent={settings.accent}
-                              rate={settings.rate}
-                              size="sm"
-                              testId={`grammar-example-speak-${idx}`}
-                            />
+                            <div className="flex shrink-0 items-center gap-0.5">
+                              <SpeakButton
+                                text={ex.en}
+                                accent={settings.accent}
+                                rate={settings.rate}
+                                size="sm"
+                                testId={`grammar-example-speak-${idx}`}
+                              />
+                              <RepeatSentenceButton
+                                text={ex.en}
+                                tr={ex.tr}
+                                highlight={ex.highlight}
+                                contextLabel={`${unit.level} · ${ex.context}`}
+                                size="sm"
+                                testId={`grammar-example-repeat-${idx}`}
+                              />
+                            </div>
                           </li>
                         ))}
                       </ul>
@@ -572,13 +592,21 @@ export const GrammarLessonScreen = memo(function GrammarLessonScreen({
                                   {pair.leftTr}
                                 </p>
                               </div>
-                              <SpeakButton
-                                text={pair.leftEn}
-                                accent={settings.accent}
-                                rate={settings.rate}
-                                size="sm"
-                                testId={`grammar-pair-left-${idx}`}
-                              />
+                              <div className="flex shrink-0 items-center gap-0.5">
+                                <SpeakButton
+                                  text={pair.leftEn}
+                                  accent={settings.accent}
+                                  rate={settings.rate}
+                                  size="sm"
+                                  testId={`grammar-pair-left-${idx}`}
+                                />
+                                <RepeatSentenceButton
+                                  text={pair.leftEn}
+                                  tr={pair.leftTr}
+                                  contextLabel={pair.title}
+                                  size="sm"
+                                />
+                              </div>
                             </div>
 
                             <div className="flex items-start justify-between gap-2 rounded-xl border border-border bg-secondary/35 p-3.5">
@@ -590,13 +618,21 @@ export const GrammarLessonScreen = memo(function GrammarLessonScreen({
                                   {pair.rightTr}
                                 </p>
                               </div>
-                              <SpeakButton
-                                text={pair.rightEn}
-                                accent={settings.accent}
-                                rate={settings.rate}
-                                size="sm"
-                                testId={`grammar-pair-right-${idx}`}
-                              />
+                              <div className="flex shrink-0 items-center gap-0.5">
+                                <SpeakButton
+                                  text={pair.rightEn}
+                                  accent={settings.accent}
+                                  rate={settings.rate}
+                                  size="sm"
+                                  testId={`grammar-pair-right-${idx}`}
+                                />
+                                <RepeatSentenceButton
+                                  text={pair.rightEn}
+                                  tr={pair.rightTr}
+                                  contextLabel={pair.title}
+                                  size="sm"
+                                />
+                              </div>
                             </div>
                           </div>
 
@@ -662,13 +698,21 @@ export const GrammarLessonScreen = memo(function GrammarLessonScreen({
                                 </p>
                               </div>
 
-                              <SpeakButton
-                                text={trap.right}
-                                accent={settings.accent}
-                                rate={settings.rate}
-                                size="sm"
-                                testId={`grammar-trap-speak-${idx}`}
-                              />
+                              <div className="flex shrink-0 items-center gap-0.5">
+                                <SpeakButton
+                                  text={trap.right}
+                                  accent={settings.accent}
+                                  rate={settings.rate}
+                                  size="sm"
+                                  testId={`grammar-trap-speak-${idx}`}
+                                />
+                                <RepeatSentenceButton
+                                  text={trap.right}
+                                  tr={trap.tr}
+                                  contextLabel={`${unit.level} · Doğru Kullanım`}
+                                  size="sm"
+                                />
+                              </div>
                             </div>
 
                             <p className="rounded-xl bg-secondary/40 px-3.5 py-2.5 text-[13px] leading-relaxed text-muted-foreground">
@@ -712,13 +756,22 @@ export const GrammarLessonScreen = memo(function GrammarLessonScreen({
                                   {c.tr}
                                 </p>
                               </div>
-                              <SpeakButton
-                                text={c.en}
-                                accent={settings.accent}
-                                rate={settings.rate}
-                                size="sm"
-                                testId={`grammar-corpus-speak-${idx}`}
-                              />
+                              <div className="flex shrink-0 items-center gap-0.5">
+                                <SpeakButton
+                                  text={c.en}
+                                  accent={settings.accent}
+                                  rate={settings.rate}
+                                  size="sm"
+                                  testId={`grammar-corpus-speak-${idx}`}
+                                />
+                                <RepeatSentenceButton
+                                  text={c.en}
+                                  tr={c.tr}
+                                  highlight={c.matchedSpan}
+                                  contextLabel={`${c.track} · ${c.word}`}
+                                  size="sm"
+                                />
+                              </div>
                             </li>
                           ))}
                         </ul>
@@ -889,3 +942,4 @@ export const GrammarLessonScreen = memo(function GrammarLessonScreen({
     </div>
   );
 });
+

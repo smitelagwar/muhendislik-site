@@ -1,9 +1,14 @@
 "use client";
 
-import { BookOpen, Ear, Lightbulb, Repeat2 } from "lucide-react";
+import { AlertTriangle, BookOpen, Ear, Lightbulb, Repeat2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export type GrammarInsightVariant = "nuance" | "rule" | "ear" | "transform";
+export type GrammarInsightVariant =
+  | "nuance"
+  | "rule"
+  | "ear"
+  | "transform"
+  | "trap";
 
 interface GrammarInsightCalloutProps {
   label?: string;
@@ -59,6 +64,15 @@ const VARIANT_CONFIG: Record<
     labelClass: "text-sky-900 dark:text-sky-300",
     Icon: Repeat2,
   },
+  trap: {
+    defaultLabel: "Yaygın Tuzak",
+    containerClass:
+      "border-rose-500/25 bg-rose-500/[0.06] dark:border-rose-400/22 dark:bg-rose-400/[0.08]",
+    iconWrapClass:
+      "bg-rose-500/15 text-rose-800 dark:bg-rose-400/18 dark:text-rose-300",
+    labelClass: "text-rose-900 dark:text-rose-300",
+    Icon: AlertTriangle,
+  },
 };
 
 /**
@@ -98,7 +112,7 @@ export function GrammarInsightCallout({
       <div className="min-w-0 flex-1">
         <p
           className={cn(
-            "font-mono text-[11px] font-semibold tracking-[0.04em] uppercase",
+            "text-[12px] font-semibold tracking-[-0.005em]",
             cfg.labelClass
           )}
         >
@@ -119,9 +133,11 @@ export function GrammarInsightCallout({
 export function HighlightedText({
   sentence,
   highlight,
+  tone = "teal",
 }: {
   sentence: string;
   highlight: string;
+  tone?: "teal" | "amber";
 }) {
   const parts = highlight
     .split("...")
@@ -151,6 +167,11 @@ export function HighlightedText({
   if (spans.length === 0) return <>{sentence}</>;
   spans.sort((a, b) => a.start - b.start);
 
+  const markClass =
+    tone === "amber"
+      ? "rounded-md bg-amber-500/16 px-1 py-0.5 font-semibold text-amber-900 dark:bg-amber-400/20 dark:text-amber-200"
+      : "rounded-md bg-teal-600/15 px-1 py-0.5 font-semibold text-teal-800 dark:bg-teal-400/20 dark:text-teal-200";
+
   const nodes: React.ReactNode[] = [];
   let cursor = 0;
   spans.forEach((span, i) => {
@@ -161,10 +182,7 @@ export function HighlightedText({
       );
     }
     nodes.push(
-      <mark
-        key={`h-${i}`}
-        className="rounded-md bg-teal-600/15 px-1 py-0.5 font-semibold text-teal-800 dark:bg-teal-400/20 dark:text-teal-200"
-      >
+      <mark key={`h-${i}`} className={markClass}>
         {sentence.slice(span.start, span.end)}
       </mark>
     );
@@ -175,3 +193,4 @@ export function HighlightedText({
   }
   return <>{nodes}</>;
 }
+

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, startTransition, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import {
   ChevronDown,
@@ -40,6 +40,7 @@ import type {
 } from "@/lib/ingilizce/types";
 import {
   getWordNetworkPreviewCount,
+  isWordNetworkCoreIndexReady,
   type NetworkJumpReason,
 } from "@/lib/ingilizce/word-network";
 import { cn } from "@/lib/utils";
@@ -459,10 +460,53 @@ export const CardFace = memo(function CardFace({
 
   const canShowNetwork = Boolean(onOpenNetworkCard && wordLookup?.bundle);
 
-  const networkPreview = useMemo(() => {
+  const [deferredNetworkPreview, setDeferredNetworkPreview] = useState<{
+    itemId: string;
+    result: { hasFamilyOrPhrases: boolean; quickCount: number };
+  } | null>(null);
+
+  const syncNetworkPreview = useMemo(() => {
     if (!revealed || !canShowNetwork || !wordLookup?.bundle) return null;
+    if (!isWordNetworkCoreIndexReady(wordLookup.bundle)) return null;
     return getWordNetworkPreviewCount(item, wordLookup.bundle);
   }, [canShowNetwork, item, revealed, wordLookup?.bundle]);
+
+  useEffect(() => {
+    if (!revealed || !canShowNetwork || !wordLookup?.bundle) return;
+    if (syncNetworkPreview) return;
+    let cancelled = false;
+    const bundleRef = wordLookup.bundle;
+    const compute = () => {
+      if (cancelled) return;
+      const result = getWordNetworkPreviewCount(item, bundleRef);
+      startTransition(() => {
+        if (!cancelled) {
+          setDeferredNetworkPreview({ itemId: item.id, result });
+        }
+      });
+    };
+    const w = window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const timer = window.setTimeout(() => {
+      if (typeof w.requestIdleCallback === "function") {
+        w.requestIdleCallback(compute, { timeout: 600 });
+      } else {
+        compute();
+      }
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [canShowNetwork, item, revealed, syncNetworkPreview, wordLookup?.bundle]);
+
+  const networkPreview =
+    syncNetworkPreview ??
+    (deferredNetworkPreview?.itemId === item.id
+      ? deferredNetworkPreview.result
+      : null);
 
   const sameDeckById = useMemo(() => {
     if (!sameDeckItems) return null;
@@ -917,7 +961,7 @@ export const CardFace = memo(function CardFace({
                     "relative flex min-h-0 flex-1 flex-col"
                 )}
               >
-                <AnimatePresence mode="popLayout" initial={false}>
+                <AnimatePresence mode="wait" initial={false}>
                   {hasDrillTab && activeTab === "drill" ? (
                     <m.div
                       key="tab-drill"
@@ -1473,3 +1517,4 @@ export const CardFace = memo(function CardFace({
     </LayoutGroup>
   );
 });
+

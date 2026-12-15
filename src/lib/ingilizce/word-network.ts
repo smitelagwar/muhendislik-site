@@ -2482,6 +2482,107 @@ export function getWordNetwork(
   };
 }
 
+export interface SerializedWordNetworkCoreIndex {
+  byHeadword: [string, number[]][];
+  phrasesByWord: [string, number[]][];
+  familyAdjacency: [string, string[]][];
+}
+
+export function isWordNetworkCoreIndexReady(bundle: LexiconBundle): boolean {
+  return coreIndexCache.has(bundle);
+}
+
+export function warmWordNetworkCoreIndex(bundle: LexiconBundle): void {
+  if (!coreIndexCache.has(bundle)) {
+    buildCoreIndex(bundle);
+  }
+}
+
+/**
+ * Web Worker üzerinde çalışan çekirdek kelime ağı derleyicisi.
+ * LexiconItem referanslarını kompakt tamsayı indekslerine çevirir;
+ * ana iş parçacığı regex/kök analizi yapmadan ~3ms'de hidrate eder.
+ */
+export function serializeWordNetworkCoreIndex(
+  bundle: LexiconBundle
+): SerializedWordNetworkCoreIndex {
+  const core = buildCoreIndex(bundle);
+  const indexById = new Map<string, number>();
+  for (let i = 0; i < bundle.items.length; i += 1) {
+    indexById.set(bundle.items[i].id, i);
+  }
+
+  const byHeadword: [string, number[]][] = [];
+  for (const [key, list] of core.byHeadword.entries()) {
+    const idxs = new Array<number>(list.length);
+    for (let i = 0; i < list.length; i += 1) {
+      idxs[i] = indexById.get(list[i].id) ?? 0;
+    }
+    byHeadword.push([key, idxs]);
+  }
+
+  const phrasesByWord: [string, number[]][] = [];
+  for (const [key, list] of core.phrasesByWord.entries()) {
+    const idxs = new Array<number>(list.length);
+    for (let i = 0; i < list.length; i += 1) {
+      idxs[i] = indexById.get(list[i].id) ?? 0;
+    }
+    phrasesByWord.push([key, idxs]);
+  }
+
+  const familyAdjacency: [string, string[]][] = [];
+  for (const [key, set] of core.familyAdjacency.entries()) {
+    familyAdjacency.push([key, Array.from(set)]);
+  }
+
+  return { byHeadword, phrasesByWord, familyAdjacency };
+}
+
+export function hydrateWordNetworkCoreIndex(
+  bundle: LexiconBundle,
+  serialized: SerializedWordNetworkCoreIndex
+): void {
+  if (coreIndexCache.has(bundle)) return;
+  const items = bundle.items;
+  const byId = new Map<string, LexiconItem>();
+  for (let i = 0; i < items.length; i += 1) {
+    byId.set(items[i].id, items[i]);
+  }
+
+  const byHeadword = new Map<string, LexiconItem[]>();
+  for (let i = 0; i < serialized.byHeadword.length; i += 1) {
+    const [key, idxs] = serialized.byHeadword[i];
+    const list = new Array<LexiconItem>(idxs.length);
+    for (let j = 0; j < idxs.length; j += 1) {
+      list[j] = items[idxs[j]];
+    }
+    byHeadword.set(key, list);
+  }
+
+  const phrasesByWord = new Map<string, LexiconItem[]>();
+  for (let i = 0; i < serialized.phrasesByWord.length; i += 1) {
+    const [key, idxs] = serialized.phrasesByWord[i];
+    const list = new Array<LexiconItem>(idxs.length);
+    for (let j = 0; j < idxs.length; j += 1) {
+      list[j] = items[idxs[j]];
+    }
+    phrasesByWord.set(key, list);
+  }
+
+  const familyAdjacency = new Map<string, Set<string>>();
+  for (let i = 0; i < serialized.familyAdjacency.length; i += 1) {
+    const [key, neighbors] = serialized.familyAdjacency[i];
+    familyAdjacency.set(key, new Set(neighbors));
+  }
+
+  coreIndexCache.set(bundle, {
+    byId,
+    byHeadword,
+    phrasesByWord,
+    familyAdjacency,
+  });
+}
+
 /**
  * Kartın yalnızca çekirdek ağ özetini (aile + kalıp sayısı) 0 ms'ye yakın maliyetle döndürür;
  * cümle ters dizinini henüz kurmadan tetikleyici düğmenin görünürlüğünü belirler.
@@ -2747,3 +2848,4 @@ export function warmWordNetworkIndex(bundle: LexiconBundle): void {
   buildCoreIndex(bundle);
   buildContextIndex(bundle);
 }
+

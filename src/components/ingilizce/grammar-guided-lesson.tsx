@@ -34,6 +34,7 @@ import { EASE_OUT_EXPO, SPRING_BUTTON } from "@/lib/ingilizce/motion-presets";
 import { stopSpeech } from "@/lib/ingilizce/speech";
 import type { EnglishSettings } from "@/lib/ingilizce/types";
 import { cn } from "@/lib/utils";
+import { RepeatSentenceButton } from "./grammar-speak-context";
 import { SpeakButton } from "./speak-button";
 
 export interface GrammarGuidedLessonProps {
@@ -340,13 +341,23 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                           </p>
                         ) : null}
                       </div>
-                      <SpeakButton
-                        text={plan.logicExample.en}
-                        accent={settings.accent}
-                        rate={settings.rate}
-                        size="sm"
-                        testId="grammar-guided-logic-speak"
-                      />
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <SpeakButton
+                          text={plan.logicExample.en}
+                          accent={settings.accent}
+                          rate={settings.rate}
+                          size="sm"
+                          testId="grammar-guided-logic-speak"
+                        />
+                        <RepeatSentenceButton
+                          text={plan.logicExample.en}
+                          tr={plan.logicExample.tr}
+                          highlight={plan.logicExample.highlight}
+                          contextLabel={`${unit.level} · ${plan.logicExample.context}`}
+                          size="sm"
+                          testId="grammar-guided-logic-repeat"
+                        />
+                      </div>
                     </div>
                   ) : null}
                 </div>
@@ -428,13 +439,22 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                               {activeFormula.exampleTr}
                             </p>
                           </div>
-                          <SpeakButton
-                            text={activeFormula.exampleEn}
-                            accent={settings.accent}
-                            rate={settings.rate}
-                            size="sm"
-                            testId="grammar-formula-speak"
-                          />
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <SpeakButton
+                              text={activeFormula.exampleEn}
+                              accent={settings.accent}
+                              rate={settings.rate}
+                              size="sm"
+                              testId="grammar-formula-speak"
+                            />
+                            <RepeatSentenceButton
+                              text={activeFormula.exampleEn}
+                              tr={activeFormula.exampleTr}
+                              contextLabel={`${unit.level} · ${activeFormula.label}`}
+                              size="sm"
+                              testId="grammar-formula-repeat"
+                            />
+                          </div>
                         </div>
                       </>
                     ) : null}
@@ -471,13 +491,23 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                                   </p>
                                 ) : null}
                               </div>
-                              <SpeakButton
-                                text={ex.en}
-                                accent={settings.accent}
-                                rate={settings.rate}
-                                size="sm"
-                                testId={`grammar-guided-formula-ex-speak-${idx}`}
-                              />
+                              <div className="flex shrink-0 items-center gap-0.5">
+                                <SpeakButton
+                                  text={ex.en}
+                                  accent={settings.accent}
+                                  rate={settings.rate}
+                                  size="sm"
+                                  testId={`grammar-guided-formula-ex-speak-${idx}`}
+                                />
+                                <RepeatSentenceButton
+                                  text={ex.en}
+                                  tr={ex.tr}
+                                  highlight={ex.highlight}
+                                  contextLabel={`${unit.level} · ${ex.context}`}
+                                  size="sm"
+                                  testId={`grammar-guided-formula-ex-repeat-${idx}`}
+                                />
+                              </div>
                             </li>
                           ))}
                         </ul>
@@ -520,13 +550,23 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                               </p>
                             ) : null}
                           </div>
-                          <SpeakButton
-                            text={ex.en}
-                            accent={settings.accent}
-                            rate={settings.rate}
-                            size="sm"
-                            testId={`grammar-guided-core-speak-${idx}`}
-                          />
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <SpeakButton
+                              text={ex.en}
+                              accent={settings.accent}
+                              rate={settings.rate}
+                              size="sm"
+                              testId={`grammar-guided-core-speak-${idx}`}
+                            />
+                            <RepeatSentenceButton
+                              text={ex.en}
+                              tr={ex.tr}
+                              highlight={ex.highlight}
+                              contextLabel={`${unit.level} · ${ex.context}`}
+                              size="sm"
+                              testId={`grammar-guided-core-repeat-${idx}`}
+                            />
+                          </div>
                         </li>
                       ))}
                     </ul>
@@ -600,12 +640,21 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                                           </p>
                                         ) : null}
                                       </div>
-                                      <SpeakButton
-                                        text={ex.en}
-                                        accent={settings.accent}
-                                        rate={settings.rate}
-                                        size="sm"
-                                      />
+                                      <div className="flex shrink-0 items-center gap-0.5">
+                                        <SpeakButton
+                                          text={ex.en}
+                                          accent={settings.accent}
+                                          rate={settings.rate}
+                                          size="sm"
+                                        />
+                                        <RepeatSentenceButton
+                                          text={ex.en}
+                                          tr={ex.tr}
+                                          highlight={ex.highlight}
+                                          contextLabel={`${unit.level} · ${ex.context}`}
+                                          size="sm"
+                                        />
+                                      </div>
                                     </li>
                                   ))}
                                 </ul>
@@ -640,12 +689,21 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                                             {c.tr}
                                           </p>
                                         </div>
-                                        <SpeakButton
-                                          text={c.en}
-                                          accent={settings.accent}
-                                          rate={settings.rate}
-                                          size="sm"
-                                        />
+                                        <div className="flex shrink-0 items-center gap-0.5">
+                                          <SpeakButton
+                                            text={c.en}
+                                            accent={settings.accent}
+                                            rate={settings.rate}
+                                            size="sm"
+                                          />
+                                          <RepeatSentenceButton
+                                            text={c.en}
+                                            tr={c.tr}
+                                            highlight={c.matchedSpan}
+                                            contextLabel={`${c.track} · ${c.word}`}
+                                            size="sm"
+                                          />
+                                        </div>
                                       </li>
                                     ))}
                                   </ul>
@@ -682,12 +740,20 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                               {pair.leftTr}
                             </p>
                           </div>
-                          <SpeakButton
-                            text={pair.leftEn}
-                            accent={settings.accent}
-                            rate={settings.rate}
-                            size="sm"
-                          />
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <SpeakButton
+                              text={pair.leftEn}
+                              accent={settings.accent}
+                              rate={settings.rate}
+                              size="sm"
+                            />
+                            <RepeatSentenceButton
+                              text={pair.leftEn}
+                              tr={pair.leftTr}
+                              contextLabel={pair.title}
+                              size="sm"
+                            />
+                          </div>
                         </div>
 
                         <div className="flex items-start justify-between gap-2 rounded-xl border border-border bg-secondary/35 p-3.5">
@@ -699,12 +765,20 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                               {pair.rightTr}
                             </p>
                           </div>
-                          <SpeakButton
-                            text={pair.rightEn}
-                            accent={settings.accent}
-                            rate={settings.rate}
-                            size="sm"
-                          />
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <SpeakButton
+                              text={pair.rightEn}
+                              accent={settings.accent}
+                              rate={settings.rate}
+                              size="sm"
+                            />
+                            <RepeatSentenceButton
+                              text={pair.rightEn}
+                              tr={pair.rightTr}
+                              contextLabel={pair.title}
+                              size="sm"
+                            />
+                          </div>
                         </div>
                       </div>
 
@@ -929,7 +1003,7 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
       </div>
 
       {/* Sabit Alt Rehber Çubuğu (Başparmak Erişiminde) */}
-      <div className="shrink-0 border-t border-border/70 bg-background/85 px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:px-6">
+      <div className="shrink-0 border-t border-border/70 bg-background/95 px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:bg-background/85 md:backdrop-blur-md sm:px-6">
         <div className="mx-auto flex w-full max-w-[680px] items-center justify-between gap-3">
           {!isFirstStep ? (
             <m.button
@@ -982,3 +1056,4 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
     </div>
   );
 });
+

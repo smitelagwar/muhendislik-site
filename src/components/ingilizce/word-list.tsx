@@ -89,10 +89,10 @@ const SwipeableWordRow = memo(function SwipeableWordRow({
   onOpen,
   onSwipeMark,
 }: SwipeableWordRowProps) {
-  const [offsetX, setOffsetX] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
+  const [swipeDir, setSwipeDir] = useState<-1 | 0 | 1>(0);
   const [readyDir, setReadyDir] = useState<-1 | 0 | 1>(0);
 
+  const btnRef = useRef<HTMLButtonElement | null>(null);
   const gestureRef = useRef<{
     startX: number;
     startY: number;
@@ -103,8 +103,19 @@ const SwipeableWordRow = memo(function SwipeableWordRow({
     cancelled: boolean;
     moved: boolean;
     wasReady: boolean;
+    currentDir: -1 | 0 | 1;
   } | null>(null);
   const suppressNextClickRef = useRef(false);
+
+  const applyRowTransform = useCallback((offsetX: number, dragging: boolean) => {
+    const el = btnRef.current;
+    if (!el) return;
+    el.style.transition = dragging
+      ? "none"
+      : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)";
+    el.style.transform =
+      offsetX !== 0 ? `translate3d(${offsetX}px, 0, 0)` : "";
+  }, []);
 
   const handleTouchStart = useCallback((event: ReactTouchEvent) => {
     if (event.touches.length !== 1) return;
@@ -120,6 +131,7 @@ const SwipeableWordRow = memo(function SwipeableWordRow({
       cancelled: false,
       moved: false,
       wasReady: false,
+      currentDir: 0,
     };
   }, []);
 
@@ -140,8 +152,9 @@ const SwipeableWordRow = memo(function SwipeableWordRow({
       if (result.cancelled) {
         g.cancelled = true;
         if (g.locked) {
-          setIsDragging(false);
-          setOffsetX(0);
+          applyRowTransform(0, false);
+          g.currentDir = 0;
+          setSwipeDir(0);
           setReadyDir(0);
         }
         return;
@@ -157,18 +170,26 @@ const SwipeableWordRow = memo(function SwipeableWordRow({
       g.locked = true;
       g.moved = true;
 
+      // Direct GPU transform mutation (0 React re-renders during drag)
+      applyRowTransform(result.offsetX, true);
+
+      const nextDir: -1 | 0 | 1 =
+        result.offsetX > 0 ? 1 : result.offsetX < 0 ? -1 : 0;
+      if (nextDir !== g.currentDir) {
+        g.currentDir = nextDir;
+        setSwipeDir(nextDir);
+      }
+
       if (result.ready && !g.wasReady) {
         g.wasReady = true;
         triggerHaptic("tap", hapticsEnabled);
+        setReadyDir(result.direction);
       } else if (!result.ready && g.wasReady) {
         g.wasReady = false;
+        setReadyDir(0);
       }
-
-      setIsDragging(true);
-      setOffsetX(result.offsetX);
-      setReadyDir(result.ready ? result.direction : 0);
     },
-    [hapticsEnabled]
+    [applyRowTransform, hapticsEnabled]
   );
 
   const finishTouch = useCallback(
@@ -199,11 +220,11 @@ const SwipeableWordRow = memo(function SwipeableWordRow({
         }
       }
 
-      setIsDragging(false);
-      setOffsetX(0);
+      applyRowTransform(0, false);
+      setSwipeDir(0);
       setReadyDir(0);
     },
-    [hapticsEnabled, item.id, onSwipeMark]
+    [applyRowTransform, hapticsEnabled, item.id, onSwipeMark]
   );
 
   const handleClick = useCallback(() => {
@@ -215,8 +236,8 @@ const SwipeableWordRow = memo(function SwipeableWordRow({
     onOpen(item);
   }, [hapticsEnabled, item, onOpen]);
 
-  const showUnderlay = offsetX !== 0;
-  const isRightReveal = offsetX > 0;
+  const showUnderlay = swipeDir !== 0;
+  const isRightReveal = swipeDir > 0;
 
   return (
     <div
@@ -265,6 +286,7 @@ const SwipeableWordRow = memo(function SwipeableWordRow({
 
       {/* Ön yüz satır */}
       <button
+        ref={btnRef}
         type="button"
         data-testid="word-list-row"
         data-item-id={item.id}
@@ -274,13 +296,6 @@ const SwipeableWordRow = memo(function SwipeableWordRow({
         onTouchMove={handleTouchMove}
         onTouchEnd={() => finishTouch(true)}
         onTouchCancel={() => finishTouch(false)}
-        style={{
-          transform:
-            offsetX !== 0 ? `translate3d(${offsetX}px, 0, 0)` : undefined,
-          transition: isDragging
-            ? "none"
-            : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
-        }}
         className={cn(
           "relative flex h-full w-full items-center justify-between gap-3 px-4 text-left touch-pan-y select-none transition-colors hover:bg-muted/50 focus-visible:bg-muted/60 focus-visible:outline-none",
           showUnderlay && "bg-card"
@@ -309,6 +324,80 @@ const SwipeableWordRow = memo(function SwipeableWordRow({
           )}
         />
       </button>
+    </div>
+  );
+});
+
+interface VirtualizedWordRowsProps {
+  items: readonly LexiconItem[];
+  progress: Record<string, ProgressRecord>;
+  hapticsEnabled: boolean;
+  isMobileViewport: boolean;
+  resetScrollKey: string;
+  onOpenRow: (item: LexiconItem) => void;
+  onMarkItem: (id: string, status: RowSwipeMarkAction) => void;
+}
+
+const VirtualizedWordRows = memo(function VirtualizedWordRows({
+  items,
+  progress,
+  hapticsEnabled,
+  isMobileViewport,
+  resetScrollKey,
+  onOpenRow,
+  onMarkItem,
+}: VirtualizedWordRowsProps) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  // Portal adaptörü: portal lint yapılandırmasında incompatible-library kuralı
+  // etkin değil; kaynaktaki eslint-disable yönergesi kullanılmaz (unused directive).
+  const virtualizer = useVirtualizer({
+    count: items.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 56,
+    overscan: isMobileViewport ? 5 : 9,
+  });
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [resetScrollKey]);
+
+  return (
+    <div
+      ref={scrollRef}
+      data-testid="word-list-scroll"
+      className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-6"
+    >
+      <div className="mx-auto w-full max-w-[680px]">
+        {items.length === 0 ? (
+          <div className="py-16 text-center text-sm text-muted-foreground">
+            Eşleşen kelime bulunamadı.
+          </div>
+        ) : (
+          <div
+            className="virtual-list-surface relative w-full overflow-hidden rounded-[26px]"
+            style={{ height: `${virtualizer.getTotalSize()}px` }}
+          >
+            {virtualizer.getVirtualItems().map((vRow) => {
+              const item = items[vRow.index];
+              const itemStatus = progress[item.id]?.status ?? "none";
+
+              return (
+                <SwipeableWordRow
+                  key={item.id}
+                  item={item}
+                  itemStatus={itemStatus}
+                  top={vRow.start}
+                  height={vRow.size}
+                  hapticsEnabled={hapticsEnabled}
+                  onOpen={onOpenRow}
+                  onSwipeMark={onMarkItem}
+                />
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 });
@@ -430,8 +519,6 @@ export const WordList = memo(function WordList({
     return getTrackItems(bundle, selectedTrack);
   }, [bundle, selectedTrack]);
 
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-
   const deferredQuery = useDeferredValue(query);
 
   const filtered = useMemo(
@@ -439,17 +526,7 @@ export const WordList = memo(function WordList({
     [bundle, deck, deferredQuery, progress, status]
   );
 
-  const virtualizer = useVirtualizer({
-    count: filtered.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => 56,
-    overscan: 10,
-  });
-
-  // Filtre değişince listenin en üstüne dön
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ top: 0 });
-  }, [deck, status, query]);
+  const resetScrollKey = `${deck}|${status}|${query}`;
 
   // Seçili kart paneli: keşifteyken ESC bir adım geri döner, kökteyken paneli kapatır
   useEffect(() => {
@@ -615,43 +692,16 @@ export const WordList = memo(function WordList({
         </div>
       </div>
 
-      {/* Sanallaştırılmış liste (sağa/sola kaydırarak hızlı işaretleme destekli) */}
-      <div
-        ref={scrollRef}
-        data-testid="word-list-scroll"
-        className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-6"
-      >
-        <div className="mx-auto w-full max-w-[680px]">
-          {filtered.length === 0 ? (
-            <div className="py-16 text-center text-sm text-muted-foreground">
-              Eşleşen kelime bulunamadı.
-            </div>
-          ) : (
-            <div
-              className="virtual-list-surface relative w-full overflow-hidden rounded-[26px]"
-              style={{ height: `${virtualizer.getTotalSize()}px` }}
-            >
-              {virtualizer.getVirtualItems().map((vRow) => {
-                const item = filtered[vRow.index];
-                const itemStatus = progress[item.id]?.status ?? "none";
-
-                return (
-                  <SwipeableWordRow
-                    key={item.id}
-                    item={item}
-                    itemStatus={itemStatus}
-                    top={vRow.start}
-                    height={vRow.size}
-                    hapticsEnabled={settings.haptics}
-                    onOpen={handleOpenRow}
-                    onSwipeMark={onMarkItem}
-                  />
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </div>
+      {/* Sanallaştırılmış liste (header ve filtrelerden izole, 60fps mobil kaydırma) */}
+      <VirtualizedWordRows
+        items={filtered}
+        progress={progress}
+        hapticsEnabled={settings.haptics}
+        isMobileViewport={isMobileViewport}
+        resetScrollKey={resetScrollKey}
+        onOpenRow={handleOpenRow}
+        onMarkItem={onMarkItem}
+      />
 
       {/* Satıra dokununca alttan açılan animasyonlu kart paneli */}
       <AnimatePresence>
@@ -794,3 +844,4 @@ export const WordList = memo(function WordList({
     </div>
   );
 });
+

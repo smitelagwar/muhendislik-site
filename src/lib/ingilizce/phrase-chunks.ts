@@ -1093,6 +1093,11 @@ function registerCompiledEntry(
 const phraseIndexCache = new WeakMap<LexiconBundle, CompiledPhraseIndex>();
 let fallbackPhraseIndex: CompiledPhraseIndex | null = null;
 
+export function warmPhraseIndex(bundle: LexiconBundle | null): void {
+  if (bundle && phraseIndexCache.has(bundle)) return;
+  buildPhraseIndex(bundle);
+}
+
 function buildPhraseIndex(bundle: LexiconBundle | null): CompiledPhraseIndex {
   if (bundle) {
     const cached = phraseIndexCache.get(bundle);
@@ -1925,3 +1930,4 @@ export function lookupPhraseChunk(
     found: true,
   };
 }
+

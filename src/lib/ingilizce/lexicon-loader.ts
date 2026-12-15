@@ -6,6 +6,10 @@ import type {
   MasteryStatus,
   ProgressRecord,
 } from "./types";
+import {
+  hydrateWordNetworkCoreIndex,
+  type SerializedWordNetworkCoreIndex,
+} from "./word-network";
 
 export interface TrackMeta {
   id: LexiconTrack;
@@ -126,84 +130,25 @@ export function buildSearchIndex(bundle: LexiconBundle): string[] {
 }
 
 export const LEXICON_DATA_REV = "2026-12-08-phrases-v1";
-const LEXICON_BUNDLE_URL = `/data/ingilizce-lexicon.v1.json?rev=${LEXICON_DATA_REV}`;
+const LEXICON_BUNDLE_PATH = "/data/ingilizce-lexicon.v1.json";
+const LEXICON_BUNDLE_URL = `${LEXICON_BUNDLE_PATH}?rev=${LEXICON_DATA_REV}`;
 const LEXICON_CACHE_NAME = "ingilizce-lexicon-v1";
 
 let bundlePromise: Promise<LexiconBundle> | null = null;
 
-interface IdleDeadlineLike {
-  timeRemaining: () => number;
-}
-
-/**
- * 9.452 kayıtlık NFD arama dizinini <=5 ms'lik zaman dilimlerine bölerek
- * yalnızca tarayıcı gerçekten boştayken hazırlar; kart/ekran animasyonlarını
- * hiçbir zaman bloklamaz.
- */
-function scheduleSearchIndexWarmup(bundle: LexiconBundle): void {
-  if (typeof window === "undefined") return;
-  const state = getOrCreateIndexState(bundle);
-  if (state.done || state.scheduled) return;
-  state.scheduled = true;
-
-  const items = bundle.items;
-  const w = window as unknown as {
-    requestIdleCallback?: (
-      cb: (deadline: IdleDeadlineLike) => void
-    ) => number;
-  };
-
-  const SLICE_BUDGET_MS = 5;
-  const BATCH_SIZE = 48;
-
-  const scheduleNext = () => {
-    if (state.done) {
-      state.scheduled = false;
-      return;
-    }
-    if (typeof w.requestIdleCallback === "function") {
-      w.requestIdleCallback(runSlice);
-    } else {
-      window.setTimeout(() => runSlice(undefined), 80);
-    }
-  };
-
-  const runSlice = (deadline?: IdleDeadlineLike) => {
-    if (state.done) {
-      state.scheduled = false;
-      return;
-    }
-    const start =
-      typeof performance !== "undefined" ? performance.now() : Date.now();
-
-    while (state.nextIndex < items.length) {
-      const end = Math.min(items.length, state.nextIndex + BATCH_SIZE);
-      for (let i = state.nextIndex; i < end; i += 1) {
-        state.entries[i] = indexLexiconItem(items[i]);
-      }
-      state.nextIndex = end;
-
-      const elapsed =
-        (typeof performance !== "undefined" ? performance.now() : Date.now()) -
-        start;
-      const remaining = deadline
-        ? deadline.timeRemaining()
-        : SLICE_BUDGET_MS - elapsed;
-      if (elapsed >= SLICE_BUDGET_MS || remaining <= 2) {
-        break;
-      }
-    }
-
-    if (state.nextIndex >= items.length) {
-      state.done = true;
-      state.scheduled = false;
-    } else {
-      scheduleNext();
-    }
-  };
-
-  // İlk açılış geçişinin tamamen bitmesini bekle, ardından sessizce dilimlere başla.
-  window.setTimeout(scheduleNext, 1200);
+function hydrateSearchIndexFromWorker(
+  bundle: LexiconBundle,
+  entries: string[]
+): void {
+  if (!Array.isArray(entries) || entries.length !== bundle.items.length) {
+    return;
+  }
+  searchIndexStateCache.set(bundle, {
+    entries,
+    nextIndex: entries.length,
+    done: true,
+    scheduled: false,
+  });
 }
 
 function validateLexiconBundle(data: unknown): LexiconBundle {
@@ -215,11 +160,7 @@ function validateLexiconBundle(data: unknown): LexiconBundle {
   ) {
     throw new Error("Sözlük verisi beklenen v1 biçiminde değil.");
   }
-  const bundle = data as LexiconBundle;
-  // Açılış animasyonunu ve aktif etkileşimleri bloklamadan 9.452 kayıtlık NFD arama
-  // dizinini küçük boşta (idle) dilimlerle hazırla; erken aramada filterLexicon kalanı anında tamamlar.
-  scheduleSearchIndexWarmup(bundle);
-  return bundle;
+  return data as LexiconBundle;
 }
 
 async function readLexiconFromCache(): Promise<LexiconBundle | null> {
@@ -231,7 +172,7 @@ async function readLexiconFromCache(): Promise<LexiconBundle | null> {
       return validateLexiconBundle(await exact.json());
     }
     // Çevrimdışıysa daha önceki revizyon önbelleği varsa onu kurtar.
-    const fallback = await cache.match("/data/ingilizce-lexicon.v1.json", {
+    const fallback = await cache.match(LEXICON_BUNDLE_PATH, {
       ignoreSearch: true,
     });
     if (fallback && fallback.ok) {
@@ -257,7 +198,7 @@ export async function isLexiconCachedOffline(): Promise<boolean> {
   if (typeof caches === "undefined") return false;
   try {
     const cache = await caches.open(LEXICON_CACHE_NAME);
-    const match = await cache.match("/data/ingilizce-lexicon.v1.json", {
+    const match = await cache.match(LEXICON_BUNDLE_PATH, {
       ignoreSearch: true,
     });
     return Boolean(match && match.ok);
@@ -266,9 +207,130 @@ export async function isLexiconCachedOffline(): Promise<boolean> {
   }
 }
 
+function loadLexiconViaWorker(): Promise<LexiconBundle> | null {
+  if (typeof window === "undefined" || typeof Worker === "undefined") {
+    return null;
+  }
+  try {
+    const worker = new Worker(
+      new URL("./lexicon.worker.ts", import.meta.url),
+      { type: "module" }
+    );
+    const absoluteUrl = new URL(
+      LEXICON_BUNDLE_URL,
+      window.location.href
+    ).toString();
+    const absoluteFallbackPath = new URL(
+      LEXICON_BUNDLE_PATH,
+      window.location.href
+    ).toString();
+
+    return new Promise<LexiconBundle>((resolve, reject) => {
+      let resolvedBundle: LexiconBundle | null = null;
+
+      worker.onmessage = (event: MessageEvent) => {
+        const payload = event.data as
+          | { type: "bundle"; bundle: LexiconBundle }
+          | { type: "wordNetworkCore"; core: SerializedWordNetworkCoreIndex }
+          | { type: "searchIndex"; entries: string[] }
+          | { type: "done" }
+          | { type: "error"; message: string }
+          | undefined;
+
+        if (!payload) return;
+
+        if (payload.type === "bundle") {
+          try {
+            resolvedBundle = validateLexiconBundle(payload.bundle);
+            resolve(resolvedBundle);
+          } catch (err) {
+            worker.terminate();
+            reject(err);
+          }
+          return;
+        }
+
+        if (payload.type === "wordNetworkCore") {
+          if (resolvedBundle) {
+            hydrateWordNetworkCoreIndex(resolvedBundle, payload.core);
+          }
+          return;
+        }
+
+        if (payload.type === "searchIndex") {
+          if (resolvedBundle) {
+            hydrateSearchIndexFromWorker(resolvedBundle, payload.entries);
+          }
+          return;
+        }
+
+        if (payload.type === "done") {
+          worker.terminate();
+          return;
+        }
+
+        if (payload.type === "error") {
+          worker.terminate();
+          if (!resolvedBundle) {
+            reject(new Error(payload.message || "Sözlük verisi yüklenemedi."));
+          }
+        }
+      };
+
+      worker.onerror = () => {
+        worker.terminate();
+        if (!resolvedBundle) {
+          reject(new Error("WORKER_FAILED"));
+        }
+      };
+
+      worker.postMessage({
+        type: "load",
+        url: absoluteUrl,
+        fallbackPath: absoluteFallbackPath,
+        cacheName: LEXICON_CACHE_NAME,
+      });
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function loadLexiconOnMainThread(): Promise<LexiconBundle> {
+  // Önce yerel Cache Storage'da güncel revizyon varsa anında aç.
+  if (typeof caches !== "undefined") {
+    try {
+      const cache = await caches.open(LEXICON_CACHE_NAME);
+      const exact = await cache.match(LEXICON_BUNDLE_URL);
+      if (exact && exact.ok) {
+        return validateLexiconBundle(await exact.json());
+      }
+    } catch {
+      // Ağdan yüklemeye devam et.
+    }
+  }
+
+  try {
+    const res = await fetch(LEXICON_BUNDLE_URL);
+    if (!res.ok) {
+      throw new Error(
+        `Sözlük verisi yüklenemedi (HTTP ${res.status}). Lütfen sayfayı yenileyin.`
+      );
+    }
+    await writeLexiconToCache(res);
+    return validateLexiconBundle(await res.json());
+  } catch (networkErr: unknown) {
+    const cached = await readLexiconFromCache();
+    if (cached) {
+      return cached;
+    }
+    throw networkErr;
+  }
+}
+
 /**
- * /data/ingilizce-lexicon.v1.json sözlüğünü çevrimdışı uyumlu önbellekle yükler
- * ve normalleştirilmiş arama dizinini hazırlar.
+ * /data/ingilizce-lexicon.v1.json sözlüğünü Web Worker üzerinde ana iş parçacığını
+ * hiç kilitlemeden yükler, ayrıştırır ve 9.452 kayıtlık arama dizinini arka planda hazırlar.
  */
 export function loadLexiconBundle(): Promise<LexiconBundle> {
   if (bundlePromise) {
@@ -276,35 +338,22 @@ export function loadLexiconBundle(): Promise<LexiconBundle> {
   }
 
   bundlePromise = (async () => {
-    // Önce yerel Cache Storage'da güncel revizyon varsa anında aç (0 ms & çevrimdışı).
-    if (typeof caches !== "undefined") {
+    const workerAttempt = loadLexiconViaWorker();
+    if (workerAttempt) {
       try {
-        const cache = await caches.open(LEXICON_CACHE_NAME);
-        const exact = await cache.match(LEXICON_BUNDLE_URL);
-        if (exact && exact.ok) {
-          return validateLexiconBundle(await exact.json());
+        return await workerAttempt;
+      } catch (err: unknown) {
+        if (!(err instanceof Error) || err.message !== "WORKER_FAILED") {
+          // Worker ağ/doğrulama hatası döndürdüyse yine de ana iş parçacığı yedeğini dene
+          try {
+            return await loadLexiconOnMainThread();
+          } catch {
+            throw err;
+          }
         }
-      } catch {
-        // Ağdan yüklemeye devam et.
       }
     }
-
-    try {
-      const res = await fetch(LEXICON_BUNDLE_URL);
-      if (!res.ok) {
-        throw new Error(
-          `Sözlük verisi yüklenemedi (HTTP ${res.status}). Lütfen sayfayı yenileyin.`
-        );
-      }
-      await writeLexiconToCache(res);
-      return validateLexiconBundle(await res.json());
-    } catch (networkErr: unknown) {
-      const cached = await readLexiconFromCache();
-      if (cached) {
-        return cached;
-      }
-      throw networkErr;
-    }
+    return await loadLexiconOnMainThread();
   })().catch((err: unknown) => {
     bundlePromise = null;
     throw err;
@@ -360,3 +409,4 @@ export function filterLexicon(
 
   return out;
 }
+

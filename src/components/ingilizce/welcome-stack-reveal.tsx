@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AnimatePresence,
   m,
@@ -62,31 +62,38 @@ const FINISH_ASSETS: Record<
     imgClass: string;
     fallbackBg: string;
     rimShadow: string;
+    backShadow: string;
   }
 > = {
   platinum: {
     src: cardMetalPlatinum,
-    imgClass: "object-[60%_42%] scale-[2.25] brightness-[0.94] contrast-[1.06]",
+    imgClass: "object-[60%_42%] scale-[2.25]",
     fallbackBg:
       "linear-gradient(132deg, #d7d2c8 0%, #86827c 36%, #2c2b2c 72%, #0e0e10 100%)",
     rimShadow:
-      "inset 0 1px 0.5px rgba(255,255,255,0.62), inset 1px 0 0.5px rgba(255,255,255,0.34), inset 0 -1px 1px rgba(0,0,0,0.72), 0 30px 70px -18px rgba(0,0,0,0.92)",
+      "inset 0 1px 0.5px rgba(255,255,255,0.62), inset 1px 0 0.5px rgba(255,255,255,0.34), inset 0 -1px 1px rgba(0,0,0,0.72), 0 22px 44px -14px rgba(0,0,0,0.88)",
+    backShadow:
+      "inset 0 1px 0.5px rgba(255,255,255,0.42), 0 12px 24px -10px rgba(0,0,0,0.72)",
   },
   champagne: {
     src: cardMetalChampagne,
-    imgClass: "object-[52%_50%] scale-[1.85] brightness-[0.92] contrast-[1.05]",
+    imgClass: "object-[52%_50%] scale-[1.85]",
     fallbackBg:
       "linear-gradient(132deg, #d5bca1 0%, #7d6854 38%, #26201c 74%, #0d0c0b 100%)",
     rimShadow:
-      "inset 0 1px 0.5px rgba(255,238,215,0.58), inset 1px 0 0.5px rgba(255,232,202,0.3), inset 0 -1px 1px rgba(0,0,0,0.75), 0 30px 70px -18px rgba(0,0,0,0.92)",
+      "inset 0 1px 0.5px rgba(255,238,215,0.58), inset 1px 0 0.5px rgba(255,232,202,0.3), inset 0 -1px 1px rgba(0,0,0,0.75), 0 22px 44px -14px rgba(0,0,0,0.88)",
+    backShadow:
+      "inset 0 1px 0.5px rgba(255,238,215,0.38), 0 12px 24px -10px rgba(0,0,0,0.72)",
   },
   obsidian: {
     src: cardMetalObsidian,
-    imgClass: "object-[65%_52%] scale-[2.2] brightness-[1.06] contrast-[1.08]",
+    imgClass: "object-[65%_52%] scale-[2.2]",
     fallbackBg:
       "linear-gradient(132deg, #8e949d 0%, #3d4047 36%, #18191d 74%, #09090b 100%)",
     rimShadow:
-      "inset 0 1px 0.5px rgba(236,242,255,0.5), inset 1px 0 0.5px rgba(220,230,248,0.24), inset 0 -1px 1px rgba(0,0,0,0.78), 0 30px 70px -18px rgba(0,0,0,0.94)",
+      "inset 0 1px 0.5px rgba(236,242,255,0.5), inset 1px 0 0.5px rgba(220,230,248,0.24), inset 0 -1px 1px rgba(0,0,0,0.78), 0 22px 44px -14px rgba(0,0,0,0.9)",
+    backShadow:
+      "inset 0 1px 0.5px rgba(236,242,255,0.34), 0 12px 24px -10px rgba(0,0,0,0.74)",
   },
 };
 
@@ -154,15 +161,17 @@ interface MetallicCardFaceProps {
   swipeCueDirection: 1 | -1 | 0;
   swipeCueIntensity: number;
   sheenOffsetPercent?: number;
+  dimOpacity?: number;
   reducedMotion: boolean;
 }
 
-function MetallicCardFace({
+const MetallicCardFace = memo(function MetallicCardFace({
   card,
   isFront,
   swipeCueDirection,
   swipeCueIntensity,
   sheenOffsetPercent = 0,
+  dimOpacity = 0,
   reducedMotion,
 }: MetallicCardFaceProps) {
   const asset = FINISH_ASSETS[card.finish];
@@ -173,15 +182,19 @@ function MetallicCardFace({
       className="relative h-full w-full overflow-hidden rounded-[22px] sm:rounded-[26px]"
       style={{
         background: asset.fallbackBg,
-        boxShadow: asset.rimShadow,
+        boxShadow: isFront ? asset.rimShadow : asset.backShadow,
+        contain: "layout paint",
+        backfaceVisibility: "hidden",
+        WebkitBackfaceVisibility: "hidden",
       }}
     >
-      {/* Brushed-metal studio photography texture */}
+      {/* Brushed-metal studio photography texture (zero CSS filter passes) */}
       <img
         src={asset.src}
         alt=""
         aria-hidden="true"
         draggable={false}
+        decoding="async"
         referrerPolicy="no-referrer"
         className={cn(
           "pointer-events-none absolute inset-0 h-full w-full select-none object-cover",
@@ -195,9 +208,18 @@ function MetallicCardFace({
         className="pointer-events-none absolute inset-0"
         style={{
           background:
-            "linear-gradient(155deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.03) 34%, rgba(6,6,8,0.42) 70%, rgba(5,5,7,0.88) 100%)",
+            "linear-gradient(155deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.03) 34%, rgba(6,6,8,0.44) 70%, rgba(5,5,7,0.9) 100%)",
         }}
       />
+
+      {/* Pure compositor depth shading for back cards (replaces expensive CSS filter: brightness) */}
+      {dimOpacity > 0.01 ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[#050507]"
+          style={{ opacity: dimOpacity }}
+        />
+      ) : null}
 
       {/* Directional interactive/auto-swipe metallic rim tint (emerald right / rose left) */}
       {isFront && swipeCueDirection !== 0 && clampedIntensity > 0.02 ? (
@@ -312,7 +334,7 @@ function MetallicCardFace({
       </div>
     </div>
   );
-}
+});
 
 /**
  * Plasma Platinum-inspired full-bleed luxury 3D brushed-metal card stack entry screen.
@@ -337,10 +359,11 @@ export function WelcomeStackReveal({
   const [flyingCards, setFlyingCards] = useState<FlyingWelcomeCard[]>([]);
   const [activeCueDir, setActiveCueDir] = useState<1 | -1 | 0>(0);
   const [previewPullDir, setPreviewPullDir] = useState<1 | -1 | 0>(0);
-  const [dragX, setDragX] = useState(0);
+  const [dragCueDir, setDragCueDir] = useState<1 | -1 | 0>(0);
   const [isDraggingCard, setIsDraggingCard] = useState(false);
   const [hasFannedIn, setHasFannedIn] = useState(false);
 
+  const dragCueDirRef = useRef<1 | -1 | 0>(0);
   const flyUidRef = useRef(0);
   const autoStepRef = useRef(0);
   const userInteractedUntilRef = useRef(0);
@@ -533,8 +556,6 @@ export function WelcomeStackReveal({
   );
 
   // Derived live directional cue (interactive drag > auto pull preview > active flight)
-  const dragCueDir: 1 | -1 | 0 =
-    dragX > 14 ? 1 : dragX < -14 ? -1 : 0;
   const frontVisualDir: 1 | -1 | 0 = isDraggingCard
     ? dragCueDir
     : previewPullDir;
@@ -544,17 +565,24 @@ export function WelcomeStackReveal({
       ? previewPullDir
       : activeCueDir;
   const frontVisualIntensity = isDraggingCard
-    ? Math.min(1, Math.abs(dragX) / 96)
+    ? dragCueDir !== 0
+      ? 0.86
+      : 0
     : previewPullDir !== 0
       ? 0.92
       : 0;
   const frontOffsetX = isDraggingCard
-    ? dragX
+    ? 0
     : previewPullDir * (isCompact ? 78 : 108);
 
   const handleFrontDrag = useCallback(
     (_event: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
-      setDragX(info.offset.x);
+      const nextDir: 1 | -1 | 0 =
+        info.offset.x > 18 ? 1 : info.offset.x < -18 ? -1 : 0;
+      if (nextDir !== dragCueDirRef.current) {
+        dragCueDirRef.current = nextDir;
+        setDragCueDir(nextDir);
+      }
     },
     []
   );
@@ -572,7 +600,8 @@ export function WelcomeStackReveal({
         info.velocity.x
       );
       setIsDraggingCard(false);
-      setDragX(0);
+      dragCueDirRef.current = 0;
+      setDragCueDir(0);
 
       if (committed !== 0) {
         const frontPose = computeWelcomeFanSlot(0, isCompact);
@@ -760,11 +789,7 @@ export function WelcomeStackReveal({
                       height: cardHeightPx,
                       zIndex: pose.zIndex,
                       transformStyle: "preserve-3d",
-                      filter:
-                        slotIndex === 0
-                          ? undefined
-                          : `brightness(${pose.brightness})`,
-                      willChange: "transform, opacity",
+                      willChange: isFront ? "transform, opacity" : undefined,
                     }}
                     className={cn(
                       isFront
@@ -778,6 +803,15 @@ export function WelcomeStackReveal({
                       swipeCueDirection={isFront ? frontVisualDir : 0}
                       swipeCueIntensity={isFront ? frontVisualIntensity : 0}
                       sheenOffsetPercent={isFront ? frontOffsetX * 0.42 : 0}
+                      dimOpacity={
+                        slotIndex === 0
+                          ? 0
+                          : Number(
+                              Math.max(0, Math.min(0.82, 1 - pose.brightness)).toFixed(
+                                3
+                              )
+                            )
+                      }
                       reducedMotion={prefersReduced}
                     />
                   </m.div>
@@ -986,3 +1020,4 @@ export function WelcomeStackReveal({
     </AnimatePresence>
   );
 }
+

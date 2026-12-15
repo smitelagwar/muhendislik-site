@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, m } from "motion/react";
 import {
   ArrowRight,
@@ -28,12 +28,20 @@ import {
   SPRING_TAB,
 } from "@/lib/ingilizce/motion-presets";
 import { resolveResumeDeckSuggestion } from "@/lib/ingilizce/resume-deck";
+import {
+  computeListeningStats,
+  LISTENING_PASSAGES,
+  loadListeningProgress,
+  subscribeListeningComprehensionProgress,
+} from "@/lib/ingilizce/listening-comprehension";
+import { stopSpeech } from "@/lib/ingilizce/speech";
 import type { ResolvedTheme } from "@/lib/ingilizce/theme";
 import type {
   CardDirection,
   DeckCursorMap,
   DeckId,
   DeckOrder,
+  EnglishSettings,
   LexiconBundle,
   ProgressRecord,
 } from "@/lib/ingilizce/types";
@@ -41,7 +49,14 @@ import { cn } from "@/lib/utils";
 import { MasteryDial } from "./mastery-dial";
 import { PWAInstallButton } from "./pwa-controls";
 
+const ListeningComprehensionView = lazy(() =>
+  import("./listening-comprehension-view").then((mod) => ({
+    default: mod.ListeningComprehensionView,
+  }))
+);
+
 export type HomeStudyMode = "cards" | "audio-quiz";
+export type AudioQuizWorkspaceTab = "words" | "comprehension";
 
 const numberFmt = new Intl.NumberFormat("tr-TR");
 
@@ -101,6 +116,9 @@ export interface DeckListProps {
   direction: CardDirection;
   order: DeckOrder;
   resolvedTheme: ResolvedTheme;
+  settings: EnglishSettings;
+  settingsOpen: boolean;
+  onUpdateSettings: (patch: Partial<EnglishSettings>) => void;
   onChangeHomeMode: (mode: HomeStudyMode) => void;
   onChangeAudioQuizDifficulty: (difficulty: AudioQuizDifficulty) => void;
   onChangeAudioQuizLength: (length: AudioQuizLength) => void;
@@ -126,6 +144,9 @@ export const DeckList = memo(function DeckList({
   direction,
   order,
   resolvedTheme,
+  settings,
+  settingsOpen,
+  onUpdateSettings,
   onChangeHomeMode,
   onChangeAudioQuizDifficulty,
   onChangeAudioQuizLength,
@@ -150,18 +171,46 @@ export const DeckList = memo(function DeckList({
     [bundle, deckCursor, lastActiveDeck, progress]
   );
 
+  const [audioSubTab, setAudioSubTab] =
+    useState<AudioQuizWorkspaceTab>("words");
   const [audioStatsTick, setAudioStatsTick] = useState(0);
+  const [listeningTick, setListeningTick] = useState(0);
 
   useEffect(() => {
-    return subscribeAudioQuizStats(() => {
+    const unsubQuiz = subscribeAudioQuizStats(() => {
       setAudioStatsTick((t) => t + 1);
     });
+    const unsubComp = subscribeListeningComprehensionProgress(() => {
+      setListeningTick((t) => t + 1);
+    });
+    return () => {
+      unsubQuiz();
+      unsubComp();
+    };
   }, []);
 
   const audioStats = useMemo(
     () => (homeMode === "audio-quiz" ? loadAudioQuizStats() : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [homeMode, audioStatsTick]
+  );
+
+  const listeningStats = useMemo(
+    () =>
+      homeMode === "audio-quiz"
+        ? computeListeningStats(loadListeningProgress())
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [homeMode, listeningTick]
+  );
+
+  const handleChangeAudioSubTab = useCallback(
+    (next: AudioQuizWorkspaceTab) => {
+      if (next === audioSubTab) return;
+      stopSpeech();
+      setAudioSubTab(next);
+    },
+    [audioSubTab]
   );
 
   const totalKnown = useMemo(
@@ -197,10 +246,10 @@ export const DeckList = memo(function DeckList({
       ? Math.round((audioStats.totalCorrect / audioStats.totalAnswered) * 100)
       : null;
 
-  const renderDeckGroup = (items: typeof decks, groupOffset: number) => (
+  const renderDeckGroup = (items: typeof decks) => (
     <div className="glass-card overflow-hidden rounded-2xl">
       <ul className="divide-y divide-border">
-        {items.map((deck, idx) => {
+        {items.map((deck) => {
           const ratio =
             deck.totalCount > 0 ? deck.knownCount / deck.totalCount : 0;
           const pct = Math.round(ratio * 100);
@@ -211,23 +260,12 @@ export const DeckList = memo(function DeckList({
             resumeSuggestion.deckId === deck.id;
 
           return (
-            <m.li
-              key={deck.id}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{
-                duration: 0.2,
-                delay: Math.min((groupOffset + idx) * 0.018, 0.14),
-                ease: EASE_OUT_EXPO,
-              }}
-            >
-              <m.button
+            <li key={deck.id}>
+              <button
                 type="button"
-                whileTap={{ scale: 0.992 }}
-                transition={SPRING_BUTTON}
                 data-testid={`deck-row-${deck.id}`}
                 onClick={() => onSelectDeck(deck.id)}
-                className="group relative flex min-h-[60px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors duration-150 hover:bg-foreground/[0.03] active:bg-foreground/[0.05] focus-visible:bg-foreground/[0.05] focus-visible:outline-none"
+                className="group relative flex min-h-[60px] w-full items-center gap-3.5 px-4 py-3 text-left transition-[transform,background-color] duration-150 hover:bg-foreground/[0.03] active:scale-[0.992] active:bg-foreground/[0.05] focus-visible:bg-foreground/[0.05] focus-visible:outline-none touch-manipulation"
               >
                 {/* Architectural monochrome deck index monogram */}
                 <span
@@ -271,14 +309,11 @@ export const DeckList = memo(function DeckList({
                     <div className="mt-1.5 flex items-center gap-2.5">
                       <div className="h-[2.5px] flex-1 overflow-hidden rounded-full bg-foreground/[0.07]">
                         {ratio > 0 ? (
-                          <m.div
-                            initial={{ scaleX: 0 }}
-                            animate={{ scaleX: Math.max(0.02, ratio) }}
-                            transition={{
-                              duration: 0.45,
-                              ease: EASE_OUT_EXPO,
+                          <div
+                            style={{
+                              transform: `scaleX(${Math.max(0.02, ratio)})`,
                             }}
-                            className="h-full w-full origin-left rounded-full bg-teal-600 dark:bg-teal-400"
+                            className="h-full w-full origin-left rounded-full bg-teal-600 transition-transform duration-300 dark:bg-teal-400"
                           />
                         ) : null}
                       </div>
@@ -294,8 +329,8 @@ export const DeckList = memo(function DeckList({
                     </p>
                   )}
                 </div>
-              </m.button>
-            </m.li>
+              </button>
+            </li>
           );
         })}
       </ul>
@@ -451,7 +486,96 @@ export const DeckList = memo(function DeckList({
 
       {/* Main Scrollable Content */}
       <div className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pt-1 pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:px-8 lg:pt-3 lg:pb-10">
-        <div className="mx-auto w-full max-w-[560px] lg:max-w-[1040px]">
+        <div className="mx-auto w-full max-w-[560px] space-y-5 lg:max-w-[1040px]">
+          {isAudioQuizMode ? (
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div
+                role="tablist"
+                aria-label="Duy ve Seç çalışma modu"
+                className="isolate inline-grid w-full grid-cols-2 rounded-2xl border border-border/80 bg-background/60 p-1 sm:w-auto sm:min-w-[340px]"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={audioSubTab === "words"}
+                  data-testid="audio-tab-words"
+                  onClick={() => handleChangeAudioSubTab("words")}
+                  className={cn(
+                    "relative min-h-[40px] rounded-xl px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors sm:text-[13.5px] focus-visible:outline-2 focus-visible:outline-ring",
+                    audioSubTab === "words"
+                      ? "font-semibold text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {audioSubTab === "words" ? (
+                    <m.span
+                      layoutId="audio-workspace-tab-pill"
+                      transition={SPRING_TAB}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 z-0 rounded-xl bg-card shadow-xs ring-1 ring-border/70"
+                    />
+                  ) : null}
+                  <span className="relative z-10">Kelime Tanıma</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={audioSubTab === "comprehension"}
+                  data-testid="audio-tab-comprehension"
+                  onClick={() => handleChangeAudioSubTab("comprehension")}
+                  className={cn(
+                    "relative inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors sm:text-[13.5px] focus-visible:outline-2 focus-visible:outline-ring",
+                    audioSubTab === "comprehension"
+                      ? "font-semibold text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {audioSubTab === "comprehension" ? (
+                    <m.span
+                      layoutId="audio-workspace-tab-pill"
+                      transition={SPRING_TAB}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 z-0 rounded-xl bg-card shadow-xs ring-1 ring-border/70"
+                    />
+                  ) : null}
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <span>Dinle ve Anla</span>
+                    <span className="font-mono text-[11px] font-semibold text-teal-700 tabular-nums dark:text-teal-300">
+                      {listeningStats && listeningStats.masteredCount > 0
+                        ? `${listeningStats.masteredCount}/${LISTENING_PASSAGES.length}`
+                        : LISTENING_PASSAGES.length}
+                    </span>
+                  </span>
+                </button>
+              </div>
+
+              <p className="hidden text-[12.5px] text-muted-foreground lg:block">
+                {audioSubTab === "comprehension"
+                  ? "Çok cümleli parçaları dinle · birbirine yakın 3 şıktan asıl anlamı ayırt et"
+                  : "Tek kelime telaffuzunu dinle · kulağa yakın 4 seçenekten doğruyu bul"}
+              </p>
+            </div>
+          ) : null}
+
+          {isAudioQuizMode && audioSubTab === "comprehension" ? (
+            <Suspense
+              fallback={
+                <div
+                  aria-busy="true"
+                  className="flex min-h-[260px] w-full items-center justify-center"
+                >
+                  <div className="h-6 w-6 animate-spin rounded-full border-2 border-foreground/15 border-t-foreground/65" />
+                </div>
+              }
+            >
+              <ListeningComprehensionView
+                settings={settings}
+                settingsOpen={settingsOpen}
+                onUpdateSettings={onUpdateSettings}
+                onOpenSettings={onOpenSettings}
+              />
+            </Suspense>
+          ) : (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[360px_1fr] lg:items-start lg:gap-8">
             {/* Left / Top Column: Focus CTA + Compact Progress + Study Options */}
             <div className="space-y-3 lg:sticky lg:top-2">
@@ -781,6 +905,23 @@ export const DeckList = memo(function DeckList({
                       <p className="text-[12px] text-muted-foreground">
                         Tek bir seviye için listeden istediğin desteye dokun.
                       </p>
+
+                      <div className="border-t border-border/70 pt-3">
+                        <button
+                          type="button"
+                          data-testid="audio-quiz-switch-comprehension"
+                          onClick={() => handleChangeAudioSubTab("comprehension")}
+                          className="group flex w-full items-center justify-between gap-2 text-left text-[12.5px] font-medium text-teal-700 transition-colors hover:text-teal-600 dark:text-teal-300 dark:hover:text-teal-200"
+                        >
+                          <span>
+                            Çok cümleli Dinle ve Anla ({LISTENING_PASSAGES.length} parça · 3 yakın şık)
+                          </span>
+                          <ArrowRight
+                            className="h-3.5 w-3.5 shrink-0 transition-transform group-hover:translate-x-0.5"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </div>
                     </m.div>
                   )}
                 </AnimatePresence>
@@ -801,13 +942,13 @@ export const DeckList = memo(function DeckList({
                     A1–C2
                   </span>
                 </div>
-                {renderDeckGroup(cefrDecks, 0)}
+                {renderDeckGroup(cefrDecks)}
               </section>
 
               {/* Kalıp ve kullanım desteleri (PV, GK, ED) */}
               <section
                 aria-label="Kalıp ve kullanım desteleri"
-                className="space-y-2"
+                className="cv-auto space-y-2"
               >
                 <div className="flex items-baseline justify-between px-1">
                   <h2 className="text-[13px] font-medium text-muted-foreground">
@@ -817,19 +958,17 @@ export const DeckList = memo(function DeckList({
                     3 deste
                   </span>
                 </div>
-                {renderDeckGroup(phraseDecks, cefrDecks.length)}
+                {renderDeckGroup(phraseDecks)}
               </section>
 
               {/* Bilmediklerim destesi */}
-              <section aria-label="Tekrar destesi" className="space-y-2">
+              <section aria-label="Tekrar destesi" className="cv-auto space-y-2">
                 <div className="glass-card overflow-hidden rounded-2xl">
-                  <m.button
+                  <button
                     type="button"
-                    whileTap={{ scale: 0.992 }}
-                    transition={SPRING_BUTTON}
                     data-testid="deck-row-WEAK"
                     onClick={() => onSelectDeck("WEAK")}
-                    className="group flex min-h-[60px] w-full items-center gap-3.5 px-4 py-3 text-left transition-colors duration-150 hover:bg-foreground/[0.03] active:bg-foreground/[0.05] focus-visible:bg-foreground/[0.05] focus-visible:outline-none"
+                    className="group flex min-h-[60px] w-full items-center gap-3.5 px-4 py-3 text-left transition-[transform,background-color] duration-150 hover:bg-foreground/[0.03] active:scale-[0.992] active:bg-foreground/[0.05] focus-visible:bg-foreground/[0.05] focus-visible:outline-none touch-manipulation"
                   >
                     <span
                       aria-hidden="true"
@@ -867,13 +1006,15 @@ export const DeckList = memo(function DeckList({
                         aria-hidden="true"
                       />
                     </span>
-                  </m.button>
+                  </button>
                 </div>
               </section>
             </div>
           </div>
+          )}
         </div>
       </div>
     </div>
   );
 });
+
