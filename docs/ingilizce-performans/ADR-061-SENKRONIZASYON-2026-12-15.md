@@ -4,6 +4,7 @@
 - **Önceki kaynak:** `ef26267` — *feat(grammar): expand mastery workshop and grammar labs*
 - **Hedef taban:** `origin/main@2ac8030e` (temiz main worktree; aktif `internal-*` dalına dokunulmadı)
 - **Portal değişikliği:** 21 değişen + 28 yeni dosya
+- **Yayın commit'leri:** `1e347b15` (ana senkronizasyon) → `588a3c88` (kaynak toast stili eşlemesi)
 
 ## Kaynak delta içeriği
 
@@ -18,6 +19,10 @@ Kaynakta iki yeni commit var (`a39727f` + `e621dae`); portal açısından gerçe
 | Telaffuz stüdyosu | `grammar-speak-context.tsx`, `grammar-speak-modal.tsx` (mikrofon → çevrimdışı Whisper → kelime kelime analiz) |
 | Sözlük işçisi | `lexicon.worker.ts` — sözlük indeksini Web Worker'da kurar |
 | Kaynak düzeltmeleri | Toast stili (`bg-card/95`), kelime ağı önizleme optimizasyonu, mobilde `backdrop-filter` kaldırma (CSS), `warmPhraseIndex` ön ısıtma |
+
+Kaynak `src/App.tsx` içindeki toast stili portalın karşılığı olan `src/components/site-shell.tsx`
+`isEnglishStudio` dalına birebir taşındı: mobilde opak yüzey (`bg-card/95`), masaüstünde
+`md:backdrop-blur-xl` (`588a3c88`).
 
 ## Portal koruma adaptörleri (korundu)
 
