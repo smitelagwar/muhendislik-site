@@ -119,20 +119,18 @@ function skyline() {
   const material = new T.ShaderMaterial({
     side: T.BackSide,
     depthWrite: false,
-    uniforms: { dusk: { value: 0 } },
+    uniforms: { dusk: { value: 0 }, hillside: { value: null as T.Texture | null } },
     vertexShader: `varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader: `varying vec3 dir;uniform float dusk;
+    fragmentShader: `varying vec3 dir;
+ uniform float dusk;
+ uniform sampler2D hillside;
  void main(){
- vec3 d=normalize(dir);float z=d.z;
- float sun=pow(max(dot(d,normalize(vec3(.7,-.63,.18))),0.),32.);
- vec3 c=mix(vec3(.99,.92,.81),vec3(.39,.66,.87),smoothstep(-.05,.62,z));
- for(int i=0;i<5;i++){
-  float k=float(i); float a=atan(d.x,d.y);
-  float line=.011-.028*k+.021*sin(a*9.+k*2.)+.012*sin(a*21.-k)+.006*sin(a*47.+k)+.002*sin(a*193.);
-  if(z<line)c=mix(vec3(.74,.78,.76),vec3(.31,.405,.356),k/4.);
- }
- c=mix(c,vec3(.16,.21,.32)*(.6+z)+c*.12,dusk);
- gl_FragColor=vec4(c+sun*vec3(.54,.36,.13),1.);}`,
+   vec3 d=normalize(dir);
+   vec2 q=vec2(.5+atan(d.y,d.x)/6.2831853,.49+asin(clamp(d.z,-1.,1.))/.83/3.14159);
+   vec3 panorama=texture2D(hillside,vec2(q.x,clamp(q.y,.001,.999))).rgb;
+   vec3 day=mix(panorama,vec3(.98,.964,.93),.23)*1.12;
+   gl_FragColor=vec4(mix(day,panorama*vec3(.19,.26,.41),dusk),1.);
+ }`,
   });
   return new T.Mesh(new T.SphereGeometry(75, 48, 24), material);
 }
@@ -164,6 +162,13 @@ export async function createTour(
   const zones = new Map<number, T.Group>(),
     tasks = new Map<number, Promise<void>>();
   const textures = surfaces();
+  // A single reusable probe. Capture on room or lighting changes only.
+  const probeTarget = new T.WebGLCubeRenderTarget(matchMedia("(pointer: coarse)").matches ? 64 : 128, {
+    generateMipmaps: true,
+    minFilter: T.LinearMipmapLinearFilter,
+  });
+  const probe = new T.CubeCamera(.09, 65, probeTarget);
+  let capturedRoom = -1, capturedDusk = -1;
   let frame = 0,
     dirty = true,
     paused = false;
@@ -187,7 +192,7 @@ export async function createTour(
       h = canvas.clientHeight;
     if (!w || !h) return;
     renderer.setPixelRatio(
-      Math.min(devicePixelRatio, 1.65, Math.sqrt(2500000 / (w * h))),
+      Math.min(devicePixelRatio, 2, Math.sqrt((matchMedia("(pointer: coarse)").matches ? 2500000 : 4600000) / (w * h))),
     );
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
@@ -205,6 +210,7 @@ export async function createTour(
         if (o instanceof T.Mesh) o.geometry.dispose();
       });
       target.dispose();
+      probeTarget.dispose();
       sky.material.dispose();
       doors.dispose();
       void textures.then((t) => t.dispose()).catch(() => {});
@@ -237,6 +243,7 @@ export async function createTour(
     ensure(initial.unit),
   ]);
   signal.throwIfAborted();
+  sky.material.uniforms.hillside.value = style.hillside.value;
   const grid = new Uint8Array(bytes);
   onGrid(grid);
   let { x, y, yaw } = initial,
@@ -504,6 +511,16 @@ export async function createTour(
     const dir = camera.getWorldDirection(new T.Vector3());
     let best = Infinity;
     style.mirrorPlane.value.set(0, 0, 0, 100);
+    if (capturedRoom !== current || (capturedDusk !== dusk && (dusk === 0 || dusk === 1))) {
+      style.roomMap.value = null;
+      style.hasRoom.value = 0;
+      probe.position.copy(camera.position);
+      probe.update(renderer, scene);
+      style.roomMap.value = probeTarget.texture;
+      style.hasRoom.value = 1;
+      capturedRoom = current;
+      capturedDusk = dusk;
+    }
     for (const [roomId, axis, x0, x1, y0, y1] of mirrors) {
       if (roomId !== current) continue;
       const dx = (x0 + x1) * 0.5 - x,

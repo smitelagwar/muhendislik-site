@@ -73,3 +73,22 @@ test("Lift finishes and measured wet-room ceilings are in the delivered packets"
     }
   }
 });
+
+test("All six units have distinct parquet, cabinet, steel and appliance panel surfaces", () => {
+  for (const unit of units.slice(1)) {
+    const data = gunzipSync(read("kat-" + unit + ".bin"));
+    const count = data.readUInt32LE(0);
+    const kinds = data.subarray(16 + count * 12, 16 + count * 13);
+    for (const k of [2, 3, 6, 15, 16, 17, 18, 19, 20, 21]) {
+      assert.ok(kinds.includes(k), unit + " missing surface " + k);
+    }
+    for (let i = 0; i < count; i++) {
+      if (kinds[i] !== 2) continue;
+      const z = data[16 + 4 * count + i] + 256 * data[16 + 5 * count + i];
+      assert.ok(Math.abs(z / 1250 - 2) <= .022, "Parquet above floor level");
+    }
+  }
+  for (const name of ["oakN", "walnutN", "wallN", "stoneN", "linenN", "panels", "hillside"]) {
+    assert.equal(read(name + ".webp").toString("ascii", 8, 12), "WEBP", name);
+  }
+});

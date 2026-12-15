@@ -24,9 +24,6 @@ https://huggingface.co/datasets/codepawl/usdcraft-glb/resolve/main/engine/ds_r01
 exp-uc-ds-r005-01 — Apache-2.0 (NVIDIA USDCraft)
 https://huggingface.co/datasets/codepawl/usdcraft-glb/resolve/main/engine/ds_r005_01/ds_r005_01.glb
 
-exp-uc-ds-r004-01 — Apache-2.0 (NVIDIA USDCraft)
-https://huggingface.co/datasets/codepawl/usdcraft-glb/resolve/main/engine/ds_r004_01/ds_r004_01.glb
-
 ph-round-spectacles — CC0 (Ticari Kullanım Serbest)
 https://polyhaven.com/a/round_spectacles
 
@@ -37,3 +34,19 @@ ph-wicker-basket-02 — Poly Haven CC0
 https://polyhaven.com/a/wicker_basket_02
 
 tr-vitra-arkitekt-alaturka — MimarKatalog TR
+
+ph-ceramic-vase-02 — Poly Haven CC0
+https://polyhaven.com/a/ceramic_vase_02
+
+Environment and material maps — Poly Haven CC0
+https://polyhaven.com/a/stuttgart_hillside
+https://polyhaven.com/a/cotton_jersey
+https://polyhaven.com/a/herringbone_parquet
+https://polyhaven.com/a/american_walnut_veneer
+https://polyhaven.com/a/beige_wall_001
+
+Stone relief — ambientCG CC0
+https://ambientcg.com/view?id=Travertine009
+
+Appliances are custom architectural representations. The controls, finishes and dimensions are illustrative.
+The outdoor panorama is illustrative and does not represent the site.

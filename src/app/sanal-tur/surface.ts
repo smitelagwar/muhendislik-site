@@ -24,7 +24,9 @@ varying vec3 p, n, energy;
 varying vec4 base, surface;
 varying vec2 atlas;
 uniform sampler2D plaster, oak, walnut, travertine, marble, linen, radiance;
-uniform float dusk;
+uniform sampler2D wallN, oakN, walnutN, linenN, stoneN, panels, hillside;
+uniform samplerCube roomMap;
+uniform float hasRoom, dusk;
 uniform vec4 mirrorPlane;
 uniform mat4 mirrorProjection;
 uniform float reflecting;
@@ -46,15 +48,40 @@ void main(){
  vec3 c=base.rgb;
  float kind=floor(base.a*255.+.5);
  vec3 l=energy;
- if(atlas.x>0. && kind!=10.)l=texture2D(radiance,atlas).rgb;
- if(kind==1.)c*=.6+.46*texture2D(plaster,st/2.).rgb;
- if(kind==2.)c*=texture2D(oak,st/2.9).rgb*1.12;
- if(kind==3.)c*=texture2D(walnut,st/1.8).rgb*1.22;
- if(kind==4.){
-  c*=.55+.57*texture2D(travertine,st/2.7).rgb;
-  c*=.79+.21*seams(st/vec2(1.2,.6),.003);
+ if(atlas.x>0. && kind!=10. && kind<16.)l=texture2D(radiance,atlas).rgb;
+ // Use CAD projections in metres for colour and tangent-space relief.
+ vec2 bump=vec2(0.);
+ vec3 tangent=axis.z>.65||axis.y>=axis.x?vec3(1.,0.,0.):vec3(0.,1.,0.);
+ vec3 bitangent=axis.z>.65?vec3(0.,1.,0.):vec3(0.,0.,1.);
+ if(kind==1.){
+  c*=.909+.16*texture2D(plaster,st/1.75).r;
+  bump=(texture2D(wallN,st/1.75).xy-.5)*.19;
  }
- if(kind==5.)c*=.645+.43*texture2D(marble,st/2.3).rgb;
+ if(kind==2.){
+  vec2 q=st/3.45;
+  c*=texture2D(oak,q).rgb*vec3(1.01,1.09,1.19);
+  bump=(texture2D(oakN,q).xy-.5)*.81;
+ }
+ if(kind==3.){
+  vec2 q=axis.z>.6?st/1.65:st.yx/1.65;
+  c*=texture2D(walnut,q).rgb*1.29;
+  bump=(texture2D(walnutN,q).xy-.5)*.69;
+  if(axis.z<.6)bump=bump.yx;
+ }
+ if(kind==4.){
+  vec2 q=st/vec2(1.2,.6);
+  vec2 uv=st/2.7+fract(floor(q)*vec2(.357,.735));
+  c*=.58+.51*texture2D(travertine,uv).rgb;
+  c*=.76+.24*seams(q,.0022);
+  bump=(texture2D(stoneN,uv).xy-.5)*.48;
+ }
+ if(kind==5.)c*=.676+.49*texture2D(marble,st/2.3).rgb;
+ if(kind==15.){
+  float brush=texture2D(linen,st*vec2(.11,3.)).r;
+  float grain=texture2D(linen,st*vec2(.29,4.3)).r;
+  c*=.878+.086*brush+.049*grain;
+  bump.y=.011*(brush-.5);
+ }
  // Dark marble, brushed lift doors, perforated clip-in modules and woven storage.
  if(kind==11.){
    vec2 q=mat2(.83,.55,-.55,.83)*st;
@@ -83,26 +110,56 @@ void main(){
    float holes=mix(dots,.162,smoothstep(.28,.91,footprint));
    c*=mix(.38,1.,seam)*(1.-border*(.04+.73*holes));
  }
- if(kind==14.)c*=.72+.4*texture2D(linen,st/.36).r+.07*sin(st.y*510.);
+ if(kind==14.)c*=.68+.45*texture2D(linen,st/.36).r+.07*sin(st.y*510.);
  if(kind==6.||kind==7.){
-  c*=.925+.148*texture2D(linen,st/.22).ggg;
-  if(kind==7.) c*=.94+.031*cos(st.x*34.)*cos(st.y*34.)+.021*cos(st.y*348.);
+  vec2 q=st/(kind==7.?.38:.21);
+  float yarn=texture2D(linen,q).r;
+  bump=(texture2D(linenN,q).xy-.5)*(kind==7.?.44:.23);
+  c*=.873+.185*yarn;
+  // Visible, antialiased cross weave at close viewing distances.
+  vec2 weave=st*655.;
+  vec2 visibility=1.-smoothstep(vec2(.14),vec2(.61),fwidth(weave));
+  c*=1.+.047*dot(visibility,cos(weave*6.2831853));
+  if(kind==7.) c*=.935+.032*cos(st.x*37.)*cos(st.y*37.)+.023*cos(st.y*348.);
  }
+ N=normalize(N+tangent*bump.x+bitangent*bump.y);
  float ao=clamp(l.r,.0,1.);
- float shade=.46+.54*pow(ao,1.18);
- vec3 indirect=mix(vec3(.81,.79,.77),vec3(.43,.39,.40),dusk);
- vec3 glow=vec3(.394,.328,.251)*l.g*(1.+dusk*.48);
- vec3 sky=vec3(.39,.447,.496)*l.b*(1.-.91*dusk);
- vec3 illum=(indirect+glow+sky)*shade*(.98+.07*N.z+.035*N.x);
+ float shade=.40+.60*pow(ao,1.23);
+ vec3 indirect=mix(vec3(.769,.762,.753),vec3(.425,.385,.38),dusk);
+ vec3 glow=vec3(.416,.357,.293)*l.g*(1.+dusk*.49);
+ vec3 sky=vec3(.54,.532,.51)*l.b*(1.-.935*dusk);
+ vec3 illum=(indirect+glow+sky)*shade*(.983+.07*N.z+.032*N.x);
  vec3 reflected=reflect(-eye,N);
- float rim=pow(1.-max(dot(eye,N),0.),4.);
+ float rim=pow(1.-clamp(dot(eye,N),0.,1.),4.);
  float gloss=1.-surface.r;
  vec3 env=mix(vec3(.32,.235,.18),vec3(.82,.79,.73),smoothstep(-.6,.6,reflected.z));
- float stripe=pow(abs(dot(reflected,normalize(vec3(.35,-.90,.2)))),18.);
+ if(hasRoom>.5 && (gloss>.25||surface.g>.05)){
+   env=textureLod(roomMap,reflected,clamp(surface.r*6.8,0.,6.)).rgb;
+ }
+ float shine=gloss*gloss;
+ if(kind==15.){
+   // Satin steel has broad, vertical highlights.
+   float band=smoothstep(.1,.85,abs(sin(3.*reflected.x+reflected.y)));
+   float strip=sin(4.5*reflected.x+reflected.y*1.6);
+   float shineBand=exp(-5.*strip*strip);
+   env=env*(.59+.27*band)+(.17*shineBand+.09*reflected.z)*(1.-.63*dusk);
+ }
  vec3 color=c*illum;
- color+=env*(.12*gloss*rim+stripe*gloss*.18)*shade;
- color=mix(color, c*(env+.65*stripe+.26*rim)*(.9+.18*ao),surface.g*.85);
- if(kind==10.){float a=atlas.x;float y=atlas.y;color=mix(vec3(.91,.73,.54),vec3(.33,.55,.72),smoothstep(.3,.98,y)); for(int j=0;j<4;j++){float f=float(j);if(y<.46-f*.11+.106*cos(a*9.+f*1.7)+.032*sin(a*41.+f)+.009*sin(a*119.))color=mix(vec3(.47,.52,.56),vec3(.08,.19,.2),f*.33);}color+=vec3(.3,.24,.1)*(1.-smoothstep(.08,.087,length((atlas-vec2(.34,.64))*vec2(1.72,1.))));}
+ color=mix(color,env,(.035+.27*rim)*shine);
+ color=mix(color, c*(.30+.84*env+.18*rim)*(.69+.35*ao),surface.g);
+ if(kind==6.)color+=.038*rim*illum;
+ if(kind>=16. && kind<=21.){
+  vec2 q=vec2(clamp(atlas.x,.006,.994),(21.-kind+clamp(atlas.y,.011,.989))/6.);
+  // Limit mip depth so neighbouring displays never bleed into each other.
+  vec2 pixel=q*vec2(1024.,3072.);
+  float span=max(length(dFdx(pixel)),length(dFdy(pixel)));
+  vec3 ink=textureLod(panels,q,clamp(log2(max(1.,span)),0.,3.)).rgb;
+  color=ink+env*(.135+.18*rim)*(1.-ink.r);
+ }
+ if(kind==10.){
+   color=texture2D(hillside,vec2(.58,.49)+atlas*vec2(.235,.264)).rgb;
+   color=mix(color,env,.12);
+ }
  if(kind==9.){
    color=mix(color,env.bgr,.45);
    if(reflecting<.5 && abs(separation)<.026){
@@ -110,9 +167,12 @@ void main(){
     color=texture2D(reflection,h.xy/h.w*.5+.5).rgb*vec3(.89,.93,.93)+.046;
    }
  }
- if(surface.a>.001)color=vec3(1.,.95,.84);
+ if(surface.a>.001)color=vec3(1.6,1.39,1.175);
  if(surface.b<.99)color=mix(color,env,.45)+.18;
- color=pow(max(color,vec3(0.)),vec3(1.04));
+ // Compress the brightest plaster and window highlights without clipping folds.
+ vec3 excess=max(color-.816,vec3(0.));
+ color=min(color,vec3(.816))+excess/(1.+4.4*excess);
+ color=pow(max(color,vec3(0.)),vec3(1.028));
  gl_FragColor=vec4(color,surface.b);
 }`;
 
@@ -126,15 +186,16 @@ export async function surfaces() {
     "marble",
     "linen",
     "radiance",
+    "wallN", "oakN", "walnutN", "linenN", "stoneN", "panels", "hillside",
   ];
   const textures = await Promise.all(
     names.map(async (name, i) => {
       const map = await loader.loadAsync(
-        "/selvi/" + (i === 6 ? "radiance" : i + 1) + ".webp",
+        "/selvi/" + (i >= 6 ? name : i + 1) + ".webp",
       );
       if (i !== 6) {
         map.wrapS = map.wrapT = T.RepeatWrapping;
-        map.anisotropy = 4;
+        map.anisotropy = i < 6 ? 8 : 4;
       } else {
         map.flipY = false;
         map.generateMipmaps = false;
@@ -148,7 +209,11 @@ export async function surfaces() {
   const mirrorProjection = { value: new T.Matrix4() };
   const reflecting = { value: 0 };
   const reflection = { value: null as T.Texture | null };
+  const roomMap = { value: null as T.CubeTexture | null };
+  const hasRoom = { value: 0 };
   const uniforms = {
+    roomMap,
+    hasRoom,
     ...Object.fromEntries(textures),
     dusk,
     mirrorPlane,
@@ -170,6 +235,9 @@ export async function surfaces() {
   );
   return {
     materials,
+    roomMap,
+    hasRoom,
+    hillside: textures.find(([name]) => name === "hillside")![1],
     dusk,
     mirrorPlane,
     mirrorProjection,

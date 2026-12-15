@@ -26,6 +26,7 @@ const gallery = [
   ["Salon", "Salon"],
   ["Kiler", "Kiler ve çamaşır bölümü"],
   ["Mutfak", "Mutfak"],
+  ["Ankastre", "Mutfak · Ankastre detayı"],
   ["Oturma", "Oturma odası"],
   ["Yatak", "Yatak odası"],
   ["Genc", "Daire 10 · Çocuk odası"],
@@ -47,6 +48,9 @@ const gallery = [
   ["Avize", "Salon · Aydınlatma"],
   ["GencB", "Daire 15 · Çocuk odası"],
   ["YatakB", "Daire 15 · Yatak odası"],
+  ["Aksam", "Yatak odası · Akşam"],
+  ["SalonAksam", "Salon · Akşam"],
+  ["MutfakAksam", "Daire 15 · Mutfak · Akşam"],
 ];
 const units = [10, 11, 12, 13, 14, 15, 0];
 function unitName(id: number) {

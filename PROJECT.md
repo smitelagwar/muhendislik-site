@@ -258,6 +258,7 @@ Formülleri değiştirme. Sadece UI/UX iyileştirmesi kabul.
 - Tıklama serbest fare bakışını başlatır. Esc imleci serbest bırakır, M kat planını açar. Mobilde sol kumanda ve sağ sürükleme eşzamanlı çalışır. map.bin yalnız mimari sınırları ve geçişleri esas alır, mobilyaları engel saymaz.
 - Girişler yaklaşınca açılır. İç kapı geçişleri açıktır. Galeri güncel Three.js modelinden alınmış görüntüler içerir. 14 Aralık 2026 revizyonunda MimarKatalog 7f91e50 sürümünden tr-vitra-arkitekt-alaturka (MimarKatalog TR Mimari CAD) ve ph-wicker-basket-02 (Poly Haven CC0) kullanıldı. Clip-in tavanların 30 cm modül başlangıcı ışık verisinin RG kanallarındadır.
 - Çocuk odalarında gardırop yerleşimini pencere ve perde açıklığıyla birlikte kontrol edin. Mutfak, çalışma köşesi ve aksesuar modellerinin kaynakları public/selvi/MODELS.txt dosyasındadır.
+- 15 Aralık 2026 malzeme sürümünde 2 parke, 3 mobilya, 15 fırçalı metal, 16–21 cihaz paneli kanalıdır. Paneller aynı dokuya kendi UV koordinatlarıyla bağlanır. Oda ve gün ışığı değiştikçe ortam yansıması yenilenir. Dış panorama temsilidir. Model paketlerini, yüzey kodunu ve galeriyi birlikte yayımlayın.
 
 ## Mühendislik Standartları (Domain)
 
