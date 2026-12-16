@@ -19,6 +19,8 @@ import {
   X,
 } from "lucide-react";
 import type { Room, Pose, Tour } from "./tour";
+import { useBelgeAccountOptional } from "@/components/belge-hesap/account-provider";
+import { EditorBar } from "./editor-bar";
 import styles from "./tour.module.css";
 
 type Panel = "plan" | "help" | "gallery" | null;
@@ -168,6 +170,9 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
   const [busy, setBusy] = useState(true),
     [failed, setFailed] = useState(false),
     [night, setNight] = useState(false);
+  const [app, setApp] = useState<Tour | null>(null);
+  const [editing, setEditing] = useState(false);
+  const account = useBelgeAccountOptional()!;
   const [grid, setGrid] = useState<Uint8Array>();
   const [locked, setLocked] = useState(false);
   const [fallback, setFallback] = useState(false);
@@ -240,6 +245,7 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
         );
         if (abort.signal.aborted) return;
         tour.current = app;
+        setApp(app);
         app.pause(!!panelRef.current);
         pose(first);
       })
@@ -256,12 +262,12 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
   }, [busy, hint, fallback]);
   useEffect(() => {
     panelRef.current = panel;
-    tour.current?.pause(!!panel);
+    app?.pause(!!panel || account.dialogOpen);
     const modal = dialog.current!;
     if (panel) {
       if (!modal.open) modal.showModal();
     } else modal.close();
-  }, [panel]);
+  }, [panel, app, account.dialogOpen]);
   function choose(next: Room) {
     setPanel(null);
     setHint(false);
@@ -339,6 +345,7 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
       className={styles.studio}
       data-ready={!busy && !failed}
       data-locked={locked}
+      data-editing={editing}
     >
       <canvas
         className={styles.view}
@@ -419,6 +426,7 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
           </button>
         </div>
       </header>
+      {app && <EditorBar editor={app.editor} editing={editing} setEditing={setEditing} plan={() => setPanel("plan")} />}
       {!failed && !busy && (
         <>
           <button

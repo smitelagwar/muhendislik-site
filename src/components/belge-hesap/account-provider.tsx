@@ -14,6 +14,7 @@ export type BelgeIdentity = { id: string; username: string; role: "user" | "admi
 type AccountStatus = "loading" | "guest" | "authenticated" | "unavailable";
 export type ProfileStatus = "idle" | "loading" | "ready" | "unavailable";
 type AccountState = {
+  dialogOpen: boolean;
   status: AccountStatus;
   user: BelgeIdentity | null;
   profile: BelgeProfile | null;
@@ -154,10 +155,10 @@ export function BelgeAccountProvider({ children }: { children: ReactNode }) {
 
   const context = useMemo<AccountState>(
     () => ({
-      status, user, profile, profileStatus, profileVersion, justSignedOut,
+      dialogOpen, status, user, profile, profileStatus, profileVersion, justSignedOut,
       openDialog, refresh, reloadProfile, applySession,
     }),
-    [status, user, profile, profileStatus, profileVersion, justSignedOut, openDialog, refresh, reloadProfile, applySession],
+    [dialogOpen, status, user, profile, profileStatus, profileVersion, justSignedOut, openDialog, refresh, reloadProfile, applySession],
   );
   return (
     <Context.Provider value={context}>

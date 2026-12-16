@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { BelgeAccountProvider } from "@/components/belge-hesap/account-provider";
 import Interior from "./interior";
 import rooms from "../../../public/selvi/rooms.json";
 
@@ -14,5 +15,5 @@ export const metadata: Metadata = {
 };
 
 export default function TourPage() {
-  return <Interior rooms={rooms} />;
+  return <BelgeAccountProvider><Interior rooms={rooms} /></BelgeAccountProvider>;
 }

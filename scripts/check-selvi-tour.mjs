@@ -92,3 +92,44 @@ test("All six units have distinct parquet, cabinet, steel and appliance panel su
     assert.equal(read(name + ".webp").toString("ascii", 8, 12), "WEBP", name);
   }
 });
+
+test("Editor metadata matches floor cells and isolates all movable vertices", () => {
+  const metadata = name => JSON.parse(readFileSync(new URL("../src/app/sanal-tur/"+name+".json", import.meta.url)));
+  const {items} = metadata("pieces");
+  const rows = metadata("floor");
+  const grid = gunzipSync(read("map.bin"));
+  assert.equal(new Set(items.map(p=>p.id)).size,296);
+  assert.equal(rows.length*1190,grid.length);
+  rows.forEach((row,y)=>{
+    for(let i=0;i<row.length;i+=2){
+      for(let x=row[i];x<(row[i+2]??1190);x++){
+        assert.equal(row[i+1],rooms[(grid[y*1190+x]&127)-1]?.unit??0);
+      }
+    }
+  });
+  for(const unit of units.slice(1)){
+    const raw=gunzipSync(read("kat-"+unit+".bin"));
+    let start=16;
+    for(const pass of [0,1]){
+      const vertices=raw.readUInt32LE(pass*8),length=raw.readUInt32LE(pass*8+4);
+      start+=vertices*24;
+      const index=new Uint32Array(raw.buffer,raw.byteOffset+start,length);
+      start+=length*4;
+      const triangles=new Uint16Array(length/3),owner=new Uint16Array(vertices);
+      items.forEach((p,i)=>{
+        if(p.unit!==unit)return;
+        for(const [k,first,count] of p.ranges){
+          if(k!==pass)continue;
+          assert(first>=0&&count>0&&first+count<=triangles.length);
+          assert(!triangles.subarray(first,first+count).some(Boolean));
+          triangles.fill(i+1,first,first+count);
+        }
+      });
+      for(let i=0;i<length;i++){
+        const id=triangles[Math.floor(i/3)]+1,v=index[i];
+        if(owner[v]&&owner[v]!==id)assert.fail("Shared vertex "+[unit,pass,v]);
+        owner[v]=id;
+      }
+    }
+  }
+});

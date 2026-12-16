@@ -38,6 +38,8 @@ if (process.env.VERCEL_ENV === "production" && process.env.BELGE_ACCOUNT_ENABLED
     await database.query(statement);
   }
 
+  await database.query(readFileSync(new URL("../db/migrations/012_selvi_layout.sql", import.meta.url), "utf8"));
+
   // Seed a separate, genuine admin account with the previously configured
   // documentation admin username and hashed password. The bypassed documentation
   // session is NOT trusted for this account system.

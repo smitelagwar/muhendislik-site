@@ -84,7 +84,7 @@ export async function revokeToken(request: NextRequest): Promise<void> {
     [config.environment, digest(token)]);
 }
 
-export async function readJson(request: NextRequest): Promise<unknown> {
+export async function readJson(request: NextRequest, maxBytes = 8192): Promise<unknown> {
   validateSameOrigin(request);
   if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json")) {
     throw new AccountFailure(415, "JSON içerik bekleniyor.");
@@ -98,7 +98,7 @@ export async function readJson(request: NextRequest): Promise<unknown> {
       const part = await reader.read();
       if (part.done) break;
       total += part.value.byteLength;
-      if (total > 8192) {
+      if (total > maxBytes) {
         await reader.cancel().catch(() => {});
         throw new AccountFailure(413, "İstek çok büyük.");
       }

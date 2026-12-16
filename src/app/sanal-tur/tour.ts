@@ -1,3 +1,4 @@
+import { createEditor } from "./editor";
 import mirrors from "./mirrors.json";
 import * as T from "three/src/Three.js";
 import { binary, decode, surfaces } from "./surface";
@@ -218,6 +219,7 @@ export async function createTour(
     },
     { once: true },
   );
+  let pendingEditor: ReturnType<typeof createEditor> | undefined;
   const ensure = (id: number) => {
     const existing = tasks.get(id);
     if (existing) return existing;
@@ -226,6 +228,7 @@ export async function createTour(
         if (signal.aborted) return;
         const group = decode(buf, style.materials);
         zones.set(id, group);
+        pendingEditor?.zone(id);
         scene.add(group);
         dirty = true;
       })
@@ -251,6 +254,8 @@ export async function createTour(
     current = initial.id,
     dusk = 0,
     night = false;
+  const editor = createEditor(canvas, camera, scene, zones, () => rooms[current - 1].unit, () => { dirty = true; }, signal);
+  pendingEditor = editor;
   const open = (xx: number, yy: number) => {
     const cell = grid[at(xx, yy)];
     if (!cell || cell < 128) return false;
@@ -259,6 +264,7 @@ export async function createTour(
   };
   let serial = 0;
   async function go(room: Room) {
+    editor.clear();
     const tick = ++serial;
     clear();
     onLoad(!zones.has(room.unit));
@@ -298,6 +304,7 @@ export async function createTour(
     }
     const id = grid[at(x, y)] - 128;
     if (id !== current && rooms[id - 1]) {
+      if (rooms[current - 1].unit !== rooms[id - 1].unit) editor.clear();
       current = id;
       onRoom(rooms[id - 1]);
     }
@@ -308,6 +315,7 @@ export async function createTour(
   window.addEventListener(
     "keydown",
     (e) => {
+      if (!paused) editor.key(e);
       if (paused || !valid.test(e.code) || e.ctrlKey || e.metaKey || e.altKey)
         return;
       e.preventDefault();
@@ -333,7 +341,7 @@ export async function createTour(
     () => {
       drag = null;
       clear();
-      if (paused) unlock();
+      if (paused) { editor.cancel(); unlock(); }
     },
     opts,
   );
@@ -360,6 +368,7 @@ export async function createTour(
     (e) => {
       if (locked() || e.button !== 0 || paused || drag !== null) return;
       canvas.setPointerCapture(e.pointerId);
+      editor.down(e);
       drag = e.pointerId;
       px = e.clientX;
       py = e.clientY;
@@ -372,6 +381,7 @@ export async function createTour(
     "pointermove",
     (e) => {
       if (drag !== e.pointerId || paused) return;
+      if (editor.drag(e)) return;
       const dx = e.clientX - px,
         dy = e.clientY - py;
       const speed = 0.0035;
@@ -392,7 +402,7 @@ export async function createTour(
   canvas.addEventListener(
     "lostpointercapture",
     (e) => {
-      if (e.pointerId === drag) drag = null;
+      if (e.pointerId === drag) { editor.cancel(); drag = null; }
     },
     opts,
   );
@@ -401,6 +411,7 @@ export async function createTour(
     (e) => {
       if (drag !== e.pointerId || paused) return;
       drag = null;
+      if (editor.active) { editor.end(); return; }
       if (e.pointerType === "touch" || moved > 6) return;
       if (
         e.pointerType === "mouse" &&
@@ -567,7 +578,7 @@ export async function createTour(
   loop(performance.now());
   onLoad(false);
   return {
-    go,
+    go, editor,
     stick(dx: number, dy: number) {
       if (!dx && !dy) velocityX = velocityY = 0;
       joyX = dx;

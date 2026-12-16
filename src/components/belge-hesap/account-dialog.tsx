@@ -135,7 +135,7 @@ export function BelgeAccountDialog({ open, onOpenChange }: Props) {
                 {authenticated ? "Hesabım" : "Giriş / Kayıt ol"}
               </DialogPrimitive.Title>
               <DialogPrimitive.Description className="mt-1 text-sm text-muted-foreground">
-                {authenticated ? username : "Belgelerde bilgilerinizi tekrar kullanın."}
+                {authenticated ? username : "Belgeler ve Sanal Tur için aynı hesabı kullanın."}
               </DialogPrimitive.Description>
             </div>
             <DialogPrimitive.Close type="button" aria-label="Giriş penceresini kapat"

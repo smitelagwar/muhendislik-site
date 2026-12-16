@@ -655,3 +655,138 @@
     height: 108px;
   }
 }
+
+.enter,
+.tools,
+.dock {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  background: var(--glass);
+  border: var(--line);
+  border-radius: 30px;
+  backdrop-filter: blur(20px);
+  box-shadow: 0 6px 26px #0002;
+  font-size: 13px;
+  padding: 4px;
+  white-space: nowrap;
+}
+.enter,
+.tools {
+  top: max(24px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+}
+.studio :is(.enter, .tools, .dock) button {
+  border-radius: 24px;
+  gap: 7px;
+  font-weight: 600;
+}
+.studio .enter button:first-child,
+.studio .tools button:nth-child(4) {
+  padding: 0 14px;
+}
+.studio .tools .done {
+  background: var(--paper);
+  color: #252624;
+}
+.studio .tools .state {
+  padding: 0 12px;
+  color: #b9f6de;
+  font-size: 12px;
+}
+.studio .tools .state:disabled {
+  opacity: 1;
+  cursor: default;
+  background: none;
+}
+.studio .dock button:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: none;
+}
+.dock {
+  width: max-content;
+  bottom: max(23px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  flex-direction: column;
+  border-radius: 22px;
+  padding: 8px;
+}
+.dock div {
+  display: flex;
+  align-items: center;
+}
+.dock div:first-child {
+  font-size: 12px;
+  gap: 10px;
+  padding: 4px 12px 6px;
+  color: #e8e5dd;
+  white-space: normal;
+}
+.dock strong {
+  color: #aaf5dc;
+  font-size: 14px;
+}
+.studio [data-warn="true"],
+.studio .tools .state[data-warn="true"] {
+  color: #ffbd92;
+}
+.studio[data-editing="true"] :is(.header, .bar, .hint, .reset, .map),
+.studio[data-locked="true"] .enter,
+.studio[data-ready="false"] :is(.enter, .tools, .dock) {
+  display: none;
+}
+.studio[data-editing="true"] .moveZone {
+  pointer-events: none;
+}
+.studio[data-editing="true"] .pad {
+  pointer-events: auto;
+}
+@media (max-width: 820px) {
+  .enter {
+    top: max(86px, calc(70px + env(safe-area-inset-top)));
+    left: auto;
+    right: 14px;
+    transform: none;
+  }
+  .tools {
+    top: max(12px, env(safe-area-inset-top));
+  }
+  .dock {
+    max-width: 98vw;
+    bottom: max(9px, env(safe-area-inset-bottom));
+  }
+  .studio .tools .state {
+    max-width: 32vw;
+    white-space: normal;
+    padding: 0 4px;
+  }
+  .studio .tools button:nth-child(4) {
+    padding: 0 7px;
+  }
+  .studio[data-editing="true"] .pad {
+    bottom: calc(125px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-height: 520px) {
+  .studio[data-editing="true"] .pad {
+    bottom: 24px;
+    width: 94px;
+    height: 94px;
+    left: 14px;
+  }
+  .dock {
+    left: 60%;
+  }
+  .tools {
+    top: 6px;
+  }
+}
+@media (max-width: 360px) {
+  .studio .dock button {
+    min-width: 39px;
+  }
+}
