@@ -426,7 +426,7 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
           </button>
         </div>
       </header>
-      {app && <EditorBar editor={app.editor} editing={editing} setEditing={setEditing} plan={() => setPanel("plan")} />}
+      {app && <EditorBar unit={room.unit} grid={grid} fps={app.captureMouse} locked={locked} editor={app.editor} editing={editing} setEditing={setEditing} plan={() => setPanel("plan")} />}
       {!failed && !busy && (
         <>
           <button
@@ -463,7 +463,7 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
               <span ref={stick} />
             </button>
           </div>
-          {locked && (
+          {locked && !editing && (
             <>
               <span className={styles.dot} aria-hidden="true" />
               <div className={styles.keys}>
@@ -559,7 +559,7 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
             <>
               <small>MUSTAFA SELVİ &nbsp; / &nbsp; 02</small>
               <h2>Kat planı</h2>
-              <p>Plandan bir odaya dokunun veya listeden seçim yapın.</p>
+              <p>{app?.editor.carrying?"Aynı dairede oda seçerek eşyayı yanında götür. Başka daireye geçmek taşımayı iptal eder.":"Plandan bir odaya dokunun veya listeden seçim yapın."}</p>
               <div className={styles.planGrid}>
                 <Floor
                   grid={grid}

@@ -19,6 +19,8 @@ rows.forEach((row, y) => {
   for (let i = 0; i < row.length; i += 2)
     grid.fill(row[i + 1], 1190 * y + row[i], 1190 * y + (row[i + 2] ?? 1190));
 });
+export const depth = (p: Piece) => p.size[p.facing % 180 === 0 ? 0 : 1];
+export const standOff = (p: Piece) => Math.ceil(depth(p) * 500) / 1000 + 0.003;
 export function allowed(p: Piece, [x, y, z, a]: Move) {
   if (x < 0 || x > 47.55 || y < 0 || y > 23.55 || a < 0 || a >= 360 || a % 15)
     return false;
@@ -31,17 +33,32 @@ export function allowed(p: Piece, [x, y, z, a]: Move) {
     if (a % 90 || z < h / 2 + 0.05 || z + h / 2 > 2.82) return false;
     const nx = Math.round(Math.cos(radians(a + p.facing))),
       ny = Math.round(Math.sin(radians(a + p.facing)));
+    // Reject a projecting corner or column even when the back edge has support.
+    const halfX = (a % 180 ? d : w) / 2,
+      halfY = (a % 180 ? w : d) / 2;
+    if (
+      walls.some(
+        (b) =>
+          b[2] < z + h / 2 &&
+          b[5] > z - h / 2 &&
+          b[0] < x + halfX - 0.001 &&
+          b[3] > x - halfX + 0.001 &&
+          b[1] < y + halfY - 0.001 &&
+          b[4] > y - halfY + 0.001,
+      )
+    )
+      return false;
     const onPlane = walls.filter(
       (b) =>
         z - h / 2 >= b[2] &&
         z + h / 2 <= b[5] &&
         Math.abs(
           nx
-            ? x - b[nx > 0 ? 3 : 0] - nx * 0.022
-            : y - b[ny > 0 ? 4 : 1] - ny * 0.022,
-        ) < 0.005,
+            ? x - b[nx > 0 ? 3 : 0] - nx * standOff(p)
+            : y - b[ny > 0 ? 4 : 1] - ny * standOff(p),
+        ) < 0.0011,
     );
-    const width = Math.max(w, d),
+    const width = p.facing % 180 === 0 ? d : w,
       steps = Math.ceil(width / 0.04);
     for (let i = 0; i <= steps; i++) {
       const xx = x + ny * width * (i / steps - 0.5),

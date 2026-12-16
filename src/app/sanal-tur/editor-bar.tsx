@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { useBelgeAccountOptional } from "@/components/belge-hesap/account-provider";
 import type { Tour } from "./tour";
+import { items } from "./layout-data";
+import rooms from "../../../public/selvi/rooms.json";
 import type { Selection } from "./editor";
 import { connect, type Status } from "./storage";
 import styles from "./tour.module.css";
@@ -28,11 +30,19 @@ const labels = {
 };
 export function EditorBar({
   editor,
+  fps,
+  locked,
+  unit,
+  grid,
   editing,
   setEditing,
   plan,
 }: {
+  unit: number;
+  grid?: Uint8Array;
   editor: Tour["editor"];
+  fps: () => void;
+  locked: boolean;
   editing: boolean;
   setEditing: (on: boolean) => void;
   plan: () => void;
@@ -86,6 +96,7 @@ export function EditorBar({
             else {
               requested.current = false;
               setEditing(true);
+              if (matchMedia("(pointer:fine)").matches) fps();
             }
           }}
           title="Eşyaları düzenle"
@@ -112,8 +123,69 @@ export function EditorBar({
         )}
       </div>
     );
+  if (locked)
+    return (
+      <>
+        <span className={styles.dot} data-warn={view?.invalid} />
+        <div className={styles.fps} data-warn={view?.invalid} role="status">
+          <strong>{view?.carrying ? p?.label : "Düzenleme"}</strong>
+          {view?.carrying
+            ? view.invalid
+              ? "Yer uygun değil"
+              : "Tıkla veya E · Bırak"
+            : "Tıkla veya E · Al"}
+          <span>
+            {view?.carrying
+              ? (wall
+                  ? "Duvara hizala"
+                  : "Q / R · Döndür　 Tekerlek · Mesafe") +
+                "　 M · Oda　 Sağ tık · İptal"
+              : "WASD · Yürü　 M · Plan"}
+            　 Esc · Menü
+          </span>
+        </div>
+        <span className={styles.saveBadge}>{labels[status]}</span>
+      </>
+    );
   return (
     <>
+      {unit > 0 && !view?.carrying && (
+        <select
+          className={styles.inventory}
+          value=""
+          aria-label="Dairedeki eşyalar"
+          onChange={(e) => {
+            editor.select(e.target.value);
+            e.target.blur();
+          }}
+        >
+          <option value="" disabled>
+            Eşya seç · Daire {unit}
+          </option>
+          {items
+            .filter((i) => i.unit === unit)
+            .map((i) => {
+              const [x, y, z] = editor.position(i) ?? i.center;
+              const room =
+                rooms[
+                  ((grid?.[Math.round(y * 25) * 1190 + Math.round(x * 25)] ??
+                    0) &
+                    127) -
+                    1
+                ];
+              return (
+                <option value={i.id} key={i.id}>
+                  {i.label} ·{" "}
+                  {room?.unit === unit ? room.label : "Daire " + unit} ·{" "}
+                  {Math.round(z * 100)} cm · {i.id.split("-")[1]}
+                </option>
+              );
+            })}
+        </select>
+      )}
+      {view?.carrying && (
+        <span className={styles.dot} data-warn={view.invalid} />
+      )}
       <div className={styles.tools}>
         <button
           title={account.user?.username}
@@ -152,15 +224,35 @@ export function EditorBar({
       <div className={styles.dock}>
         <div role="status" data-warn={view?.invalid}>
           <strong>{p ? p.label : "Düzenleme"}</strong>
-          {view?.invalid
-            ? "Buraya sığmıyor · Başka bir yer dene"
-            : p
-              ? wall
-                ? "Duvar boyunca sürükle"
-                : "Zemin · " + view?.angle + "°"
-              : "Eşyayı sürükle · Boşlukta bakışı çevir"}
+          {view?.carrying ? (
+            <button onClick={editor.use} disabled={view.invalid}>
+              {view.invalid ? "Yer uygun değil" : "Buraya bırak"}
+            </button>
+          ) : view?.invalid ? (
+            "Buraya sığmıyor · Başka bir yer dene"
+          ) : p ? (
+            wall ? (
+              "Duvar boyunca sürükle"
+            ) : (
+              (p.mode === "ceiling" ? "Tavan · " : "Zemin · ") +
+              view?.angle +
+              "°"
+            )
+          ) : (
+            "Eşyayı sürükle · Boşlukta bakışı çevir"
+          )}
         </div>
         <div>
+          <button
+            className={styles.fpsButton}
+            title="FPS moduna gir (F)"
+            onClick={fps}
+          >
+            FPS
+          </button>
+          {p && !view?.carrying && (
+            <button onClick={() => editor.lift()}>Taşı</button>
+          )}
           <button
             title="Geri al"
             aria-label="Geri al"

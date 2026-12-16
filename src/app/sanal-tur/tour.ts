@@ -1,4 +1,5 @@
 import { createEditor } from "./editor";
+import {items,radians} from "./layout-data"
 import mirrors from "./mirrors.json";
 import * as T from "three/src/Three.js";
 import { binary, decode, surfaces } from "./surface";
@@ -256,6 +257,11 @@ export async function createTour(
     night = false;
   const editor = createEditor(canvas, camera, scene, zones, () => rooms[current - 1].unit, () => { dirty = true; }, signal);
   pendingEditor = editor;
+  const reflective=mirrors.map(([roomId,axis,x0,x1,y0,y1])=>{
+    const cx=(x0+x1)/2,cy=(y0+y1)/2
+    const item=items.find(p=>p.unit===rooms[roomId-1].unit&&/ayna|Makyaj/i.test(p.label)&&Math.abs(p.center[0]-cx)<p.size[0]/2+.02&&Math.abs(p.center[1]-cy)<p.size[1]/2+.02)
+    return {roomId,axis,cx,cy,item,half:(axis?y1-y0:x1-x0)/2}
+  })
   const open = (xx: number, yy: number) => {
     const cell = grid[at(xx, yy)];
     if (!cell || cell < 128) return false;
@@ -264,7 +270,7 @@ export async function createTour(
   };
   let serial = 0;
   async function go(room: Room) {
-    editor.clear();
+    if (!editor.carrying || room.unit!==rooms[current-1].unit) editor.clear();
     const tick = ++serial;
     clear();
     onLoad(!zones.has(room.unit));
@@ -315,6 +321,7 @@ export async function createTour(
   window.addEventListener(
     "keydown",
     (e) => {
+      if(e.target instanceof HTMLSelectElement||e.target instanceof HTMLInputElement)return;
       if (!paused) editor.key(e);
       if (paused || !valid.test(e.code) || e.ctrlKey || e.metaKey || e.altKey)
         return;
@@ -341,7 +348,7 @@ export async function createTour(
     () => {
       drag = null;
       clear();
-      if (paused) { editor.cancel(); unlock(); }
+      if (paused) { if(!editor.carrying) editor.cancel(); unlock(); }
     },
     opts,
   );
@@ -366,6 +373,11 @@ export async function createTour(
   canvas.addEventListener(
     "pointerdown",
     (e) => {
+      if (locked()&&editor.active&&!paused) {
+        if(e.button===0)editor.use()
+        if(e.button===2)editor.clear()
+        return
+      }
       if (locked() || e.button !== 0 || paused || drag !== null) return;
       canvas.setPointerCapture(e.pointerId);
       editor.down(e);
@@ -411,7 +423,7 @@ export async function createTour(
     (e) => {
       if (drag !== e.pointerId || paused) return;
       drag = null;
-      if (editor.active) { editor.end(); return; }
+      if (editor.active) { if(editor.carrying&&moved<5)editor.use();else editor.end(); return; }
       if (e.pointerType === "touch" || moved > 6) return;
       if (
         e.pointerType === "mouse" &&
@@ -438,12 +450,14 @@ export async function createTour(
     },
     opts,
   );
+  canvas.addEventListener("contextmenu",e=>{if(editor.active)e.preventDefault()},opts)
   canvas.addEventListener(
     "wheel",
     (e) => {
       if (!paused) {
         e.preventDefault();
         const d = -Math.sign(e.deltaY) * 0.23;
+        if(editor.range(d))return
         move(d * Math.sin(yaw), d * Math.cos(yaw));
       }
     },
@@ -518,6 +532,7 @@ export async function createTour(
     camera.position.set(x, y, 1.54);
     sky.position.copy(camera.position);
     camera.lookAt(x + Math.sin(yaw), y + Math.cos(yaw), 1.54 + Math.tan(pitch));
+    if(editor.carrying&&!paused){camera.updateMatrixWorld();editor.preview()}
     // Render only the nearest visible mirror in the current room.
     const dir = camera.getWorldDirection(new T.Vector3());
     let best = Infinity;
@@ -532,20 +547,19 @@ export async function createTour(
       capturedRoom = current;
       capturedDusk = dusk;
     }
-    for (const [roomId, axis, x0, x1, y0, y1] of mirrors) {
-      if (roomId !== current) continue;
-      const dx = (x0 + x1) * 0.5 - x,
-        dy = (y0 + y1) * 0.5 - y;
-      const distance = Math.hypot(dx, dy);
-      if (distance > best || dir.x * dx + dir.y * dy < -0.1) continue;
-      const sign = (axis ? dy : dx) < 0 ? 1 : -1;
-      const wall = axis ? (sign > 0 ? y1 : y0) : sign > 0 ? x1 : x0;
-      style.mirrorPlane.value.set(
-        axis ? 0 : sign,
-        axis ? sign : 0,
-        0,
-        -sign * wall,
-      );
+    for (const {roomId,axis,cx,cy,item,half} of reflective) {
+      const m=item&&editor.position(item)
+      let xx=cx,yy=cy
+      const angle=radians(m?.[3]??0),c=Math.cos(angle),s=Math.sin(angle)
+      if(m&&item){
+        const u=cx-item.center[0],v=cy-item.center[1]
+        xx=m[0]+c*u-s*v;yy=m[1]+s*u+c*v
+        if((grid[at(xx,yy)]&127)!==current)continue
+      }else if(roomId!==current)continue
+      const dx=xx-x,dy=yy-y,distance=Math.hypot(dx,dy)
+      if(distance>best||dir.x*dx+dir.y*dy<-.1)continue
+      const nx=axis?-s:c,ny=axis?c:s,sign=dx*nx+dy*ny<0?1:-1
+      style.mirrorPlane.value.set(sign*nx,sign*ny,0,-sign*(nx*xx+ny*yy)-half)
       best = distance;
     }
     if (best < Infinity) {
@@ -578,7 +592,7 @@ export async function createTour(
   loop(performance.now());
   onLoad(false);
   return {
-    go, editor,
+    go, editor, captureMouse,
     stick(dx: number, dy: number) {
       if (!dx && !dy) velocityX = velocityY = 0;
       joyX = dx;

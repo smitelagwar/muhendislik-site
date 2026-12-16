@@ -27,7 +27,7 @@ uniform sampler2D plaster, oak, walnut, travertine, marble, linen, radiance;
 uniform sampler2D wallN, oakN, walnutN, linenN, stoneN, panels, hillside;
 uniform samplerCube roomMap;
 uniform float hasRoom, dusk;
-uniform vec4 mirrorPlane;
+uniform vec4 mirrorPlane, openings[6];
 uniform mat4 mirrorProjection;
 uniform float reflecting;
 uniform sampler2D reflection;
@@ -38,6 +38,13 @@ float seams(vec2 q, float thickness){
  return mix(1.,min(c.x,c.y),clamp(thickness/min(f.x,f.y)*3.,0.,1.));
 }
 void main(){
+ if(abs(p.z-.012)<.0003 || abs(p.z)<.0003){
+  for(int i=0;i<6;i++){
+   vec4 cut=openings[i];
+   vec2 offset=p.xy-cut.xy;
+   if(abs(dot(offset,cut.zw))<.234 && abs(dot(offset,vec2(-cut.w,cut.z)))<.284)discard;
+  }
+ }
  float separation=dot(mirrorPlane,vec4(p,1.));
  if(reflecting>.5 && separation<.014)discard;
  vec3 eye=normalize(cameraPosition-p);
@@ -212,6 +219,7 @@ export async function surfaces() {
   const roomMap = { value: null as T.CubeTexture | null };
   const hasRoom = { value: 0 };
   const uniforms = {
+    openings:{value:Array.from({length:6},()=>new T.Vector4(-100,-100,1,0))},
     roomMap,
     hasRoom,
     ...Object.fromEntries(textures),

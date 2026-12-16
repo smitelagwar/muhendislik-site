@@ -33,7 +33,7 @@ async function handle(request: NextRequest) {
         layout: row ? JSON.parse(decryptProfile(config, key, row.payload)) : {},
       });
     }
-    const data = (await readJson(request, 24576)) as {
+    const data = (await readJson(request, 60000)) as {
       owner: string;
       version: number;
       layout: unknown;

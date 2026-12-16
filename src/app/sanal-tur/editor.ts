@@ -1,6 +1,7 @@
 import * as T from "three/src/Three.js";
 import {
   allowed,
+  standOff,
   catalog,
   items,
   origin,
@@ -14,6 +15,7 @@ import {
 export type Selection = {
   piece?: Piece;
   angle: number;
+  carrying: boolean;
   invalid: boolean;
   undo: boolean;
   redo: boolean;
@@ -24,6 +26,21 @@ type Grab = { start: Move; point: T.Vector3; screen: number[]; preview?: Move };
 // Mesh packets share materials. Only snapshot vertices of touched items, once.
 // Each range owns its vertices exclusively (verified at packet generation).
 function bind(group: T.Group, p: Piece) {
+  // The four tile strips before the squat pan form its original opening.
+  // Extend the two side strips once. The floor shader cuts the moving opening.
+  if (p.label === "Alaturka tuvalet") {
+    const g = (group.children[0] as T.Mesh).geometry;
+    const pos = g.attributes.position as T.BufferAttribute;
+    const end = p.ranges[0][1] * 3;
+    for (let i = end - 48 * 3; i < end - 24 * 3; i++) {
+      const v = g.index!.array[i];
+      if (Math.abs(Math.abs(pos.getX(v) - p.center[0]) - 0.234) < 0.002) {
+        pos.setX(v, p.center[0]);
+        pos.addUpdateRange(v * 3, 3);
+      }
+    }
+    pos.needsUpdate = true;
+  }
   const transforms = [0, 1].flatMap((pass) => {
     const ranges = p.ranges.filter((r) => r[0] === pass);
     if (!ranges.length) return [];
@@ -157,7 +174,8 @@ export function createEditor(
     show(p ? (m ?? origin(p)) : undefined);
     notify({
       piece: p,
-      angle: m?.[3] ?? 0,
+      carrying,
+      angle: carrying ? turn : (m?.[3] ?? 0),
       invalid,
       undo: !!past.length,
       redo: !!future.length,
@@ -169,9 +187,28 @@ export function createEditor(
     if (!zone) return;
     if (!cache.has(item.id)) cache.set(item.id, bind(zone, item));
     cache.get(item.id)!(m ?? origin(item));
+    if (item.label === "Alaturka tuvalet") {
+      const material = (
+        zone.children[0] as T.Mesh<T.BufferGeometry, T.ShaderMaterial>
+      ).material;
+      const [x, y, , angle] = m ?? origin(item);
+      material.uniforms.openings.value[item.unit - 10].set(
+        x,
+        y,
+        Math.cos(radians(angle)),
+        Math.sin(radians(angle)),
+      );
+    }
     dirty();
   }
   function cancel() {
+    if (carrying && p) {
+      carrying = false;
+      hover = undefined;
+      apply(p, layout[p.id]);
+      invalid = false;
+      update();
+    }
     if (grab && p) {
       apply(p, grab.start);
       grab = undefined;
@@ -232,12 +269,25 @@ export function createEditor(
   }
   function down(e: PointerEvent) {
     if (!active) return;
+    if (carrying) return;
     clear();
     point(e);
+    pick(e);
+  }
+  function pick(e?: PointerEvent) {
     const group = zones.get(unit());
     if (!group) return;
     const hit = ray.intersectObjects(group.children, false)[0];
     if (hit?.faceIndex == null) return;
+    const obstruction = new T.Vector3();
+    if (
+      boxes.some(
+        (box) =>
+          ray.ray.intersectBox(box, obstruction) &&
+          ray.ray.origin.distanceTo(obstruction) < hit.distance - 0.025,
+      )
+    )
+      return;
     const pass = group.children.indexOf(hit.object),
       index = hit.faceIndex;
     p = items.find(
@@ -252,7 +302,7 @@ export function createEditor(
       grab = {
         start: layout[p.id] ?? origin(p),
         point: hit.point,
-        screen: [e.clientX, e.clientY],
+        screen: [e?.clientX ?? 0, e?.clientY ?? 0],
       };
       update();
     }
@@ -265,7 +315,9 @@ export function createEditor(
     if (item.mode !== "wall") {
       const height = Math.min(g.point.z, 1.35);
       const plane = new T.Plane(new T.Vector3(0, 0, 1), -height);
-      if (g.point.z > 1.35) {
+      if (item.mode === "ceiling" && g.point.z > 1.62)
+        plane.constant = -g.point.z;
+      else if (g.point.z > 1.35) {
         // Move tall items using a virtual handle below eye level.
         const handle = g.point.clone().setZ(0.7).project(camera);
         const bounds = canvas.getBoundingClientRect();
@@ -290,6 +342,13 @@ export function createEditor(
         return;
       return [round(x + pt.x - g.point.x), round(y + pt.y - g.point.y), z, a];
     }
+    return wallTarget(item, g);
+  }
+  function wallTarget(item: Piece, g?: Grab): Move | undefined {
+    const r = ray.ray,
+      pt = new T.Vector3(),
+      round = (v: number) => Math.round(v * 1000) / 1000;
+    const [x, y, z, a] = g?.start ?? origin(item);
     let distance = Infinity,
       angle = 0;
     const hit = new T.Vector3();
@@ -313,12 +372,13 @@ export function createEditor(
     const nx = Math.round(Math.cos(radians(angle))),
       ny = Math.round(Math.sin(radians(angle)));
     const old = radians(item.facing + a),
-      offset =
-        (g.point.x - x) * Math.sin(old) - (g.point.y - y) * Math.cos(old);
+      offset = g
+        ? (g.point.x - x) * Math.sin(old) - (g.point.y - y) * Math.cos(old)
+        : 0;
     return [
-      round(pt.x + nx * 0.022 - ny * offset),
-      round(pt.y + ny * 0.022 + nx * offset),
-      round(z + pt.z - g.point.z),
+      round(pt.x + nx * standOff(item) - ny * offset),
+      round(pt.y + ny * standOff(item) + nx * offset),
+      round(g ? z + pt.z - g.point.z : pt.z),
       (angle - item.facing + 360) % 360,
     ];
   }
@@ -342,12 +402,156 @@ export function createEditor(
     show(m ?? grab.start);
     return true;
   }
+  // Only commit on drop. Walking, looking and using the map never write a save.
+  let carrying = false,
+    reach = 2,
+    turn = 0,
+    hover: Move | undefined,
+    lastPose = "";
+  function aim() {
+    camera.updateMatrixWorld();
+    ray.setFromCamera(new T.Vector2(), camera);
+  }
+  function preview(force = false) {
+    if (!carrying || !p) return;
+    const pose = camera.matrixWorld.elements.join();
+    if (!force && lastPose === pose) return;
+    lastPose = pose;
+    aim();
+    const r = ray.ray,
+      dir = r.direction,
+      pt = r.origin;
+    let candidate: Move | undefined;
+    if (p.mode === "wall") {
+      candidate = wallTarget(p);
+    } else {
+      const len = Math.hypot(dir.x, dir.y) || 1;
+      const dx = dir.x / len,
+        dy = dir.y / len;
+      const top = p.mode === "ceiling";
+      const distance = Math.min(
+        reach,
+        (top ? dir.z : -dir.z) > 0.05
+          ? (Math.abs((top ? 2.75 : 0) - pt.z) * len) / Math.abs(dir.z)
+          : reach,
+      );
+      const step = (v: number) => Math.round(v * 100) / 100;
+      const horizontal = new T.Ray(pt, new T.Vector3(dx, dy, 0));
+      const hit = new T.Vector3();
+      let limit = distance,
+        nearest = Infinity;
+      const c = Math.abs(Math.cos(radians(turn))),
+        s = Math.abs(Math.sin(radians(turn)));
+      for (const box of boxes) {
+        if (!horizontal.intersectBox(box, hit) || hit.distanceTo(pt) >= nearest)
+          continue;
+        nearest = hit.distanceTo(pt);
+        const side =
+          Math.abs(hit.x - box.min.x) < 0.0001 ||
+          Math.abs(hit.x - box.max.x) < 0.0001;
+        const half =
+          (p.size[0] * (side ? c : s) + p.size[1] * (side ? s : c)) * 0.5;
+        limit =
+          nearest > distance + half + 0.045
+            ? distance
+            : Math.min(
+                distance,
+                nearest -
+                  (half + 0.045) / Math.max(0.001, Math.abs(side ? dx : dy)),
+              );
+      }
+      if (limit > 0.18)
+        candidate = [
+          step(pt.x + dx * limit),
+          step(pt.y + dy * limit),
+          p.center[2],
+          turn,
+        ];
+    }
+    const bad = !candidate || !allowed(p, candidate);
+    const changed = invalid !== bad;
+    invalid = bad;
+    const previous = hover;
+    hover = bad ? undefined : candidate;
+    if (hover && (!previous || hover.some((v, i) => v !== previous[i])))
+      apply(p, hover);
+    else if (!hover && previous) apply(p, layout[p.id]);
+    if (changed) update();
+    show(candidate ?? layout[p.id] ?? origin(p));
+  }
+  function lift(fromList = false) {
+    if (!p || carrying) return;
+    cancel();
+    const m = layout[p.id] ?? origin(p);
+    reach = fromList
+      ? 1.65
+      : T.MathUtils.clamp(
+          Math.hypot(m[0] - camera.position.x, m[1] - camera.position.y),
+          1.15,
+          5,
+        );
+    turn = m[3];
+    carrying = true;
+    invalid = false;
+    update();
+    preview(true);
+  }
+  function use() {
+    if (!active) return;
+    if (carrying) {
+      preview(true);
+      if (!hover) return;
+      const destination = hover;
+      carrying = false;
+      hover = undefined;
+      commit(destination);
+    } else {
+      clear();
+      aim();
+      pick();
+      if (p) {
+        grab = undefined;
+        lift();
+      }
+    }
+  }
+  function range(delta: number) {
+    if (!carrying) return false;
+    reach = T.MathUtils.clamp(reach + delta, 0.35, 7);
+    preview(true);
+    return true;
+  }
   function rotate(by: number) {
     if (!p || grab || p.mode === "wall") return;
+    if (carrying) {
+      turn = (turn + by + 360) % 360;
+      update();
+      preview(true);
+      return;
+    }
     const [x, y, z, a] = layout[p.id] ?? origin(p);
     commit([x, y, z, (a + by + 360) % 360]);
   }
   return {
+    use,
+    preview,
+    range,
+    lift,
+    position(item: Piece) {
+      return item === p
+        ? (hover ?? grab?.preview ?? layout[item.id])
+        : layout[item.id];
+    },
+    select(id: string) {
+      const item = catalog.get(id);
+      if (!active || item?.unit !== unit()) return;
+      clear();
+      p = item;
+      lift(true);
+    },
+    get carrying() {
+      return carrying;
+    },
     get active() {
       return active;
     },
@@ -400,6 +604,20 @@ export function createEditor(
     key(e: KeyboardEvent) {
       if (!active) return;
       if (e.code === "Escape") clear();
+      if (!e.repeat && e.code === "KeyE") use();
+      if (!e.repeat && e.code === "KeyQ") rotate(-15);
+      if (!e.repeat && e.code === "KeyX") clear();
+      if (
+        !e.repeat &&
+        e.code === "KeyF" &&
+        "requestPointerLock" in canvas &&
+        !document.pointerLockElement
+      )
+        canvas.requestPointerLock()?.catch(() => {});
+      if (e.code === "KeyY" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        history(false);
+      }
       if (e.code === "KeyR" && !e.ctrlKey && !e.metaKey)
         rotate(e.shiftKey ? -15 : 15);
       if (e.code === "KeyZ" && (e.ctrlKey || e.metaKey)) {
