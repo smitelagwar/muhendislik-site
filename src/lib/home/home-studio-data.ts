@@ -53,9 +53,9 @@ export interface ConstructionPhaseItem {
 }
 
 export const HOLOGRAM_IMAGE_URLS = {
-  building: "/home/holo-concrete-building.webp",
-  bust: "/home/philosopher-bust-extended.webp",
-  mosque: "/home/holo-sultanahmet-mosque.webp",
+  building: "/home/holo-building-packed.webp",
+  bust: "/home/holo-bust-packed.webp",
+  mosque: "/home/holo-mosque-packed.webp",
 } as const;
 
 export const ENGINEERING_TOOLS: EngineeringToolItem[] = [

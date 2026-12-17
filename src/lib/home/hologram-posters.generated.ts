@@ -24,16 +24,16 @@ export const HOLOGRAM_POSTERS: Record<HologramPosterKey, HologramPosterEntry> = 
       "webp": "/home/posters/bust-crimson-desktop.webp",
       "width": 1440,
       "height": 826,
-      "avifBytes": 75264,
-      "webpBytes": 56026
+      "avifBytes": 75503,
+      "webpBytes": 57186
     },
     "mobile": {
       "avif": "/home/posters/bust-crimson-mobile.avif",
       "webp": "/home/posters/bust-crimson-mobile.webp",
       "width": 390,
       "height": 644,
-      "avifBytes": 36524,
-      "webpBytes": 33492
+      "avifBytes": 28109,
+      "webpBytes": 27832
     }
   },
   "bust-obsidian": {
@@ -42,16 +42,16 @@ export const HOLOGRAM_POSTERS: Record<HologramPosterKey, HologramPosterEntry> = 
       "webp": "/home/posters/bust-obsidian-desktop.webp",
       "width": 1440,
       "height": 826,
-      "avifBytes": 77050,
-      "webpBytes": 66642
+      "avifBytes": 77236,
+      "webpBytes": 67876
     },
     "mobile": {
       "avif": "/home/posters/bust-obsidian-mobile.avif",
       "webp": "/home/posters/bust-obsidian-mobile.webp",
       "width": 390,
       "height": 644,
-      "avifBytes": 37934,
-      "webpBytes": 41598
+      "avifBytes": 28874,
+      "webpBytes": 34264
     }
   },
   "bust-alabaster": {
@@ -60,16 +60,16 @@ export const HOLOGRAM_POSTERS: Record<HologramPosterKey, HologramPosterEntry> = 
       "webp": "/home/posters/bust-alabaster-desktop.webp",
       "width": 1440,
       "height": 826,
-      "avifBytes": 65170,
-      "webpBytes": 58700
+      "avifBytes": 65783,
+      "webpBytes": 60102
     },
     "mobile": {
       "avif": "/home/posters/bust-alabaster-mobile.avif",
       "webp": "/home/posters/bust-alabaster-mobile.webp",
       "width": 390,
       "height": 644,
-      "avifBytes": 33210,
-      "webpBytes": 36366
+      "avifBytes": 28648,
+      "webpBytes": 30402
     }
   },
   "building-crimson": {
@@ -78,16 +78,16 @@ export const HOLOGRAM_POSTERS: Record<HologramPosterKey, HologramPosterEntry> = 
       "webp": "/home/posters/building-crimson-desktop.webp",
       "width": 1440,
       "height": 826,
-      "avifBytes": 69063,
-      "webpBytes": 77012
+      "avifBytes": 71830,
+      "webpBytes": 78396
     },
     "mobile": {
       "avif": "/home/posters/building-crimson-mobile.avif",
       "webp": "/home/posters/building-crimson-mobile.webp",
       "width": 390,
       "height": 644,
-      "avifBytes": 41236,
-      "webpBytes": 42254
+      "avifBytes": 35648,
+      "webpBytes": 38338
     }
   },
   "building-obsidian": {
@@ -96,16 +96,16 @@ export const HOLOGRAM_POSTERS: Record<HologramPosterKey, HologramPosterEntry> = 
       "webp": "/home/posters/building-obsidian-desktop.webp",
       "width": 1440,
       "height": 826,
-      "avifBytes": 73691,
-      "webpBytes": 92266
+      "avifBytes": 76244,
+      "webpBytes": 93736
     },
     "mobile": {
       "avif": "/home/posters/building-obsidian-mobile.avif",
       "webp": "/home/posters/building-obsidian-mobile.webp",
       "width": 390,
       "height": 644,
-      "avifBytes": 43262,
-      "webpBytes": 52680
+      "avifBytes": 37947,
+      "webpBytes": 47876
     }
   },
   "building-alabaster": {
@@ -114,16 +114,16 @@ export const HOLOGRAM_POSTERS: Record<HologramPosterKey, HologramPosterEntry> = 
       "webp": "/home/posters/building-alabaster-desktop.webp",
       "width": 1440,
       "height": 826,
-      "avifBytes": 69641,
-      "webpBytes": 86914
+      "avifBytes": 73192,
+      "webpBytes": 88008
     },
     "mobile": {
       "avif": "/home/posters/building-alabaster-mobile.avif",
       "webp": "/home/posters/building-alabaster-mobile.webp",
       "width": 390,
       "height": 644,
-      "avifBytes": 40200,
-      "webpBytes": 48594
+      "avifBytes": 36235,
+      "webpBytes": 44162
     }
   },
   "mosque-crimson": {
@@ -132,16 +132,16 @@ export const HOLOGRAM_POSTERS: Record<HologramPosterKey, HologramPosterEntry> = 
       "webp": "/home/posters/mosque-crimson-desktop.webp",
       "width": 1440,
       "height": 826,
-      "avifBytes": 74302,
-      "webpBytes": 86272
+      "avifBytes": 75630,
+      "webpBytes": 81926
     },
     "mobile": {
       "avif": "/home/posters/mosque-crimson-mobile.avif",
       "webp": "/home/posters/mosque-crimson-mobile.webp",
       "width": 390,
       "height": 644,
-      "avifBytes": 38659,
-      "webpBytes": 41544
+      "avifBytes": 32919,
+      "webpBytes": 34948
     }
   },
   "mosque-obsidian": {
@@ -150,16 +150,16 @@ export const HOLOGRAM_POSTERS: Record<HologramPosterKey, HologramPosterEntry> = 
       "webp": "/home/posters/mosque-obsidian-desktop.webp",
       "width": 1440,
       "height": 826,
-      "avifBytes": 80222,
-      "webpBytes": 106046
+      "avifBytes": 80982,
+      "webpBytes": 102526
     },
     "mobile": {
       "avif": "/home/posters/mosque-obsidian-mobile.avif",
       "webp": "/home/posters/mosque-obsidian-mobile.webp",
       "width": 390,
       "height": 644,
-      "avifBytes": 42077,
-      "webpBytes": 53198
+      "avifBytes": 35555,
+      "webpBytes": 45362
     }
   },
   "mosque-alabaster": {
@@ -168,16 +168,16 @@ export const HOLOGRAM_POSTERS: Record<HologramPosterKey, HologramPosterEntry> = 
       "webp": "/home/posters/mosque-alabaster-desktop.webp",
       "width": 1440,
       "height": 826,
-      "avifBytes": 70753,
-      "webpBytes": 88852
+      "avifBytes": 71356,
+      "webpBytes": 86838
     },
     "mobile": {
       "avif": "/home/posters/mosque-alabaster-mobile.avif",
       "webp": "/home/posters/mosque-alabaster-mobile.webp",
       "width": 390,
       "height": 644,
-      "avifBytes": 34571,
-      "webpBytes": 43922
+      "avifBytes": 30031,
+      "webpBytes": 37380
     }
   }
 } as const;

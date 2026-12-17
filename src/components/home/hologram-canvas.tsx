@@ -10,7 +10,6 @@ import {
   stepHalftoneSpringField,
   triggerSpringShockwave,
 } from "@/lib/home/hologram-engine";
-import { createEnhancedBustTexture } from "@/lib/home/bust-halftone-texture";
 import { HOLOGRAM_IMAGE_URLS } from "@/lib/home/home-studio-data";
 
 import {
@@ -66,26 +65,12 @@ const VERTEX_SHADER = `
     float isBust;
   };
 
-  float getLuma(vec3 rgb) {
-    return dot(rgb, vec3(0.299, 0.587, 0.114));
-  }
-
   SampleResult sampleSubject(sampler2D tex, float mode, vec2 uv) {
     vec4 c = texture2D(tex, uv);
-    float rawLum = getLuma(c.rgb);
-
-    float eps = 0.0028;
-    vec4 cL = texture2D(tex, uv + vec2(-eps, 0.0));
-    vec4 cR = texture2D(tex, uv + vec2(eps, 0.0));
-    vec4 cU = texture2D(tex, uv + vec2(0.0, eps));
-    vec4 cD = texture2D(tex, uv + vec2(0.0, -eps));
-
-    float lL = getLuma(cL.rgb);
-    float lR = getLuma(cR.rgb);
-    float lU = getLuma(cU.rgb);
-    float lD = getLuma(cD.rgb);
-    float edge = clamp(length(vec2(lR - lL, lD - lU)) * 2.8, 0.0, 1.0);
-    float silEdge = clamp(length(vec2(cR.a - cL.a, cD.a - cU.a)) * 1.75, 0.0, 1.0);
+    float rawLum = c.r;
+    float edge = c.g;
+    float silEdge = c.b;
+    float alphaSrc = c.a;
 
     SampleResult res;
     res.edge = edge;
@@ -93,7 +78,7 @@ const VERTEX_SHADER = `
 
     if (mode > 0.5 && mode < 1.5) {
       // 768x768 ön işlenmiş klasik mermer filozof büstü (flood-fill silueti c.a içinde)
-      res.mask = smoothstep(0.08, 0.32, c.a);
+      res.mask = smoothstep(0.08, 0.32, alphaSrc);
       res.lum = clamp(pow(max(0.0, (rawLum - 0.03) / 0.97), 0.92), 0.0, 1.0);
       res.accent = 0.0;
       res.zDepth = 0.0;
@@ -392,14 +377,42 @@ function createPlaceholderTexture(): THREE.DataTexture {
       const val = r < 0.65 && (x % 3 === 0 || y % 3 === 0) ? Math.round((1 - r) * 180) : 0;
       const off = (y * size + x) * 4;
       data[off] = val;
-      data[off + 1] = val;
-      data[off + 2] = val;
+      data[off + 1] = 0;
+      data[off + 2] = 0;
       data[off + 3] = val > 0 ? 255 : 0;
     }
   }
   const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.colorSpace = THREE.NoColorSpace;
   tex.needsUpdate = true;
   return tex;
+}
+
+async function loadPackedDataTexture(
+  url: string,
+  signal: AbortSignal,
+): Promise<{ texture: THREE.Texture; bitmap: ImageBitmap }> {
+  const res = await fetch(url, { signal });
+  if (!res.ok) {
+    throw new Error(`Hologram dokusu yüklenemedi: ${url} (${res.status})`);
+  }
+  const blob = await res.blob();
+  const bitmap = await createImageBitmap(blob, {
+    premultiplyAlpha: "none",
+    colorSpaceConversion: "none",
+    imageOrientation: "flipY",
+  });
+  const tex = new THREE.Texture(bitmap);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.flipY = false;
+  tex.premultiplyAlpha = false;
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  return { texture: tex, bitmap };
 }
 
 export function HologramCanvas({
@@ -493,6 +506,7 @@ export function HologramCanvas({
 
     let disposed = false;
     let readySignaled = false;
+    const abortController = new AbortController();
     const notifyReadyOnce = () => {
       if (readySignaled || disposed) return;
       readySignaled = true;
@@ -500,52 +514,44 @@ export function HologramCanvas({
       onReadyRef.current?.();
     };
 
-    const bustAsset = createEnhancedBustTexture(HOLOGRAM_IMAGE_URLS.bust, () => {
-      if (!disposed) {
-        mount.setAttribute("data-bust-ready", "true");
-        colorTransitionTimer = Math.max(colorTransitionTimer, 0.35);
-        scheduleTick(false);
-        if (currentSubject === "bust") {
-          window.requestAnimationFrame(() => notifyReadyOnce());
-        }
-      }
-    });
-
     const placeholderTex = createPlaceholderTexture();
     const subjectMaps: Record<HologramSubject, THREE.Texture> = {
       building: placeholderTex,
-      bust: bustAsset.texture,
+      bust: placeholderTex,
       mosque: placeholderTex,
     };
     const loadedTextures: THREE.Texture[] = [];
-    const requestedArchTextures = new Set<"building" | "mosque">();
+    const loadedBitmaps: ImageBitmap[] = [];
+    const requestedTextures = new Set<HologramSubject>();
 
-    const texLoader = new THREE.TextureLoader();
-    const ensureArchitecturalTexture = (key: "building" | "mosque") => {
-      if (requestedArchTextures.has(key)) return;
-      requestedArchTextures.add(key);
-      texLoader.load(HOLOGRAM_IMAGE_URLS[key], (tex) => {
-        if (disposed) {
-          tex.dispose();
-          return;
-        }
-        tex.minFilter = THREE.LinearFilter;
-        tex.magFilter = THREE.LinearFilter;
-        tex.generateMipmaps = false;
-        subjectMaps[key] = tex;
-        loadedTextures.push(tex);
-        mount.setAttribute(`data-${key}-ready`, "true");
-
-        if (currentSubject === key) {
-          material.uniforms.uMapB.value = tex;
-          if (morphProgress >= 0.99) {
-            material.uniforms.uMapA.value = tex;
+    const ensureSubjectTexture = (key: HologramSubject) => {
+      if (requestedTextures.has(key)) return;
+      requestedTextures.add(key);
+      void loadPackedDataTexture(HOLOGRAM_IMAGE_URLS[key], abortController.signal)
+        .then(({ texture: tex, bitmap }) => {
+          if (disposed) {
+            tex.dispose();
+            bitmap.close();
+            return;
           }
-          colorTransitionTimer = Math.max(colorTransitionTimer, 0.35);
-          scheduleTick(false);
-          window.requestAnimationFrame(() => notifyReadyOnce());
-        }
-      });
+          subjectMaps[key] = tex;
+          loadedTextures.push(tex);
+          loadedBitmaps.push(bitmap);
+          mount.setAttribute(`data-${key}-ready`, "true");
+
+          if (currentSubject === key) {
+            material.uniforms.uMapB.value = tex;
+            if (morphProgress >= 0.99) {
+              material.uniforms.uMapA.value = tex;
+            }
+            colorTransitionTimer = Math.max(colorTransitionTimer, 0.35);
+            scheduleTick(false);
+            window.requestAnimationFrame(() => notifyReadyOnce());
+          }
+        })
+        .catch(() => {
+          // İptal veya ağ hatasında sessizce yer tutucuyla kal
+        });
     };
 
     const WORLD_SPAN = 4.1;
@@ -577,8 +583,9 @@ export function HologramCanvas({
     geometry.setAttribute("aDynOffset", dynOffsetAttr);
 
     const initialSubject = subjectRef.current;
-    if (initialSubject === "building" || initialSubject === "mosque") {
-      ensureArchitecturalTexture(initialSubject);
+    ensureSubjectTexture(initialSubject);
+    if (initialSubject !== "bust") {
+      ensureSubjectTexture("bust");
     }
     const initialPalette = getPaletteUniforms(atmosphereRef.current, initialSubject);
 
@@ -644,9 +651,7 @@ export function HologramCanvas({
     let colorTransitionTimer = 0.0;
 
     const triggerMorphTo = (target: HologramSubject) => {
-      if (target === "building" || target === "mosque") {
-        ensureArchitecturalTexture(target);
-      }
+      ensureSubjectTexture(target);
       prevSubject = currentSubject;
       currentSubject = target;
       material.uniforms.uMapA.value = subjectMaps[prevSubject];
@@ -1022,6 +1027,7 @@ export function HologramCanvas({
 
     return () => {
       disposed = true;
+      abortController.abort();
       wakeRef.current = null;
       clearPendingTimers();
       intersectionObserver.disconnect();
@@ -1037,10 +1043,12 @@ export function HologramCanvas({
       material.dispose();
       gridGeo.dispose();
       gridMat.dispose();
-      bustAsset.dispose();
       placeholderTex.dispose();
       for (const tex of loadedTextures) {
         tex.dispose();
+      }
+      for (const bmp of loadedBitmaps) {
+        bmp.close();
       }
       renderer.dispose();
       if (canvas.parentNode === mount) {

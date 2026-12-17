@@ -278,14 +278,18 @@ declare module "three" {
   }
 
   export class Texture {
+    constructor(image?: TexImageSource);
     isTexture: true;
     minFilter: number;
     magFilter: number;
     wrapS: number;
     wrapT: number;
+    flipY: boolean;
+    premultiplyAlpha: boolean;
+    colorSpace: string;
     generateMipmaps: boolean;
     needsUpdate: boolean;
-    image?: { data?: ArrayBufferView; width?: number; height?: number };
+    image?: TexImageSource | { data?: ArrayBufferView; width?: number; height?: number };
     dispose(): void;
   }
 
@@ -507,6 +511,7 @@ declare module "three" {
   export const NormalBlending: number;
   export const GLSL3: string;
   export const SRGBColorSpace: string;
+  export const NoColorSpace: string;
 }
 
 declare module "three/src/objects/BatchedMesh.js" {

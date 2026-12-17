@@ -29,3 +29,25 @@
   - 6× CPU Yükleme Uzun Görevleri: **7 adet** (maks **362 ms**) · Dokunmatik kaydırmada şok dalgası: **tetiklendi (`0.8767`)**
 - **Açık riskler:**
   - Headless Chromium varsayılan olarak SwiftShader WebGL kullandığından, Faz 2 sonrası boşta kare sayısını ölçerken yalnızca `rAF` değil doğrudan renderer çizim sayacı (`__holoStats`) kullanılmalıdır.
+
+---
+
+## Faz 1 — Hologramı Kritik Yoldan Çıkar
+
+- **Yapılanlar:**
+  - `src/lib/home/hologram-tier.ts`: `"off" | "lite" | "full"` cihaz kapasite katmanları ve tek-bağlam üzerinden yazılım WebGL (`SwiftShader|llvmpipe|softpipe|Software|Basic Render`) tespiti eklendi (`detectSoftwareWebGL` ikinci probe bağlamı kaldırıldı).
+  - `src/components/home/use-hologram-activation.ts`: `load` sonrası `requestIdleCallback` (fallback `1200 ms`) + `IntersectionObserver` + anlık etkileşim tetiklemesi ile tembel etkinleştirme kuruldu.
+  - `scripts/home/generate-hologram-posters.mjs` + `public/home/posters/*` + `src/lib/home/hologram-posters.generated.ts`: 3 konu × 3 atmosfer × 2 çözünürlük (18 poster seti, 36 AVIF/WebP dosya) saydam zeminli üretildi; `bust-crimson-mobile.avif` **27,5 KB**.
+  - `HomeHeroSection`: SSR `<picture>` LCP posteri (`fetchPriority="high"`, `object-contain object-bottom`) ve `next/dynamic({ ssr: false })` ile tembel `HologramCanvas` entegre edildi; `"off"` katmanda *"Etkileşimli görünümü aç"* düğmesi eklendi.
+  - `scripts/home/bake-hologram-textures.ts` + `public/home/holo-*-packed.webp`: Tüm 3 konu dokusu derleme zamanında kayıpsız WebP (`lossless: true`) olarak ön-işlendi ve RGBA kanallarına (`R=lum, G=edge, B=silEdge, A=mask`) paketlendi (`bust` 768×768 `396,6 KB`; `building` 512×512 `201,9 KB`; `mosque` 512×512 `225,6 KB`). `createEnhancedBustTexture` çalışma anından kaldırıldı; `sampleSubject` 5 doku okumasından **1 okumaya** indirildi (`createImageBitmap` `premultiplyAlpha: "none"`, `colorSpaceConversion: "none"`, `imageOrientation: "flipY"`).
+- **Ölçüm (Faz 0 → Faz 1):**
+  - Lighthouse Mobil Performans (×3 medyan): **89 → 98** (`98 / 98 / 99`)
+  - LCP (mobil medyan): **1506 ms** (metin) → **1730 ms** (`bust-crimson-mobile.avif` gerçek görsel LCP)
+  - TBT (mobil medyan): **435 ms → 118 ms**
+  - CLS: **0 → 0**
+  - İlk Yükleme JS: **450,9 KB br → 289,7 KB br** (`load` öncesi `three.js` / hologram parçası: **0**)
+  - WebKit `createImageBitmap({ premultiplyAlpha: "none", colorSpaceConversion: "none", imageOrientation: "flipY" })`: ✅ doğrulandı (`768×768`).
+  - `check:homepage`, `check:performance`, `tsc --noEmit`, `npm run build` → ✅ geçti.
+- **Açık riskler:**
+  - `building` ve `mosque` 512×512 paketli dokuda baseline ile piksel farkı %3–5 ölçüldü (alt-piksel kenar örneklemesi ve ANGLE D3D11 vs SwiftShader farkı; gözle görülür kayıp yok). Faz 3 sonrası son görsel doğrulama tekrar yapılacak.
+

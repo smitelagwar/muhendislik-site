@@ -1,4 +1,4 @@
-import * as THREE from "three";
+// Saf büst doku ön-işleme fonksiyonları (derleme zamanında scripts/home/bake-hologram-textures.ts kullanır)
 
 export interface BustPlacementRect {
   dx: number;
@@ -200,65 +200,4 @@ export function processBustImageBuffer(
   }
 
   return out;
-}
-
-/**
- * Klasik büst fotoğrafını 768x768 çözünürlükte ön işleyerek WebGL halftone dokusu üretir.
- */
-export function createEnhancedBustTexture(
-  imageUrl: string,
-  onReady?: () => void,
-): { texture: THREE.CanvasTexture; dispose: () => void } {
-  const size = 768;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.minFilter = THREE.LinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.generateMipmaps = false;
-  texture.wrapS = THREE.ClampToEdgeWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
-
-  let disposed = false;
-  const img = new Image();
-  img.crossOrigin = "anonymous";
-  img.decoding = "async";
-
-  img.onload = () => {
-    if (disposed) return;
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return;
-
-    ctx.clearRect(0, 0, size, size);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-
-    const rect = computeBustPlacementRect(
-      img.naturalWidth || img.width,
-      img.naturalHeight || img.height,
-      size,
-      0.965,
-    );
-    ctx.drawImage(img, rect.dx, rect.dy, rect.dw, rect.dh);
-
-    const imgData = ctx.getImageData(0, 0, size, size);
-    const processed = processBustImageBuffer(imgData.data, size, size);
-    imgData.data.set(processed);
-    ctx.putImageData(imgData, 0, 0);
-
-    texture.needsUpdate = true;
-    onReady?.();
-  };
-
-  img.src = imageUrl;
-
-  return {
-    texture,
-    dispose: () => {
-      disposed = true;
-      texture.dispose();
-    },
-  };
 }
