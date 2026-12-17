@@ -227,7 +227,7 @@ export async function createTour(
     const task = Promise.all([binary("kat-" + id, signal), textures])
       .then(([buf, style]) => {
         if (signal.aborted) return;
-        const group = decode(buf, style.materials);
+        const group = decode(buf, style.materials,id===0);
         zones.set(id, group);
         pendingEditor?.zone(id);
         scene.add(group);
@@ -257,6 +257,7 @@ export async function createTour(
     night = false;
   const editor = createEditor(canvas, camera, scene, zones, () => rooms[current - 1].unit, () => { dirty = true; }, signal);
   pendingEditor = editor;
+  editor.zone(initial.unit);
   const reflective=mirrors.map(([roomId,axis,x0,x1,y0,y1])=>{
     const cx=(x0+x1)/2,cy=(y0+y1)/2
     const item=items.find(p=>p.unit===rooms[roomId-1].unit&&/ayna|Makyaj/i.test(p.label)&&Math.abs(p.center[0]-cx)<p.size[0]/2+.02&&Math.abs(p.center[1]-cy)<p.size[1]/2+.02)

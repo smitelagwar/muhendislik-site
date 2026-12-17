@@ -1,6 +1,8 @@
+import { contacts } from "./shadows";
+import { grounded } from "./contact";
 import * as T from "three/src/Three.js";
 import {
-  allowed,
+  fits,
   standOff,
   catalog,
   items,
@@ -162,7 +164,7 @@ export function createEditor(
   function show(m?: Move) {
     outline.visible = !!m && !!p;
     if (m && p) {
-      outline.position.fromArray(m);
+      outline.position.fromArray(grounded(p, m, layout));
       outline.rotation.z = radians(m[3]);
       outline.scale.fromArray(p.size).addScalar(0.016);
       outline.material.color.set(invalid ? 0xff523a : 0x65ffe0);
@@ -182,11 +184,42 @@ export function createEditor(
       changed: !!m,
     });
   }
+  const shadows = contacts(signal);
+  const lastHeight = new Map<string, number>();
+  function settle(unit: number, arrangement: Layout) {
+    const group = zones.get(unit);
+    if (!group) return;
+    shadows.zone(unit, group);
+    for (const item of items) {
+      if (
+        item.unit !== unit ||
+        (item.mode !== "floor" && item.label !== "Tablo") ||
+        item.label === "Alaturka tuvalet"
+      )
+        continue;
+      const m = arrangement[item.id] ?? origin(item);
+      const actual = grounded(item, m, arrangement);
+      if (lastHeight.get(item.id) === actual[2]) continue;
+      lastHeight.set(item.id, actual[2]);
+      shadows.move(item, actual);
+      if (
+        !cache.has(item.id) &&
+        actual.some((v, i) => Math.abs(v - m[i]) > 0.0001)
+      )
+        cache.set(item.id, bind(group, item));
+      cache.get(item.id)?.(actual);
+    }
+  }
   function apply(item: Piece, m?: Move) {
     const zone = zones.get(item.unit);
     if (!zone) return;
     if (!cache.has(item.id)) cache.set(item.id, bind(zone, item));
-    cache.get(item.id)!(m ?? origin(item));
+    const actual = grounded(item, m ?? origin(item), layout);
+    shadows.move(item, actual);
+    lastHeight.set(item.id, actual[2]);
+    cache.get(item.id)!(actual);
+    if (item.mode === "rug")
+      settle(item.unit, { ...layout, [item.id]: m ?? origin(item) });
     if (item.label === "Alaturka tuvalet") {
       const material = (
         zone.children[0] as T.Mesh<T.BufferGeometry, T.ShaderMaterial>
@@ -235,7 +268,7 @@ export function createEditor(
   function commit(m?: Move) {
     if (!p) return;
     if (m && m.every((v, i) => v === origin(p!)[i])) m = undefined;
-    if (m && !allowed(p, m)) {
+    if (m && !fits(p, m, layout)) {
       invalid = true;
       update();
       return;
@@ -392,7 +425,7 @@ export function createEditor(
       return true;
     point(e);
     const m = target(p, grab, e),
-      bad = !m || !allowed(p, m);
+      bad = !m || !fits(p, m, layout);
     if (invalid !== bad) {
       invalid = bad;
       update();
@@ -468,7 +501,7 @@ export function createEditor(
           turn,
         ];
     }
-    const bad = !candidate || !allowed(p, candidate);
+    const bad = !candidate || !fits(p, candidate, layout);
     const changed = invalid !== bad;
     invalid = bad;
     const previous = hover;
@@ -592,10 +625,12 @@ export function createEditor(
       for (const id of new Set([...Object.keys(layout), ...Object.keys(next)]))
         apply(catalog.get(id)!, next[id]);
       layout = next;
+      for (const id of zones.keys()) settle(id, next);
       save = fn;
       update();
     },
     zone(id: number) {
+      settle(id, layout);
       for (const [key, m] of Object.entries(layout)) {
         const item = catalog.get(key)!;
         if (item.unit === id) apply(item, m);

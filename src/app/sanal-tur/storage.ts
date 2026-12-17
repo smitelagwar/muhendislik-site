@@ -1,3 +1,4 @@
+import { grounded } from "./contact";
 import type { Tour } from "./tour";
 import { catalog, origin, validLayout, type Layout } from "./layout-data";
 export function download(layout: Layout) {
@@ -10,6 +11,7 @@ export function download(layout: Layout) {
       surface: p.mode,
       before: origin(p),
       after,
+      renderedCenter: grounded(p, after, layout).slice(0, 3),
     };
   });
   const data = {

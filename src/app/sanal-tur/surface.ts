@@ -1,3 +1,4 @@
+import joints from "./joints.json";
 import * as T from "three/src/Three.js";
 
 const vertexShader = `
@@ -198,7 +199,7 @@ export async function surfaces() {
   const textures = await Promise.all(
     names.map(async (name, i) => {
       const map = await loader.loadAsync(
-        "/selvi/" + (i >= 6 ? name : i + 1) + ".webp",
+        "/selvi/" + (i >= 6 ? name : i + 1) + ".webp"+(i===6?"?shell=20":""),
       );
       if (i !== 6) {
         map.wrapS = map.wrapT = T.RepeatWrapping;
@@ -268,7 +269,7 @@ export async function binary(name: string, signal: AbortSignal) {
 
 // Two indexed meshes per zone, opaque then glass. The 24 byte vertex is stored
 // column-wise before gzip to keep repeated colors, normals and positions compact.
-export function decode(bytes: ArrayBuffer, materials: T.Material[]) {
+export function decode(bytes: ArrayBuffer, materials: T.Material[], shell=false) {
   const header = new Uint32Array(bytes, 0, 4);
   const group = new T.Group();
   let start = 16;
@@ -312,6 +313,17 @@ export function decode(bytes: ArrayBuffer, materials: T.Material[]) {
     );
     g.setIndex(new T.BufferAttribute(new Uint32Array(bytes, start, length), 1));
     start += length * 4;
+    if(shell&&!pass){
+      // Close millimetre gaps left between CAD wall ends and columns.
+      for(const [first,length,axis,lo,hi] of joints){
+        const seen=new Set<number>()
+        for(let j=first*3;j<(first+length)*3;j++){
+          const i=g.index!.array[j]*3+axis
+          if(seen.has(i))continue
+          seen.add(i);if(Math.abs(xyz[i]-lo)<.0006||Math.abs(xyz[i]-hi)<.0006){const end=xyz[i]<(lo+hi)/2?lo:hi;const target=Math.round(end*200)/200;if(Math.abs(target-end)<.0013)xyz[i]=Math.round((target+2)*1250)/1250-2}
+        }
+      }
+    }
     group.add(new T.Mesh(g, materials[pass]));
   }
   return group;

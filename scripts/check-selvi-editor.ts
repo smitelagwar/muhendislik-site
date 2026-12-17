@@ -85,3 +85,48 @@ test("A table can move from the salon to the entrance, never across apartment bo
   assert(validLayout({ "10-16": [13.35, 8.44, 0.242, 15] }));
   assert(!validLayout({ "10-16": [13.35, 14.86, 0.242, 15] }));
 });
+import { grounded } from "../src/app/sanal-tur/contact";
+import { items, walls, radians } from "../src/app/sanal-tur/layout-data";
+import offsets from "../src/app/sanal-tur/contact.json";
+const depthMap: Record<string, number> = offsets;
+test("All 36 picture backs meet a real wall face within half a millimetre", () => {
+  for (const p of items.filter((p) => p.label === "Tablo")) {
+    const [x, y] = grounded(p, origin(p), {});
+    const nx = Math.round(Math.cos(radians(p.facing))),
+      ny = Math.round(Math.sin(radians(p.facing)));
+    const rear = x * nx + y * ny - depthMap[p.id];
+    assert(
+      walls.some((b) => {
+        const delta =
+          rear - (nx ? nx * b[nx > 0 ? 3 : 0] : ny * b[ny > 0 ? 4 : 1]);
+        return (
+          (nx ? y >= b[1] && y <= b[4] : x >= b[0] && x <= b[3]) &&
+          Math.abs(delta) < 0.0006
+        );
+      }),
+      p.id,
+    );
+  }
+});
+test("Carrying a table off its rug or removing the rug lowers its feet", () => {
+  const table = catalog.get("10-16")!,
+    rug = catalog.get("10-08")!;
+  const base = origin(table),
+    depth = depthMap[table.id];
+  assert(Math.abs(grounded(table, base, {})[2] - depth - 0.02) < 0.0001);
+  assert(
+    Math.abs(
+      grounded(table, base, { [rug.id]: [3, 4, 0.016, 0] })[2] - depth - 0.012,
+    ) < 0.0001,
+  );
+  assert(
+    Math.abs(grounded(table, [13.35, 8.44, 0.242, 15], {})[2] - depth - 0.012) <
+      0.0001,
+  );
+});
+import { fits } from "../src/app/sanal-tur/layout-data";
+test("A chair cannot occupy a coffee table, but can move to an open hall", () => {
+  const p = catalog.get("10-22")!;
+  assert(!fits(p, [2.59, 3.16, p.center[2], 0], {}));
+  assert(fits(p, [13.34, 8.32, p.center[2], 0], {}));
+});

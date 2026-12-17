@@ -105,3 +105,46 @@ export function validLayout(value: unknown): value is Layout {
     })
   );
 }
+
+// Test oriented furniture footprints at placement time only. Keep saved legacy
+// layouts readable, including older arrangements with intersecting furniture.
+export function fits(p: Piece, m: Move, layout: Layout) {
+  if (!allowed(p, m)) return false;
+  if (p.mode !== "floor" && p.mode !== "wall") return true;
+  const [x, y, z, a] = m;
+  const extent = (item: Piece, angle: number, axis: number) => {
+    const t = radians(angle - axis);
+    return (
+      (item.size[0] * Math.abs(Math.cos(t)) +
+        item.size[1] * Math.abs(Math.sin(t))) /
+      2
+    );
+  };
+  for (const other of items) {
+    if (other.unit !== p.unit || other.id === p.id || other.mode !== p.mode)
+      continue;
+    const [u, v, w, b] = layout[other.id] ?? origin(other);
+    if (
+      Math.abs(z - w) >= (p.size[2] + other.size[2]) / 2 ||
+      Math.abs(x - u) > 5 ||
+      Math.abs(y - v) > 5
+    )
+      continue;
+    const pair = p.label + " " + other.label;
+    const clearance =
+      /sandalyesi|Çalışma koltuğu/.test(pair) && /masası/.test(pair)
+        ? 0.16
+        : 0.004;
+    if (
+      [a, a + 90, b, b + 90].every((axis) => {
+        const t = radians(axis);
+        return (
+          Math.abs((x - u) * Math.cos(t) + (y - v) * Math.sin(t)) <
+          extent(p, a, axis) + extent(other, b, axis) - clearance
+        );
+      })
+    )
+      return false;
+  }
+  return true;
+}
