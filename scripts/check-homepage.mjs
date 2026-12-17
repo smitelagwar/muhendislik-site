@@ -95,6 +95,8 @@ const scenarios = [
   { id: "phone-320-dark", name: "320 px telefon/koyu", width: 320, height: 720, theme: "dark", isMobile: true },
   { id: "phone-390-dark", name: "390 px telefon/koyu", width: 390, height: 844, theme: "dark", isMobile: true },
   { id: "phone-390-light", name: "390 px telefon/açık", width: 390, height: 844, theme: "light", isMobile: true },
+  { id: "phone-430-dark", name: "430 px büyük telefon/koyu", width: 430, height: 932, theme: "dark", isMobile: true },
+  { id: "phone-844-landscape", name: "844 px yatay telefon/koyu", width: 844, height: 390, theme: "dark", isMobile: true },
   { id: "tablet-768-dark", name: "768 px tablet/koyu", width: 768, height: 1024, theme: "dark", isMobile: true },
   { id: "desktop-1440-dark", name: "1440 px masaüstü/koyu", width: 1440, height: 900, theme: "dark" },
   { id: "desktop-1440-light", name: "1440 px masaüstü/açık", width: 1440, height: 900, theme: "light" },
@@ -112,6 +114,36 @@ try {
       hasTouch: scenario.isMobile ?? false,
     });
     await openHome(page, baseUrl, scenario.theme);
+
+    const layoutState = await page.evaluate(() => {
+      const hero = document.querySelector('[data-testid="home-hero"]');
+      const heroRect = hero?.getBoundingClientRect();
+      const bottomNav = document.querySelector('[data-testid="global-bottom-nav"]');
+      const bottomNavStyle = bottomNav ? window.getComputedStyle(bottomNav) : null;
+      const bottomNavVisible =
+        Boolean(bottomNav) &&
+        bottomNavStyle?.display !== "none" &&
+        bottomNavStyle?.visibility !== "hidden";
+      const bottomNavRect = bottomNav?.getBoundingClientRect();
+      const spacer = document.querySelector('[data-testid="global-bottom-nav-spacer"]');
+      const dock = document.querySelector('[data-testid="hologram-dock-toggle"]');
+      const dockRect = dock?.getBoundingClientRect();
+      const dockBottomNavOverlap =
+        dockRect && bottomNavVisible && bottomNavRect
+          ? Math.max(
+              0,
+              Math.min(dockRect.bottom, bottomNavRect.bottom) -
+                Math.max(dockRect.top, bottomNavRect.top),
+            )
+          : 0;
+
+      return {
+        heroBottom: heroRect ? heroRect.bottom : 0,
+        bottomNavHeight: bottomNavVisible && bottomNavRect ? bottomNavRect.height : 0,
+        spacerHeight: spacer ? spacer.getBoundingClientRect().height : 0,
+        dockBottomNavOverlap,
+      };
+    });
 
     const result = await page.evaluate(() => ({
       h1Count: document.querySelectorAll("h1").length,
@@ -176,8 +208,21 @@ try {
       assert(result.scrollHeight < 9000, `${scenario.name}: mobil sayfa hâlâ fazla uzun (${result.scrollHeight}px).`);
     }
     assert(
-      result.scrollHeight <= result.viewportHeight + 120,
-      `${scenario.name}: hero-only sayfa kaydırılmamalı (${result.scrollHeight}px > ${result.viewportHeight}px + 120px).`,
+      result.scrollHeight <= result.viewportHeight + 1,
+      `${scenario.name}: hero-only sayfa tek ekran olmalı, kaydırılmamalı (${result.scrollHeight}px > ${result.viewportHeight}px + 1px).`,
+    );
+    assert(
+      layoutState.spacerHeight === 0,
+      `${scenario.name}: ana sayfada global alt menü akış spacer'ı olmamalı (${layoutState.spacerHeight}px).`,
+    );
+    assert(
+      layoutState.heroBottom >= result.viewportHeight - layoutState.bottomNavHeight - 2 &&
+        layoutState.heroBottom <= result.viewportHeight + 2,
+      `${scenario.name}: hero ekranı doldurmalı, altta boş bant kalmamalı (hero alt kenarı ${layoutState.heroBottom}px, viewport ${result.viewportHeight}px, alt menü ${layoutState.bottomNavHeight}px).`,
+    );
+    assert(
+      layoutState.dockBottomNavOverlap === 0,
+      `${scenario.name}: hologram dock düğmesi global alt menü ile örtüşmemeli (${layoutState.dockBottomNavOverlap}px).`,
     );
 
     if (screenshotDirectory) {

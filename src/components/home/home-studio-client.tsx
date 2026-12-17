@@ -70,11 +70,15 @@ export function HomeStudioClient() {
   return (
     <div
       data-home-atmosphere={atmosphere}
-      className="hp-root min-h-screen transition-colors duration-500"
+      className="hp-root flex min-h-[100dvh] flex-col transition-colors duration-500"
     >
       <HomeNavbar onOpenSearch={handleOpenSearch} atmosphere={atmosphere} />
 
-      <main id="main-content" tabIndex={-1} className="focus:outline-none">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex min-h-0 flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] focus:outline-none md:pb-0"
+      >
         <HomeHeroSection
           subject={subject}
           atmosphere={atmosphere}

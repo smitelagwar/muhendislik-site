@@ -410,10 +410,16 @@ test.describe("Sadeleştirme Aşama 6 — kaldırılmış özellik ve responsive
             bottomDisplay: bottom ? window.getComputedStyle(bottom).display : "missing",
             bottomHeight: bottom?.getBoundingClientRect().height ?? 0,
             spacerHeight: spacer?.getBoundingClientRect().height ?? 0,
+            scrollHeight: document.documentElement.scrollHeight,
+            innerHeight: window.innerHeight,
           };
         });
 
         expect(shellState.overflow, viewport.name + " ana sayfa yatay taşma").toBe(false);
+        expect(
+          shellState.scrollHeight,
+          viewport.name + " ana sayfa tek ekran olmalı (kaydırma çubuğu görünmemeli)",
+        ).toBeLessThanOrEqual(shellState.innerHeight + 1);
         expect(shellState.header).not.toBeNull();
         expect(shellState.header?.left ?? -1).toBeGreaterThanOrEqual(-1);
         expect(shellState.header?.right ?? viewport.width + 2).toBeLessThanOrEqual(viewport.width + 1);
@@ -426,7 +432,8 @@ test.describe("Sadeleştirme Aşama 6 — kaldırılmış özellik ve responsive
 
         if (viewport.width < 768) {
           expect(shellState.bottomDisplay).not.toBe("none");
-          expect(shellState.spacerHeight).toBeGreaterThanOrEqual(shellState.bottomHeight - 2);
+          // Ana sayfada akış spacer'ı yok: alt menü sabit çubuktur, hero altında yer ayrılır.
+          expect(shellState.spacerHeight).toBe(0);
 
           const bottomState = await page.locator('[data-testid="global-bottom-nav"]').evaluate((nav) => {
             const items = Array.from(nav.querySelectorAll("[data-bottom-nav-item]"));
@@ -469,8 +476,6 @@ test.describe("Sadeleştirme Aşama 6 — kaldırılmış özellik ve responsive
 
           const drawerState = await drawer.evaluate((element) => {
             const rect = element.getBoundingClientRect();
-            const theme = element.querySelector('[data-testid="theme-toggle"]');
-            const themeRect = theme?.getBoundingClientRect();
             return {
               left: rect.left,
               right: rect.right,
@@ -479,11 +484,6 @@ test.describe("Sadeleştirme Aşama 6 — kaldırılmış özellik ve responsive
               viewportWidth: window.innerWidth,
               viewportHeight: window.innerHeight,
               bodyOverflow: window.getComputedStyle(document.body).overflow,
-              themeVisible: Boolean(themeRect && themeRect.width > 0 && themeRect.height > 0),
-              themeInside:
-                Boolean(themeRect) &&
-                Number(themeRect?.left ?? -1) >= rect.left &&
-                Number(themeRect?.right ?? rect.right + 1) <= rect.right + 1,
             };
           });
 
@@ -492,18 +492,45 @@ test.describe("Sadeleştirme Aşama 6 — kaldırılmış özellik ve responsive
           expect(drawerState.top).toBeGreaterThanOrEqual(-1);
           expect(drawerState.bottom).toBeLessThanOrEqual(drawerState.viewportHeight + 1);
           expect(drawerState.bodyOverflow).toBe("hidden");
-          expect(drawerState.themeVisible).toBe(true);
-          expect(drawerState.themeInside).toBe(true);
 
-          await drawer.locator('button[aria-label="Menüyü kapat"]').click();
+          await page.locator('header button[aria-label="Menüyü kapat"]').click();
           await expect(drawer).toBeHidden();
           const bodyOverflowAfter = await page.evaluate(
             () => window.getComputedStyle(document.body).overflow,
           );
           expect(bodyOverflowAfter).not.toBe("hidden");
+
+          // Escape çekmeceleri kapatmalı; odak çekmece açıldığında içine taşınmalı ve
+          // kapanınca menü düğmesine geri dönmeli (klavye kullanıcıları için zorunlu sözleşme).
+          await mobileMenuButton.click();
+          await expect(drawer).toBeVisible();
+          const focusInsideDrawer = await page.evaluate(() => {
+            const drawerElement = document.querySelector("#mobile-navigation-drawer");
+            return Boolean(drawerElement && drawerElement.contains(document.activeElement));
+          });
+          expect(focusInsideDrawer, "Çekmece açıldığında odak çekmece içinde olmalı").toBe(true);
+
+          await page.keyboard.press("Escape");
+          await expect(drawer).toBeHidden();
+          const focusLabelAfterEscape = await page.evaluate(() =>
+            document.activeElement?.getAttribute("aria-label"),
+          );
+          expect(focusLabelAfterEscape, "Escape sonrası odak menü düğmesine dönmeli").toBe(
+            "Menüyü aç",
+          );
+
+          // Ana sayfa kendi kabuğunu kullanır (global navbar yerine HomeNavbar): tema kontrolü
+          // global ModeToggle değil, hero'nun atmosfer paletidir. Bu sözleşme burada doğrulanır.
+          await page.locator('[data-testid="hologram-dock-toggle"]').click();
+          await expect(
+            page.locator('[data-testid="home-hero"] button[aria-label="Açık tema"]'),
+          ).toBeVisible();
         } else {
           expect(await mobileMenuButton.count()).toBe(0);
-          expect(await desktopNav.count()).toBe(7);
+          // Ana sayfa kendi navbar'ını kullanır: `home-desktop-nav-item` 8 portal bağlantısı
+          // taşır. Global navbar (`desktop-nav-item`, 7 bağlantı) diğer rotalarda yaşar.
+          const homeDesktopNav = page.locator('[data-testid="home-desktop-nav-item"]:visible');
+          expect(await homeDesktopNav.count()).toBe(8);
         }
 
         await gotoOk(page, baseURL!, "/rehber/proje-hazirlik/elektrik-projesi");
@@ -672,7 +699,11 @@ test.describe("Sadeleştirme Aşama 6 — accessibility ve runtime", () => {
     });
     const reducedPage = await reducedContext.newPage();
     try {
-      await gotoOk(reducedPage, baseURL!, "/");
+      // Azaltılmış hareket sözleşmesi global navbarın animasyonlu tema geçişine aittir.
+      // Ana sayfa kendi kabuğunu (HomeNavbar + atmosfer paleti) kullandığı için bu kontrol
+      // global navbarı olan bir rotada yapılır; ana sayfanın azaltılmış hareket davranışı
+      // (hologram dağılımının sıfırlanması) `check:homepage` kapsamında doğrulanır.
+      await gotoOk(reducedPage, baseURL!, "/hesaplamalar");
       await reducedPage.locator('button[aria-controls="mobile-navigation-drawer"]:visible').click();
       await expect(reducedPage.locator("#mobile-navigation-drawer")).toBeVisible();
 

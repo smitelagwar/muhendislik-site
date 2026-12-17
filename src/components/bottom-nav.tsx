@@ -19,6 +19,7 @@ const BOTTOM_ICONS: Record<string, ReactNode> = {
 
 export function BottomNav() {
   const pathname = usePathname();
+  const isHomePage = pathname === "/";
 
   const navItems: BottomAction[] = [
     { id: "home", label: "Ana Sayfa", href: "/", icon: BOTTOM_ICONS.home },
@@ -33,11 +34,13 @@ export function BottomNav() {
 
   return (
     <>
-      <div
-        data-testid="global-bottom-nav-spacer"
-        aria-hidden
-        className="h-[calc(4.5rem+env(safe-area-inset-bottom))] md:hidden"
-      />
+      {!isHomePage && (
+        <div
+          data-testid="global-bottom-nav-spacer"
+          aria-hidden
+          className="h-[calc(4.5rem+env(safe-area-inset-bottom))] md:hidden"
+        />
+      )}
       <div
         data-testid="global-bottom-nav"
         className="fixed bottom-0 left-0 right-0 z-50 border-t border-border bg-background/92 pb-safe shadow-[0_-10px_35px_-24px_rgba(0,0,0,0.35)] backdrop-blur-xl md:hidden"

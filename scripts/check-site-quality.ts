@@ -268,7 +268,7 @@ function checkHomepageSimplicityProblems(problems: Problem[]) {
     }
   }
 
-  const hero = readFile("src/components/home-hero-section.tsx");
+  const hero = readFile("src/components/home/home-hero-section.tsx");
   if (hero.includes("home-status-rail") || hero.includes("HomeCounts")) {
     addProblem(problems, "homepage-simplicity", "hero status/count layer should stay removed");
   }

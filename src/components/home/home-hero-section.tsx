@@ -67,7 +67,7 @@ export function HomeHeroSection({
       data-testid="home-hero"
       data-stage-light={stageLightEnabled ? "on" : "off"}
       aria-label="Mühendislik hologram tanıtım alanı"
-      className="relative isolate flex h-[min(calc(100svh-124px),600px)] min-h-[470px] w-full flex-col overflow-hidden border-b border-[var(--hp-border-subtle)] bg-[var(--hp-bg-page)] transition-colors duration-500 sm:h-[620px] lg:h-auto lg:min-h-[calc(100vh-69px)]"
+      className="relative isolate flex min-h-0 w-full flex-1 flex-col overflow-hidden border-b border-[var(--hp-border-subtle)] bg-[var(--hp-bg-page)] transition-colors duration-500"
     >
       <h1 className="sr-only">İnşa Blog — Mühendislik ve Mimarlık Çalışma Alanı</h1>
 
@@ -111,7 +111,7 @@ export function HomeHeroSection({
       </div>
 
       {/* Temiz galeri sahnesi: üstte komut arama çubuğu, tam sahnede WebGL hologram */}
-      <div className="relative z-20 mx-auto flex w-full max-w-[1440px] flex-1 flex-col px-4 pt-4 sm:px-6 sm:pt-5 lg:min-h-[calc(100vh-69px)] lg:px-12 lg:pt-7 lg:pb-0 lg:pointer-events-none">
+      <div className="relative z-20 mx-auto flex w-full max-w-[1440px] flex-1 flex-col px-4 pt-4 sm:px-6 sm:pt-5 lg:px-12 lg:pt-7 lg:pb-0 lg:pointer-events-none">
         {/* Filozofun tepesinde hizalı mimari arama çubuğu */}
         <div className="relative z-30 mx-auto w-full max-w-[468px] lg:pointer-events-auto">
           <button
@@ -261,7 +261,7 @@ export function HomeHeroSection({
           onClick={() => setDockExpanded((prev) => !prev)}
           aria-expanded={dockExpanded}
           data-testid="hologram-dock-toggle"
-          className="pointer-events-auto inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--hp-border-subtle)] bg-[var(--hp-bg-dock)] px-3.5 py-1.5 text-[11px] font-medium text-[var(--hp-ink-secondary)] shadow-lg backdrop-blur-md transition-colors hover:border-[var(--hp-accent-border)] hover:text-[var(--hp-ink-primary)] cursor-pointer lg:min-h-0 lg:px-3 lg:py-1"
+          className="pointer-events-auto inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[var(--hp-border-subtle)] bg-[var(--hp-bg-dock)] px-3.5 py-1.5 text-[11px] font-medium text-[var(--hp-ink-secondary)] shadow-lg backdrop-blur-md transition-colors hover:border-[var(--hp-accent-border)] hover:text-[var(--hp-ink-primary)] cursor-pointer lg:min-h-0 lg:px-3 lg:py-1"
         >
           {dockExpanded ? (
             <>
