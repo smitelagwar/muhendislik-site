@@ -1,13 +1,20 @@
 "use client";
 
 import { useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { ChevronDown, ChevronUp, Search, Sparkles } from "lucide-react";
-import { HologramCanvas } from "@/components/home/hologram-canvas";
+import { useHologramActivation } from "@/components/home/use-hologram-activation";
+import { HOLOGRAM_POSTERS, type HologramPosterKey } from "@/lib/home/hologram-posters.generated";
 import {
   DEFAULT_SCATTER_BOOST,
   type HologramAtmosphere,
   type HologramSubject,
 } from "@/lib/home/hologram-engine";
+
+const LazyHologramCanvas = dynamic(
+  () => import("@/components/home/hologram-canvas").then((mod) => mod.HologramCanvas),
+  { ssr: false, loading: () => null },
+);
 
 interface HomeHeroSectionProps {
   subject: HologramSubject;
@@ -59,6 +66,17 @@ export function HomeHeroSection({
   const heroContainerRef = useRef<HTMLElement | null>(null);
   const [dockExpanded, setDockExpanded] = useState(false);
   const [stageLightEnabled, setStageLightEnabled] = useState(true);
+  const {
+    effectiveTier,
+    shouldMountCanvas,
+    isCanvasReady,
+    isFallbackOff,
+    activateNow,
+    markCanvasReady,
+    markSoftwareFallback,
+  } = useHologramActivation(heroContainerRef);
+  const posterKey: HologramPosterKey = `${subject}-${atmosphere}`;
+  const posterEntry = HOLOGRAM_POSTERS[posterKey];
 
   return (
     <section
@@ -143,19 +161,57 @@ export function HomeHeroSection({
           </button>
         </div>
 
-        {/* Tek WebGL Hologram Sahnesi: hem mobil hem masaüstünde tüm sahneyi doldurur ve alt kenara oturur */}
+        {/* Tek WebGL Hologram Sahnesi: önce SSR posteri gösterilir, ardından tembel WebGL üstüne yumuşak geçer */}
         <div
           data-testid="home-hero-visual"
+          onClick={() => activateNow()}
           className="relative -mx-4 mt-1 flex-1 w-[calc(100%+2rem)] sm:-mx-6 sm:w-[calc(100%+3rem)] lg:pointer-events-auto lg:absolute lg:inset-0 lg:z-10 lg:m-0 lg:h-full lg:w-full"
         >
-          <div className="absolute inset-0">
-            <HologramCanvas
-              subject={subject}
-              atmosphere={atmosphere}
-              scatterBoost={DEFAULT_SCATTER_BOOST}
-              containerRef={heroContainerRef}
+          <picture
+            data-testid="home-hero-poster"
+            className={`pointer-events-none absolute inset-0 transition-opacity duration-250 ${
+              isCanvasReady ? "invisible opacity-0" : "visible opacity-100"
+            }`}
+          >
+            <source
+              media="(max-width: 767px)"
+              type="image/avif"
+              srcSet={posterEntry.mobile.avif}
             />
-          </div>
+            <source
+              media="(max-width: 767px)"
+              type="image/webp"
+              srcSet={posterEntry.mobile.webp}
+            />
+            <source type="image/avif" srcSet={posterEntry.desktop.avif} />
+            <img
+              src={posterEntry.desktop.webp}
+              alt=""
+              aria-hidden="true"
+              width={posterEntry.desktop.width}
+              height={posterEntry.desktop.height}
+              fetchPriority="high"
+              decoding="async"
+              className="h-full w-full object-contain object-bottom select-none"
+            />
+          </picture>
+          {shouldMountCanvas && effectiveTier !== "off" && (
+            <div
+              className={`absolute inset-0 transition-opacity duration-250 ${
+                isCanvasReady ? "opacity-100" : "opacity-0"
+              }`}
+            >
+              <LazyHologramCanvas
+                subject={subject}
+                atmosphere={atmosphere}
+                scatterBoost={DEFAULT_SCATTER_BOOST}
+                containerRef={heroContainerRef}
+                tier={effectiveTier}
+                onReady={markCanvasReady}
+                onSoftwareFallback={markSoftwareFallback}
+              />
+            </div>
+          )}
         </div>
       </div>
 
@@ -179,7 +235,10 @@ export function HomeHeroSection({
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() => onSubjectChange(opt.id)}
+                    onClick={() => {
+                      activateNow();
+                      onSubjectChange(opt.id);
+                    }}
                     aria-pressed={active}
                     className={`min-h-[38px] flex-1 rounded px-2 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer lg:min-h-0 lg:flex-none lg:px-2.5 lg:py-1 lg:text-xs ${
                       active
@@ -252,13 +311,29 @@ export function HomeHeroSection({
                   }`}
                 />
               </button>
+
+              {effectiveTier === "off" && !isFallbackOff && (
+                <button
+                  type="button"
+                  data-testid="hologram-activate-btn"
+                  onClick={() => activateNow()}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-[var(--hp-accent-border)] bg-[var(--hp-accent-soft)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--hp-ink-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer hover:bg-[var(--hp-accent)] hover:text-[var(--hp-accent-ink)] lg:min-h-0 lg:py-1 lg:text-xs"
+                >
+                  Etkileşimli görünümü aç
+                </button>
+              )}
             </div>
           </div>
         )}
 
         <button
           type="button"
-          onClick={() => setDockExpanded((prev) => !prev)}
+          onClick={() =>
+            setDockExpanded((prev) => {
+              if (!prev) activateNow();
+              return !prev;
+            })
+          }
           aria-expanded={dockExpanded}
           data-testid="hologram-dock-toggle"
           className="pointer-events-auto inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[var(--hp-border-subtle)] bg-[var(--hp-bg-dock)] px-3.5 py-1.5 text-[11px] font-medium text-[var(--hp-ink-secondary)] shadow-lg backdrop-blur-md transition-colors hover:border-[var(--hp-accent-border)] hover:text-[var(--hp-ink-primary)] cursor-pointer lg:min-h-0 lg:px-3 lg:py-1"

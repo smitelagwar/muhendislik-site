@@ -74,7 +74,7 @@ function parseHomeHtml(htmlPath) {
       if (content.includes("WebGLRenderer") || content.includes("THREE.ShaderMaterial") || content.includes("BufferGeometry")) {
         threeChunkMarkers.push({ path: m.path, rawBytes: m.rawBytes, brotliBytes: m.brotliBytes, marker: "three.js" });
       }
-      if (content.includes("HologramCanvas") || content.includes("sampleSubject")) {
+      if (content.includes("sampleSubject") || content.includes("createHalftoneSpringField")) {
         threeChunkMarkers.push({ path: m.path, rawBytes: m.rawBytes, brotliBytes: m.brotliBytes, marker: "hologram" });
       }
     }

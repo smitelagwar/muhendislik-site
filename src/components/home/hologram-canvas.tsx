@@ -5,7 +5,6 @@ import * as THREE from "three";
 import {
   createHalftoneSpringField,
   DEFAULT_SCATTER_BOOST,
-  HOLOGRAM_GRID_SIZE,
   type HologramAtmosphere,
   type HologramSubject,
   stepHalftoneSpringField,
@@ -14,11 +13,20 @@ import {
 import { createEnhancedBustTexture } from "@/lib/home/bust-halftone-texture";
 import { HOLOGRAM_IMAGE_URLS } from "@/lib/home/home-studio-data";
 
+import {
+  getHologramTierConfig,
+  isSoftwareWebGLRenderer,
+  type HologramTier,
+} from "@/lib/home/hologram-tier";
+
 interface HologramCanvasProps {
   subject: HologramSubject;
   atmosphere: HologramAtmosphere;
   scatterBoost?: number;
   containerRef: React.RefObject<HTMLElement | null>;
+  tier?: HologramTier;
+  onReady?: () => void;
+  onSoftwareFallback?: () => void;
 }
 
 const VERTEX_SHADER = `
@@ -34,6 +42,8 @@ const VERTEX_SHADER = `
   uniform float uPixelRatio;
   uniform float uCellPx;
   uniform float uCameraZ;
+  uniform float uGridSize;
+  uniform float uScanEnabled;
   uniform float uLightMode; // 0 = koyu/kızıl, 1 = beyaz müze gravür / mimari baskı
 
   varying float vLum;
@@ -174,8 +184,8 @@ const VERTEX_SHADER = `
     // İnce dikey holografik nefes tarama bandı
     float shimmerWaveY = sin(uTime * 0.85) * 2.05;
     float waveProximity = 1.0 - smoothstep(0.0, 0.36, abs(finalPos.y - shimmerWaveY));
-    float cellSeed = fract(sin(dot(aGridUv * 228.0, vec2(127.1, 311.7))) * 43758.5453);
-    vScan = waveProximity * step(0.56, cellSeed) * 0.12;
+    float cellSeed = fract(sin(dot(aGridUv * uGridSize, vec2(127.1, 311.7))) * 43758.5453);
+    vScan = waveProximity * step(0.56, cellSeed) * 0.12 * uScanEnabled;
 
     float darkRatio = 0.20 + pow(lum, 0.78) * 0.73;
 
@@ -304,21 +314,6 @@ const FRAGMENT_SHADER = `
   }
 `;
 
-function detectSoftwareWebGL(): boolean {
-  try {
-    const probeCanvas = document.createElement("canvas");
-    const gl = probeCanvas.getContext("webgl2") || probeCanvas.getContext("webgl");
-    if (!gl) return true;
-    const ext = gl.getExtension("WEBGL_debug_renderer_info");
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param) ?? "");
-    gl.getExtension("WEBGL_lose_context")?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return true;
-  }
-}
-
 function getPaletteUniforms(atmosphere: HologramAtmosphere, subject: HologramSubject) {
   if (atmosphere === "crimson") {
     return {
@@ -412,11 +407,16 @@ export function HologramCanvas({
   atmosphere,
   scatterBoost = DEFAULT_SCATTER_BOOST,
   containerRef,
+  tier = "full",
+  onReady,
+  onSoftwareFallback,
 }: HologramCanvasProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const subjectRef = useRef<HologramSubject>(subject);
   const atmosphereRef = useRef<HologramAtmosphere>(atmosphere);
   const scatterBoostRef = useRef<number>(scatterBoost);
+  const onReadyRef = useRef(onReady);
+  const onSoftwareFallbackRef = useRef(onSoftwareFallback);
   const wakeRef = useRef<(() => void) | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
 
@@ -424,15 +424,18 @@ export function HologramCanvas({
     subjectRef.current = subject;
     atmosphereRef.current = atmosphere;
     scatterBoostRef.current = scatterBoost;
+    onReadyRef.current = onReady;
+    onSoftwareFallbackRef.current = onSoftwareFallback;
     wakeRef.current?.();
-  }, [subject, atmosphere, scatterBoost]);
+  }, [subject, atmosphere, scatterBoost, onReady, onSoftwareFallback]);
 
   useEffect(() => {
     const mountNode = mountRef.current;
     if (!mountNode) return;
     const mount: HTMLDivElement = mountNode;
 
-    const isSoftwareGl = detectSoftwareWebGL();
+    const tierConfig = getHologramTierConfig(tier);
+    const gridSize = tierConfig.gridSize;
     const prefersReducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -445,16 +448,34 @@ export function HologramCanvas({
         depth: false,
         stencil: false,
         preserveDrawingBuffer: false,
-        powerPreference: "default",
+        powerPreference: tierConfig.powerPreference,
       });
     } catch {
       queueMicrotask(() => {
         setWebglUnavailable(true);
+        onSoftwareFallbackRef.current?.();
       });
       return;
     }
 
-    const pixelRatio = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.75);
+    // Tek bağlam üzerinden yazılım WebGL tespiti (ayrı test bağlamı açılmaz)
+    try {
+      const gl = renderer.getContext();
+      const ext = gl.getExtension("WEBGL_debug_renderer_info");
+      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+      const gpu = String(gl.getParameter(param) ?? "");
+      if (isSoftwareWebGLRenderer(gpu)) {
+        renderer.dispose();
+        queueMicrotask(() => {
+          onSoftwareFallbackRef.current?.();
+        });
+        return;
+      }
+    } catch {
+      // GPU bilgisi okunamazsa mevcut bağlamla devam et
+    }
+
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, tierConfig.maxDpr);
     renderer.setPixelRatio(pixelRatio);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setClearColor(0x000000, 0);
@@ -471,11 +492,22 @@ export function HologramCanvas({
     camera.position.set(0, 0, 6.72);
 
     let disposed = false;
+    let readySignaled = false;
+    const notifyReadyOnce = () => {
+      if (readySignaled || disposed) return;
+      readySignaled = true;
+      mount.setAttribute("data-ready", "true");
+      onReadyRef.current?.();
+    };
+
     const bustAsset = createEnhancedBustTexture(HOLOGRAM_IMAGE_URLS.bust, () => {
       if (!disposed) {
         mount.setAttribute("data-bust-ready", "true");
         colorTransitionTimer = Math.max(colorTransitionTimer, 0.35);
         scheduleTick(false);
+        if (currentSubject === "bust") {
+          window.requestAnimationFrame(() => notifyReadyOnce());
+        }
       }
     });
 
@@ -511,21 +543,22 @@ export function HologramCanvas({
           }
           colorTransitionTimer = Math.max(colorTransitionTimer, 0.35);
           scheduleTick(false);
+          window.requestAnimationFrame(() => notifyReadyOnce());
         }
       });
     };
 
     const WORLD_SPAN = 4.1;
-    const springField = createHalftoneSpringField(HOLOGRAM_GRID_SIZE, WORLD_SPAN);
+    const springField = createHalftoneSpringField(gridSize, WORLD_SPAN);
     const pointCount = springField.count;
     const basePositions = new Float32Array(pointCount * 3);
     const gridUvs = new Float32Array(pointCount * 2);
 
     let idx = 0;
-    for (let gy = 0; gy < HOLOGRAM_GRID_SIZE; gy++) {
-      const uvY = 1.0 - (gy + 0.5) / HOLOGRAM_GRID_SIZE;
-      for (let gx = 0; gx < HOLOGRAM_GRID_SIZE; gx++) {
-        const uvX = (gx + 0.5) / HOLOGRAM_GRID_SIZE;
+    for (let gy = 0; gy < gridSize; gy++) {
+      const uvY = 1.0 - (gy + 0.5) / gridSize;
+      for (let gx = 0; gx < gridSize; gx++) {
+        const uvX = (gx + 0.5) / gridSize;
         basePositions[idx * 3] = springField.baseXY[idx * 2];
         basePositions[idx * 3 + 1] = springField.baseXY[idx * 2 + 1];
         basePositions[idx * 3 + 2] = 0;
@@ -560,6 +593,8 @@ export function HologramCanvas({
         uPixelRatio: { value: pixelRatio },
         uCellPx: { value: 3.25 },
         uCameraZ: { value: 6.72 },
+        uGridSize: { value: gridSize },
+        uScanEnabled: { value: tierConfig.allowScan && !prefersReducedMotion ? 1.0 : 0.0 },
         uLightMode: { value: initialPalette.lightMode },
         uCrimsonMode: { value: initialPalette.crimsonMode },
         uHighlightColor: { value: initialPalette.highlight.clone() },
@@ -676,7 +711,7 @@ export function HologramCanvas({
       // Yapı donatı filizleri ve Sultanahmet minareleri üst arama çubuğunun temiz altında kalacak şekilde dengelenir
       archCenterY = width < 640 ? -0.14 : -0.28;
 
-      const cellPx = (WORLD_SPAN / HOLOGRAM_GRID_SIZE) * (height / Math.max(0.01, visibleWorldH));
+      const cellPx = (WORLD_SPAN / gridSize) * (height / Math.max(0.01, visibleWorldH));
       material.uniforms.uCellPx.value = Math.max(1.5, cellPx);
       material.uniforms.uCameraZ.value = camera.position.z;
 
@@ -829,33 +864,6 @@ export function HologramCanvas({
       isThrottledWait = false;
     }
 
-    function afterDraw(cb: () => void, delayMs: number) {
-      if (disposed) return;
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      if (typeof gl.fenceSync === "function") {
-        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-        gl.flush();
-        let polls = 0;
-        const poll = () => {
-          if (disposed) {
-            if (sync) gl.deleteSync(sync);
-            return;
-          }
-          polls++;
-          const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-          if (state === gl.UNSIGNALED && polls < 18) {
-            timerId = window.setTimeout(poll, 6);
-          } else {
-            if (sync) gl.deleteSync(sync);
-            timerId = window.setTimeout(cb, delayMs);
-          }
-        };
-        timerId = window.setTimeout(poll, 6);
-      } else {
-        timerId = window.setTimeout(cb, delayMs);
-      }
-    }
-
     function scheduleTick(idleThrottle: boolean = false) {
       if (disposed) return;
       if (!isInViewport || !isTabVisible) return;
@@ -868,9 +876,7 @@ export function HologramCanvas({
       }
       isScheduled = true;
       isThrottledWait = idleThrottle;
-      if (isSoftwareGl) {
-        afterDraw(runTick, idleThrottle ? 120 : 40);
-      } else if (idleThrottle) {
+      if (idleThrottle) {
         timerId = window.setTimeout(() => {
           if (!disposed) {
             isThrottledWait = false;
@@ -1011,9 +1017,7 @@ export function HologramCanvas({
       scheduleTick(false);
     };
 
-    if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
-    }
+    renderer.compile(scene, camera);
     runTick();
 
     return () => {
@@ -1043,7 +1047,7 @@ export function HologramCanvas({
         mount.removeChild(canvas);
       }
     };
-  }, [containerRef]);
+  }, [containerRef, tier]);
 
   if (webglUnavailable) {
     return (

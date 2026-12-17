@@ -9,6 +9,7 @@
     "ecc:toggle": "node scripts/toggle-ecc.mjs --toggle",
     "predev": "node scripts/build-dwg-dxf-worker.mjs && node scripts/sync-cad-upstream-assets.mjs",
     "dev": "next dev --webpack",
+    "gen:home-posters": "node scripts/home/generate-hologram-posters.mjs",
     "sync:pdfjs": "node scripts/sync-pdfjs-vendor.mjs",
     "prebuild": "node scripts/build-dwg-dxf-worker.mjs && node scripts/sync-cad-upstream-assets.mjs && node scripts/sync-pdfjs-vendor.mjs --check && node scripts/prepare-belge-account.mjs",
     "build": "next build --webpack",
