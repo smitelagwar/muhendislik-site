@@ -9,8 +9,8 @@ varying vec3 p, n, energy;
 varying vec4 base, surface;
 varying vec2 atlas;
 void main(){
- p = position;
- n = normal;
+ p = (modelMatrix*vec4(position,1.)).xyz;
+ n = normalize(mat3(modelMatrix)*normal);
  base = tint;
  surface = finish;
  energy = light;

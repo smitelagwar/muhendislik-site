@@ -255,7 +255,7 @@ export async function createTour(
     current = initial.id,
     dusk = 0,
     night = false;
-  const editor = createEditor(canvas, camera, scene, zones, () => rooms[current - 1].unit, () => { dirty = true; }, signal);
+  const editor = createEditor(canvas, camera, scene, zones, () => rooms[current - 1].unit, () => { dirty = true; }, signal, ensure);
   pendingEditor = editor;
   editor.zone(initial.unit);
   const reflective=mirrors.map(([roomId,axis,x0,x1,y0,y1])=>{
@@ -586,6 +586,7 @@ export async function createTour(
       style.reflection.value = target.texture;
     }
     renderer.render(scene, camera);
+    editor.inspect(renderer);
     onPose({ x, y, yaw });
   }
   observer.observe(canvas);

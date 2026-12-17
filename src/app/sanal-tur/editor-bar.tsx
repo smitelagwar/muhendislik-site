@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Check,
+  Copy,
+  Trash2,
+  LibraryBig,
   Download,
   Map,
   PenLine,
@@ -14,8 +17,9 @@ import {
 } from "lucide-react";
 import { useBelgeAccountOptional } from "@/components/belge-hesap/account-provider";
 import type { Tour } from "./tour";
-import { items } from "./layout-data";
+import { canPark, isCopy, kitchenItem, parentOf } from "./layout-data";
 import rooms from "../../../public/selvi/rooms.json";
+import { Library } from "./library";
 import type { Selection } from "./editor";
 import { connect, type Status } from "./storage";
 import styles from "./tour.module.css";
@@ -123,33 +127,68 @@ export function EditorBar({
         )}
       </div>
     );
+  const kitchen = p && kitchenItem(p),
+    group = p && !isCopy(p) && (p.label === "Kombi dolabı" || parentOf(p)),
+    angle = view?.angle + "°" + (view?.narrow ? " · 58 cm" : "");
+  const preview = view?.carrying && p && (
+    <div className={styles.inspector} data-warn={view.invalid}>
+      <span>{p.label}</span>
+      <b>{angle}</b>
+    </div>
+  );
+  const groupHint =
+    p?.label === "Kombi dolabı" ? "Sadece kombi" : p && parentOf(p)?.label;
   if (locked)
     return (
       <>
+        {preview}
         <span className={styles.dot} data-warn={view?.invalid} />
         <div className={styles.fps} data-warn={view?.invalid} role="status">
           <strong>{view?.carrying ? p?.label : "Düzenleme"}</strong>
           {view?.carrying
             ? view.invalid
-              ? "Yer uygun değil"
+              ? view.reason || "Yer uygun değil"
               : "Tıkla veya E · Bırak"
-            : "Tıkla veya E · Al"}
+            : view?.invalid
+              ? view.reason
+              : "Tıkla veya E · Al"}
           <span>
             {view?.carrying
               ? (wall
-                  ? "Duvara hizala"
-                  : "Q / R · Döndür　 Tekerlek · Mesafe") +
+                  ? view.freestanding
+                    ? "Zemin · Q / R · 90°"
+                    : "Duvara hizala"
+                  : p?.mode === "surface"
+                    ? "Q / R · 90°　 Masa veya tezgâha bak"
+                    : "Q / R · 90°　 Tekerlek · Mesafe") +
                 "　 M · Oda　 Sağ tık · İptal"
-              : "WASD · Yürü　 M · Plan"}
+              : view?.undo
+                ? "WASD · Yürü　 Ctrl + Z · Geri al"
+                : "WASD · Yürü　 M · Plan"}
             　 Esc · Menü
           </span>
+          <span>
+            {view?.carrying
+              ? (view.pendingCopy ? "Yeni kopya" : "C · Kopyala　 Del · Sil") +
+                (p && canPark(p) ? "　 T · Zemin / Otomatik" : "")
+              : p
+                ? p.label + " · C Kopyala　Del Sil　I Kütüphane"
+                : "I · Kütüphane"}
+          </span>
+          {view?.carrying && (group || kitchen) && (
+            <span className={styles.shortcuts}>
+              {group && <>G · {groupHint}　</>}
+              {kitchen && <>K · Kombi karşıya, buzdolabı nişe (58 cm)</>}
+            </span>
+          )}
         </div>
         <span className={styles.saveBadge}>{labels[status]}</span>
       </>
     );
   return (
     <>
-      {unit > 0 && !view?.carrying && (
+      {preview}
+      {unit > 0 && !view?.carrying && !view?.library && (
         <select
           className={styles.inventory}
           value=""
@@ -162,8 +201,9 @@ export function EditorBar({
           <option value="" disabled>
             Eşya seç · Daire {unit}
           </option>
-          {items
-            .filter((i) => i.unit === unit)
+          {editor
+            .inventory()
+            .sort((a, b) => a.label.localeCompare(b.label, "tr"))
             .map((i) => {
               const [x, y, z] = editor.position(i) ?? i.center;
               const room =
@@ -186,6 +226,18 @@ export function EditorBar({
       {view?.carrying && (
         <span className={styles.dot} data-warn={view.invalid} />
       )}
+      {unit > 0 && (
+        <button
+          className={styles.libraryToggle}
+          onClick={editor.openLibrary}
+          aria-label="Eşya kütüphanesi"
+          title="Eşya kütüphanesi (I)"
+        >
+          <LibraryBig />
+          Kütüphane
+        </button>
+      )}
+      {view?.library && <Library editor={editor} unit={unit} />}
       <div className={styles.tools}>
         <button
           title={account.user?.username}
@@ -221,20 +273,59 @@ export function EditorBar({
           <Check />
         </button>
       </div>
+      {p && (
+        <div className={styles.placement}>
+          {!view?.pendingCopy && (
+            <button
+              aria-label="Kopyala"
+              title="Kopyala (C)"
+              onClick={editor.duplicate}
+            >
+              <Copy />
+              Kopyala
+            </button>
+          )}
+          {!view?.pendingCopy && (
+            <button
+              aria-label="Sil"
+              title="Sil (Delete)"
+              onClick={editor.erase}
+            >
+              <Trash2 />
+              Sil
+            </button>
+          )}
+          {canPark(p) && (
+            <button onClick={editor.park}>
+              {view?.forced ? "Otomatik hizala" : "Zemine al"}
+            </button>
+          )}
+          {group && <button onClick={editor.toggleGroup}>{groupHint}</button>}
+          {kitchen && (
+            <button onClick={editor.planKitchen}>
+              Kombi karşıya · Buzdolabı nişe (58 cm)
+            </button>
+          )}
+        </div>
+      )}
       <div className={styles.dock}>
         <div role="status" data-warn={view?.invalid}>
           <strong>{p ? p.label : "Düzenleme"}</strong>
           {view?.carrying ? (
             <button onClick={editor.use} disabled={view.invalid}>
-              {view.invalid ? "Yer uygun değil" : "Buraya bırak"}
+              {view.invalid ? view.reason || "Yer uygun değil" : "Buraya bırak"}
             </button>
           ) : view?.invalid ? (
-            "Buraya sığmıyor · Başka bir yer dene"
+            view.reason || "Buraya sığmıyor · Başka bir yer dene"
           ) : p ? (
             wall ? (
               "Duvar boyunca sürükle"
             ) : (
-              (p.mode === "ceiling" ? "Tavan · " : "Zemin · ") +
+              (p.mode === "ceiling"
+                ? "Tavan · "
+                : p.mode === "surface"
+                  ? "Yüzey · "
+                  : "Zemin · ") +
               view?.angle +
               "°"
             )
@@ -271,29 +362,26 @@ export function EditorBar({
           </button>
           {p && (
             <>
-              {!wall && (
+              {(!wall || canPark(p)) && (
                 <>
                   <button
-                    title="Sola 15°"
-                    aria-label="Sola 15°"
-                    onClick={() => editor.rotate(15)}
+                    title="Sola 90°"
+                    aria-label="Sola 90°"
+                    onClick={() => editor.rotate(90)}
                   >
                     <RotateCcw />
                   </button>
                   <button
-                    title="Sağa 15°"
-                    aria-label="Sağa 15°"
-                    onClick={() => editor.rotate(-15)}
+                    title="Sağa 90°"
+                    aria-label="Sağa 90°"
+                    onClick={() => editor.rotate(-90)}
                   >
                     <RotateCw />
-                  </button>
-                  <button title="Çeyrek tur" onClick={() => editor.rotate(90)}>
-                    90°
                   </button>
                 </>
               )}
               <button
-                disabled={!view?.changed}
+                disabled={!view?.changed || isCopy(p)}
                 aria-label="İlk konuma getir"
                 title="İlk konuma getir"
                 onClick={() => editor.reset()}

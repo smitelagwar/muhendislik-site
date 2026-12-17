@@ -130,3 +130,85 @@ test("A chair cannot occupy a coffee table, but can move to an open hall", () =>
   assert(!fits(p, [2.59, 3.16, p.center[2], 0], {}));
   assert(fits(p, [13.34, 8.32, p.center[2], 0], {}));
 });
+
+import {
+  copies,
+  dimensions,
+  family,
+  hidden,
+  kitchenPositions,
+  lookup,
+  parkingZ,
+  positionOf,
+  quarterTurn,
+  removed,
+  supportAt,
+  type Layout,
+  type Move,
+} from "../src/app/sanal-tur/layout-data";
+test("One input per quarter turn, including the first turn of a legacy layout", () => {
+  for (const [a, left, right] of [
+    [0, 90, 270],
+    [90, 180, 0],
+    [180, 270, 90],
+    [270, 0, 180],
+    [15, 90, 0],
+    [345, 0, 270],
+  ]) {
+    assert.equal(quarterTurn(a, 1), left);
+    assert.equal(quarterTurn(a, -1), right);
+  }
+});
+test("The opposite kitchen wall and former boiler bay work in every mirrored flat", () => {
+  for (let unit = 10; unit <= 15; unit++) {
+    const { cabinet, opposite, fridge, slot } = kitchenPositions(unit);
+    const plan: Layout = { [cabinet.id]: opposite, [fridge.id]: slot };
+    assert(validLayout(plan));
+    assert(fits(cabinet, opposite, plan));
+    assert(fits(fridge, slot, plan));
+    assert(!fits(fridge, slot, {}));
+    assert.equal(dimensions(fridge, slot)[0], 0.58);
+    const [boiler] = family(cabinet);
+    assert.equal(boiler.label, "Kombi");
+    assert.equal(positionOf(boiler, plan)[3], 180);
+    for (const label of [
+      "Evye bataryası",
+      "Sabunluk",
+      "Antre sarkıtı",
+      "Kombi şalteri",
+      "Ocak",
+      "Abajur",
+      "Ankastre fırın",
+    ])
+      assert(
+        items.some((q) => q.unit === unit && q.label === label),
+        label,
+      );
+  }
+});
+test("Boiler can park on the kitchen floor, attach to the opposite wall and be copied or deleted", () => {
+  const p = catalog.get("10-xs4697")!,
+    id = p.id + "~10abcdef123456",
+    copy = lookup(id)!;
+  const floor: Move = [7.08, 3.8, parkingZ(p), 0],
+    wall: Move = [9.732, 4.659, 1.34, 180];
+  assert(fits(p, floor, {}));
+  assert(fits(p, wall, {}));
+  assert(!fits(copy, floor, { [p.id]: floor }));
+  assert(validLayout({ [p.id]: removed, [id]: floor }));
+  assert(!validLayout({ [p.id]: [7.08, 3.8, 0.93, 0] }));
+  assert(!validLayout({ [id + "x"]: floor }));
+  assert.equal(copies({ [id]: floor }).length, 1);
+  assert(hidden(p, { "10-x4697": removed }));
+  assert(!hidden(p, { "10-x4697": removed, [p.id]: wall }));
+});
+test("Detached accessories need support, even after storage and reload", () => {
+  const p = catalog.get("10-xs4725")!,
+    mount = supportAt(p, 5.886, 3.897, {})!;
+  const pose: Move = [5.886, 3.897, mount.z, 90];
+  assert.equal(mount.base.label, "Mutfak tezgâhı");
+  assert(validLayout({ [p.id]: pose }));
+  assert(!validLayout({ [p.id]: pose, [mount.base.id]: removed }));
+  assert(!validLayout({ [p.id]: [7.08, 3.8, mount.z, 90] }));
+  assert(validLayout({ [p.id]: [7.08, 3.8, parkingZ(p), 90] }));
+});

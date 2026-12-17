@@ -98,7 +98,7 @@ test("Editor metadata matches floor cells and isolates all movable vertices", ()
   const {items} = metadata("pieces");
   const rows = metadata("floor");
   const grid = gunzipSync(read("map.bin"));
-  assert.equal(new Set(items.map(p=>p.id)).size,936);
+  assert.equal(new Set(items.map(p=>p.id)).size,1168);
   assert.equal(rows.length*1190,grid.length);
   rows.forEach((row,y)=>{
     for(let i=0;i<row.length;i+=2){

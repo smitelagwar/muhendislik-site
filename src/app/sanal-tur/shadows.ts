@@ -1,5 +1,11 @@
 import * as T from "three/src/Three.js";
-import { items, radians, type Move, type Piece } from "./layout-data";
+import {
+  dimensions,
+  items,
+  radians,
+  type Move,
+  type Piece,
+} from "./layout-data";
 import offsets from "./contact.json";
 const depths: Record<string, number> = offsets;
 
@@ -78,7 +84,7 @@ export function contacts(signal: AbortSignal) {
     const mesh = groups.get(p.unit),
       slot = slots.get(p.id);
     if (!mesh || slot === undefined) return;
-    const [w, d, h] = p.size;
+    const [w, d, h] = dimensions(p, [x, y, z, a]);
     if (p.mode === "wall") {
       const r = radians(a + p.facing);
       matrix
@@ -105,5 +111,15 @@ export function contacts(signal: AbortSignal) {
     mesh.setMatrixAt(slot, matrix);
     mesh.instanceMatrix.needsUpdate = true;
   }
-  return { zone, move };
+  function hide(p: Piece) {
+    const mesh = groups.get(p.unit),
+      slot = slots.get(p.id);
+    if (mesh && slot !== undefined) {
+      mesh.setMatrixAt(slot, matrix.makeScale(0, 0, 0));
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+    const base = supports.get(p.id);
+    if (base) base.visible = false;
+  }
+  return { zone, move, hide };
 }

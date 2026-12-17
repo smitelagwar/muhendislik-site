@@ -1,17 +1,32 @@
 import { grounded } from "./contact";
 import type { Tour } from "./tour";
-import { catalog, origin, validLayout, type Layout } from "./layout-data";
+import {
+  dimensions,
+  deleted,
+  isCopy,
+  lookup,
+  sourceId,
+  parked,
+  origin,
+  validLayout,
+  type Layout,
+} from "./layout-data";
 export function download(layout: Layout) {
   const changes = Object.entries(layout).map(([id, after]) => {
-    const p = catalog.get(id)!;
+    const p = lookup(id)!;
     return {
       id,
       unit: p.unit,
       label: p.label,
-      surface: p.mode,
+      operation: deleted(after) ? "delete" : isCopy(p) ? "add" : "move",
+      template: sourceId(p),
+      surface: parked(p, after) ? "floor" : p.mode,
       before: origin(p),
       after,
-      renderedCenter: grounded(p, after, layout).slice(0, 3),
+      size: dimensions(p, after),
+      renderedCenter: deleted(after)
+        ? null
+        : grounded(p, after, layout).slice(0, 3),
     };
   });
   const data = {

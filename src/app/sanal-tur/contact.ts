@@ -1,6 +1,10 @@
 import offsets from "./contact.json";
 import {
   items,
+  sourceId,
+  parked,
+  deleted,
+  copies,
   origin,
   radians,
   walls,
@@ -13,10 +17,11 @@ const distances: Record<string, number> = offsets;
 const rugs = items.filter((p) => p.mode === "rug");
 export function grounded(p: Piece, m: Move, layout: Layout): Move {
   const [x, y, z, a] = m;
+  if (parked(p, m)) return m;
   if (p.mode === "wall") {
     const nx = Math.round(Math.cos(radians(a + p.facing))),
       ny = Math.round(Math.sin(radians(a + p.facing)));
-    const d = distances[p.id],
+    const d = distances[sourceId(p)],
       rear = x * nx + y * ny - d;
     let gap = p.label === "Tablo" ? 0.15 : 0.005,
       plane: number | undefined;
@@ -37,11 +42,14 @@ export function grounded(p: Piece, m: Move, layout: Layout): Move {
     return [x + nx * delta, y + ny * delta, z, a];
   }
   if (p.mode !== "floor" || p.label === "Alaturka tuvalet") return m;
-  if (p.center[2] - distances[p.id] > 0.045) return m;
+  if (p.center[2] - distances[sourceId(p)] > 0.045) return m;
   // The model has a 12 mm finish. A rug adds support only under the object.
   let floor = 0.012;
-  for (const r of rugs) {
-    if (r.unit !== p.unit) continue;
+  for (const r of [
+    ...rugs,
+    ...copies(layout).filter((q) => q.mode === "rug"),
+  ]) {
+    if (r.unit !== p.unit || deleted(layout[r.id])) continue;
     const [rx, ry, rz, ra] = layout[r.id] ?? origin(r);
     const c = Math.cos(radians(ra)),
       s = Math.sin(radians(ra));
@@ -51,5 +59,10 @@ export function grounded(p: Piece, m: Move, layout: Layout): Move {
     )
       floor = Math.max(floor, rz + r.size[2] / 2);
   }
-  return [x, y, Math.round((floor + distances[p.id]) * 100000) / 100000, a];
+  return [
+    x,
+    y,
+    Math.round((floor + distances[sourceId(p)]) * 100000) / 100000,
+    a,
+  ];
 }
