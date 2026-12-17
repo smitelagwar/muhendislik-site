@@ -184,7 +184,8 @@ void main(){
  gl_FragColor=vec4(color,surface.b);
 }`;
 
-export async function surfaces() {
+export type AssetReader=(file:string)=>Promise<Response>;
+export async function surfaces(read?:AssetReader) {
   const loader = new T.TextureLoader();
   const names = [
     "plaster",
@@ -198,9 +199,10 @@ export async function surfaces() {
   ];
   const textures = await Promise.all(
     names.map(async (name, i) => {
-      const map = await loader.loadAsync(
-        "/selvi/" + (i >= 6 ? name : i + 1) + ".webp"+(i===6?"?shell=20":""),
-      );
+      const file=(i>=6?name:i+1)+".webp";
+      const blob=read?URL.createObjectURL(await (await read(file)).blob()):null;
+      const map=await loader.loadAsync(blob??("/selvi/"+file+(i===6?"?shell=20":"")))
+        .finally(()=>{if(blob)URL.revokeObjectURL(blob)});
       if (i !== 6) {
         map.wrapS = map.wrapT = T.RepeatWrapping;
         map.anisotropy = i < 6 ? 8 : 4;
@@ -259,8 +261,8 @@ export async function surfaces() {
   };
 }
 
-export async function binary(name: string, signal: AbortSignal) {
-  const res = await fetch("/selvi/" + name + ".bin", { signal });
+export async function binary(name: string, signal: AbortSignal, read?:AssetReader) {
+  const res = read?await read(name+".bin"):await fetch("/selvi/" + name + ".bin", { signal });
   if (!res.ok || !res.body) throw Error(name);
   return new Response(
     res.body.pipeThrough(new DecompressionStream("gzip")),

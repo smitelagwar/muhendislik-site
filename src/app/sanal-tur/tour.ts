@@ -137,6 +137,10 @@ function skyline() {
   return new T.Mesh(new T.SphereGeometry(75, 48, 24), material);
 }
 
+export type CameraState = Pose & {
+  z:number; pitch:number; aspect:number; fovDeg:number; roomId:number;
+  unit:number; night:boolean; seq:number;
+};
 export async function createTour(
   canvas: HTMLCanvasElement,
   rooms: Room[],
@@ -147,7 +151,11 @@ export async function createTour(
   onGrid: (grid: Uint8Array) => void,
   onLoad: (busy: boolean) => void,
   onError: () => void,
+  session?: { mode:"viewer"|"host"|"review"; units:number[]; read?:import("./surface").AssetReader },
 ) {
+  const viewer=session?.mode==="viewer";
+  const permitted=(unit:number)=>!session || session.units.includes(unit);
+  let sent=0, received=-1, remote:CameraState|undefined;
   const renderer = new T.WebGLRenderer({
     canvas,
     antialias: true,
@@ -163,7 +171,7 @@ export async function createTour(
   const target = new T.WebGLRenderTarget(768, 576);
   const zones = new Map<number, T.Group>(),
     tasks = new Map<number, Promise<void>>();
-  const textures = surfaces();
+  const textures = surfaces(session?.read);
   // A single reusable probe. Capture on room or lighting changes only.
   const probeTarget = new T.WebGLCubeRenderTarget(matchMedia("(pointer: coarse)").matches ? 64 : 128, {
     generateMipmaps: true,
@@ -199,6 +207,12 @@ export async function createTour(
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.fov = wide ? (w < h ? 94 : 84) : w < h ? 81 : 62;
+    if(remote && viewer){
+      camera.aspect=remote.aspect;
+      camera.fov=remote.fovDeg;
+      canvas.style.objectFit="contain";
+      renderer.setSize(Math.min(w,h*remote.aspect),Math.min(h,w/remote.aspect),false);
+    }
     camera.updateProjectionMatrix();
     dirty = true;
   };
@@ -224,7 +238,7 @@ export async function createTour(
   const ensure = (id: number) => {
     const existing = tasks.get(id);
     if (existing) return existing;
-    const task = Promise.all([binary("kat-" + id, signal), textures])
+    const task = Promise.all([binary("kat-" + id, signal,session?.read), textures])
       .then(([buf, style]) => {
         if (signal.aborted) return;
         const group = decode(buf, style.materials,id===0);
@@ -242,7 +256,7 @@ export async function createTour(
   };
   const [style, bytes] = await Promise.all([
     textures,
-    binary("map", signal),
+    binary("map", signal,session?.read),
     ensure(0),
     ensure(initial.unit),
   ]);
@@ -267,10 +281,11 @@ export async function createTour(
     const cell = grid[at(xx, yy)];
     if (!cell || cell < 128) return false;
     const room = rooms[cell - 129];
-    return !room || zones.has(room.unit);
+    return room ? permitted(room.unit) && zones.has(room.unit) : !session;
   };
   let serial = 0;
   async function go(room: Room) {
+    if(viewer || !permitted(room.unit)) return;
     if (!editor.carrying || room.unit!==rooms[current-1].unit) editor.clear();
     const tick = ++serial;
     clear();
@@ -317,7 +332,7 @@ export async function createTour(
     }
     dirty = true;
   }
-  const opts = { signal };
+  const opts = { signal: viewer ? AbortSignal.abort() : signal };
   const valid = /^(Key[WASD]|Arrow(Up|Down|Right|Left)|Shift(Left|Right))$/;
   window.addEventListener(
     "keydown",
@@ -364,6 +379,7 @@ export async function createTour(
     opts,
   );
   function captureMouse() {
+    if(viewer)return;
     try {
       const pending = canvas.requestPointerLock();
       pending?.catch(() => canvas.dispatchEvent(new Event("lookfallback")));
@@ -462,14 +478,14 @@ export async function createTour(
         move(d * Math.sin(yaw), d * Math.cos(yaw));
       }
     },
-    { signal, passive: false },
+    { ...opts, passive: false },
   );
   let last = performance.now();
   function loop(now: number) {
     frame = requestAnimationFrame(loop);
     const dt = Math.min(0.08, (now - last) / 1000);
     last = now;
-    if (paused || document.hidden) return;
+    if ((!viewer && paused) || document.hidden) return;
     const held = (key: string) => Number(keys.has(key));
     const turning = held("ArrowRight") - held("ArrowLeft");
     if (turning) {
@@ -530,9 +546,9 @@ export async function createTour(
         });
     }
     doors.update(x, y);
-    camera.position.set(x, y, 1.54);
+    camera.position.set(x, y, remote?.z ?? 1.54);
     sky.position.copy(camera.position);
-    camera.lookAt(x + Math.sin(yaw), y + Math.cos(yaw), 1.54 + Math.tan(pitch));
+    camera.lookAt(x + Math.sin(yaw), y + Math.cos(yaw), camera.position.z + Math.tan(pitch));
     if(editor.carrying&&!paused){camera.updateMatrixWorld();editor.preview()}
     // Render only the nearest visible mirror in the current room.
     const dir = camera.getWorldDirection(new T.Vector3());
@@ -595,7 +611,31 @@ export async function createTour(
   onLoad(false);
   return {
     go, editor, captureMouse,
+    changeWide(){if(!viewer){wide=!wide;resize()}},
+    resetRemote(){received=-1;serial++},
+    cameraState():CameraState{
+      return {x,y,z:camera.position.z,yaw,pitch,aspect:camera.aspect,fovDeg:camera.fov,
+        roomId:current,unit:rooms[current-1].unit,night,seq:++sent};
+    },
+    async follow(p:CameraState){
+      const room=rooms[p.roomId-1];
+      if(!session || !room || room.unit!==p.unit || !permitted(p.unit) ||
+        p.seq<=received || (grid[at(p.x,p.y)]&127)!==p.roomId) return false;
+      received=p.seq;
+      const tick=++serial;
+      await ensure(p.unit);
+      if(signal.aborted||tick!==serial)return false;
+      clear();
+      x=p.x;y=p.y;yaw=p.yaw;pitch=p.pitch;night=p.night;
+      current=p.roomId;
+      if(viewer)remote=p;
+      resize();onRoom(room);dirty=true;
+      return true;
+    },
+    redraw(){dirty=true},
+    projection(){return {camera,scene}},
     stick(dx: number, dy: number) {
+      if(viewer)return;
       if (!dx && !dy) velocityX = velocityY = 0;
       joyX = dx;
       joyY = dy;
@@ -608,6 +648,7 @@ export async function createTour(
       dirty = true;
     },
     toggle() {
+      if(viewer)return night;
       night = !night;
       return night;
     },

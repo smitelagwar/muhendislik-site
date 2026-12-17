@@ -118,7 +118,7 @@ export function validated<T>(schema: z.ZodType<T>, value: unknown): T {
 function clientIp(request: NextRequest): string {
   return (request.headers.get("x-real-ip") || request.headers.get("x-forwarded-for")?.split(",")[0] || "unknown").trim().slice(0, 128);
 }
-async function rateLimit(config: AccountConfig, request: NextRequest, scope: string, subject: string, max: number) {
+export async function rateLimit(config: AccountConfig, request: NextRequest, scope: string, subject: string, max: number) {
   const key = rateKey(config, scope, subject);
   const result = await rows(config,
     "INSERT INTO belge_account_rate_limits(environment_key,key_hash,window_start,hits) VALUES($1,$2,NOW(),1) ON CONFLICT(environment_key,key_hash) DO UPDATE SET hits = CASE WHEN belge_account_rate_limits.window_start < NOW() - INTERVAL '10 minutes' THEN 1 ELSE belge_account_rate_limits.hits + 1 END, window_start = CASE WHEN belge_account_rate_limits.window_start < NOW() - INTERVAL '10 minutes' THEN NOW() ELSE belge_account_rate_limits.window_start END RETURNING hits",

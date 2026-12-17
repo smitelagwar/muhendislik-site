@@ -389,6 +389,7 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
           </div>
         </div>
         <div className={styles.actions}>
+          <Link prefetch={false} href="/sanal-tur/canli" target="_blank">Canlı Tur</Link>
           <button
             aria-label={night ? "Gündüz" : "Akşam"}
             title={night ? "Gündüz" : "Akşam"}

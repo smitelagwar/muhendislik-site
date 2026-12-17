@@ -142,6 +142,10 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      ...["/sanal-tur/canli/:path*", "/sanal-tur/katil/:path*"].map((source) => ({
+        source,
+        headers: [{ key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" }],
+      })),
       {
         source: "/_next/static/(.*)",
         headers: [

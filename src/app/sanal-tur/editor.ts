@@ -1042,6 +1042,13 @@ export function createEditor(
     );
   }
   return {
+    livePreview(): Layout | null {
+      const candidate = hover ?? grab?.preview;
+      return p && candidate && !invalid ? { ...layout, [p.id]: candidate } : null;
+    },
+    inScope(next:Layout, units:number[]){
+      return Object.keys(next).every(key=>units.includes(lookup(key)?.unit??-1));
+    },
     use: pickOrPlace,
     planKitchen,
     toggleGroup,

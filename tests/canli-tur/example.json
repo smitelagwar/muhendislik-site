@@ -1,0 +1,80 @@
+{
+  "schema": "canli-tur-v1",
+  "project": "selvi",
+  "sceneVersion": "selvi-8ee10db5",
+  "title": "D10 mutfak · Örnek elektrik görüşmesi",
+  "startedAt": "2026-12-17T10:00:00Z",
+  "endedAt": "2026-12-17T10:15:00Z",
+  "scope": {
+    "units": [
+      10
+    ],
+    "layers": [
+      "electrical",
+      "decor",
+      "site"
+    ]
+  },
+  "before": {
+    "layout": {},
+    "annotations": [],
+    "notes": [],
+    "places": [],
+    "lighting": "day"
+  },
+  "after": {
+    "layout": {},
+    "annotations": [
+      {
+        "id": "mark-1",
+        "code": "P-01",
+        "layer": "electrical",
+        "kind": "socket-double",
+        "roomId": 8,
+        "unit": 10,
+        "text": "Örnek işaret, saha ölçüsü teyit edilecek.",
+        "status": "open",
+        "anchor": {
+          "world": [
+            5.5,
+            4,
+            1.1
+          ],
+          "normal": [
+            1,
+            0,
+            0
+          ],
+          "surface": "wall",
+          "faceKey": "5.33,2.801,0,5.5,6.65,2.5/x+"
+        }
+      }
+    ],
+    "notes": [
+      {
+        "id": "note-1",
+        "roomId": 8,
+        "annotationId": "mark-1",
+        "text": "Dolap yerleşimiyle birlikte kontrol et."
+      }
+    ],
+    "places": [
+      {
+        "id": "place-1",
+        "roomId": 8,
+        "title": "Mutfak · P-01",
+        "annotationId": "mark-1",
+        "pose": {
+          "x": 7.5,
+          "y": 4,
+          "z": 1.54,
+          "yaw": -1.570796,
+          "pitch": -0.21655,
+          "fovDeg": 62,
+          "aspect": 1.777778
+        }
+      }
+    ],
+    "lighting": "day"
+  }
+}

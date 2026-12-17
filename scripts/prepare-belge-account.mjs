@@ -40,6 +40,22 @@ if (process.env.VERCEL_ENV === "production" && process.env.BELGE_ACCOUNT_ENABLED
 
   await database.query(readFileSync(new URL("../db/migrations/012_selvi_layout.sql", import.meta.url), "utf8"));
 
+  if (process.env.CANLI_TUR_ENABLED === "true") {
+    // One atomic statement, serialized across concurrent production builds.
+    const migration = readFileSync(new URL("../db/migrations/013_canli_tur.sql", import.meta.url), "utf8");
+    if (migration.includes("$tour_install$")) throw Error("Unexpected SQL delimiter");
+    await database.query(`DO $tour_install$
+      BEGIN
+        PERFORM pg_advisory_xact_lock(13260713);
+        IF to_regclass('public.tour_sessions') IS NULL THEN
+          ${migration}
+        ELSIF to_regclass('public.tour_peers') IS NULL THEN
+          RAISE EXCEPTION 'Incomplete tour migration';
+        END IF;
+      END $tour_install$`);
+    process.stdout.write("Canlı tur şeması kontrol edildi.\n");
+  }
+
   // Seed a separate, genuine admin account with the previously configured
   // documentation admin username and hashed password. The bypassed documentation
   // session is NOT trusted for this account system.
