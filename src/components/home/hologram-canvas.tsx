@@ -3,15 +3,18 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import {
-  createHalftoneSpringField,
+  buildHalftoneGridGeometry,
+  clearImpulseRing,
+  computeImpulsePeakEnergy,
+  createImpulseRing,
   DEFAULT_SCATTER_BOOST,
+  hasActiveImpulse,
   type HologramAtmosphere,
   type HologramSubject,
-  stepHalftoneSpringField,
-  triggerSpringShockwave,
+  MAX_IMPULSES,
+  pushImpulse,
 } from "@/lib/home/hologram-engine";
 import { HOLOGRAM_IMAGE_URLS } from "@/lib/home/home-studio-data";
-
 import {
   getHologramTierConfig,
   isSoftwareWebGLRenderer,
@@ -25,12 +28,26 @@ interface HologramCanvasProps {
   containerRef: React.RefObject<HTMLElement | null>;
   tier?: HologramTier;
   onReady?: () => void;
+  onContextLost?: () => void;
   onSoftwareFallback?: () => void;
 }
 
+interface HoloProbeStats {
+  frames: number;
+  uploads: number;
+  impulses: number;
+}
+
+declare global {
+  interface Window {
+    __holoStats?: HoloProbeStats;
+  }
+}
+
 const VERTEX_SHADER = `
+  #define MAX_IMPULSES 24
+
   attribute vec2 aGridUv;
-  attribute vec4 aDynOffset; // xyz: yay-sönümleme yer değiştirmesi, w: kinetik enerji (0..1)
 
   uniform sampler2D uMapA;
   uniform sampler2D uMapB;
@@ -38,12 +55,15 @@ const VERTEX_SHADER = `
   uniform float uModeB;
   uniform float uMorph;
   uniform float uTime;
+  uniform float uNow;
   uniform float uPixelRatio;
   uniform float uCellPx;
   uniform float uCameraZ;
   uniform float uGridSize;
   uniform float uScanEnabled;
   uniform float uLightMode; // 0 = koyu/kızıl, 1 = beyaz müze gravür / mimari baskı
+  uniform vec4 uImp[MAX_IMPULSES];
+  uniform vec4 uImpV[MAX_IMPULSES];
 
   varying float vLum;
   varying float vMask;
@@ -64,6 +84,51 @@ const VERTEX_SHADER = `
     float silEdge;
     float isBust;
   };
+
+  float hash12(vec2 p) {
+    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+  }
+
+  // Kapalı form sönümlü yay yanıtı — GPU üzerinde durumsuz hesaplanır
+  vec4 impulseField(vec2 basePos, vec2 gridUv) {
+    vec2 cell = floor(gridUv * uGridSize);
+    float r1 = hash12(cell);
+    float r2 = hash12(cell + 17.31);
+    float angle = r1 * 6.2831853;
+    float kMul = 0.72 + r2 * 0.62;
+    float buoy = 0.35 + r1 * 0.65;
+    float omega0 = sqrt(24.0 * kMul);
+    float decay = 2.7;
+    float omegaD = sqrt(max(omega0 * omega0 - decay * decay, 1.0));
+    vec3 disp = vec3(0.0);
+    float energy = 0.0;
+
+    for (int i = 0; i < MAX_IMPULSES; i++) {
+      vec4 imp = uImp[i];
+      if (imp.w <= 0.0) continue;
+      float tau = uNow - imp.z;
+      if (tau < 0.0 || tau > 1.9) continue;
+      vec2 d = basePos - imp.xy;
+      float radius = uImpV[i].z;
+      float dist = length(d);
+      if (dist >= radius) continue;
+
+      float fall = 1.0 - dist / radius;
+      fall *= fall;
+      vec2 radial = d / max(dist, 1e-3);
+      vec2 swirl = vec2(-radial.y, radial.x) * (angle > 3.14159265 ? 1.0 : -1.0);
+      vec2 dir = radial * 0.72 + swirl * 0.40 + vec2(cos(angle), sin(angle)) * 0.42
+               + uImpV[i].xy * 0.06;
+      float env = exp(-decay * tau);
+      float resp = env * sin(omegaD * tau) / omegaD;
+      float amp = imp.w * fall * (3.1 + buoy * 1.9);
+      disp.xy += dir * amp * resp;
+      disp.z  += (0.55 + buoy * 0.85) * amp * resp * 0.85;
+      energy = max(energy, clamp(fall * imp.w * env * 1.2, 0.0, 1.0));
+    }
+
+    return vec4(disp, energy);
+  }
 
   SampleResult sampleSubject(sampler2D tex, float mode, vec2 uv) {
     vec4 c = texture2D(tex, uv);
@@ -152,9 +217,9 @@ const VERTEX_SHADER = `
       basePos += vec3(cos(ang), sin(ang * 1.15), sin(ang * 0.8)) * morphWave * 0.32;
     }
 
-    vec3 disp = aDynOffset.xyz;
-    float energy = clamp(aDynOffset.w, 0.0, 1.0);
-    vec3 finalPos = basePos + disp;
+    vec4 dyn = impulseField(position.xy, aGridUv);
+    vec3 finalPos = basePos + dyn.xyz;
+    float energy = clamp(dyn.w, 0.0, 1.0);
 
     vec4 mvPosition = modelViewMatrix * vec4(finalPos, 1.0);
     vDepth = clamp((-mvPosition.z - 3.2) / 6.5, 0.0, 1.0);
@@ -174,8 +239,7 @@ const VERTEX_SHADER = `
 
     float darkRatio = 0.20 + pow(lum, 0.78) * 0.73;
 
-    // Beyaz (Alabaster) modda filozof büstü için pozitif gravür tonlaması:
-    // Derin gölgeler ve oyulmuş kenarlar dolgun mürekkep kareleri, parlak mermer tepeleri zarif mikro-nokta olur.
+    // Beyaz (Alabaster) modda filozof büstü için pozitif gravür tonlaması
     float bustShadow = clamp(1.0 - lum, 0.0, 1.0);
     float bustEngrave = clamp(pow(bustShadow, 0.94) * 0.85 + edge * 0.28 + silEdge * 0.22, 0.0, 1.0);
     float bustLightRatio = 0.24 + pow(bustEngrave, 0.86) * 0.67;
@@ -244,7 +308,6 @@ const FRAGMENT_SHADER = `
 
       visAlpha = mix(0.24, 1.0, pow(k, 0.76));
     } else {
-      // Koyu (Obsidyen) ve Beyaz mimari modeller için temel tonlama
       float lightInkKey = clamp(pow(vLum, 0.94) + vEdge * 0.14, 0.0, 1.0);
       float toneKey = mix(clamp(vLum + vScan * 0.45, 0.0, 1.0), lightInkKey, uLightMode);
       vec3 baseTonal = mix(uShadowColor, uMidColor, smoothstep(0.10, 0.54, toneKey));
@@ -254,25 +317,23 @@ const FRAGMENT_SHADER = `
       float archLightVis = 0.26 + pow(vLum, 0.86) * 0.70;
       float baseVis = mix(darkVis, archLightVis, uLightMode);
 
-      // Beyaz (Alabaster) modda Filozof Büstü: negatif görüntü yerine müze gravürü / sıcak bronz-grafit oyma tonlaması
       float bustShadow = clamp(1.0 - vLum, 0.0, 1.0);
       float engraveKey = clamp(
         pow(bustShadow, 0.95) * 0.87 + vEdge * 0.28 + vSilEdge * 0.24 - vScan * 0.16,
         0.0,
         1.0
       );
-      vec3 e0 = vec3(0.765, 0.725, 0.678); // #C3B9AD aydınlık mermer yüzey mikro-stipple
-      vec3 e1 = vec3(0.545, 0.506, 0.467); // #8B8177 sıcak taş orta-açık ton
-      vec3 e2 = vec3(0.333, 0.302, 0.275); // #554D46 heykelsi orta gölge
-      vec3 e3 = vec3(0.176, 0.157, 0.145); // #2D2825 derin göz/sakal oyuğu
-      vec3 e4 = vec3(0.098, 0.086, 0.082); // #191615 en keskin gravür mürekkebi
+      vec3 e0 = vec3(0.765, 0.725, 0.678);
+      vec3 e1 = vec3(0.545, 0.506, 0.467);
+      vec3 e2 = vec3(0.333, 0.302, 0.275);
+      vec3 e3 = vec3(0.176, 0.157, 0.145);
+      vec3 e4 = vec3(0.098, 0.086, 0.082);
 
       vec3 bustTonal = mix(e0, e1, smoothstep(0.05, 0.30, engraveKey));
       bustTonal = mix(bustTonal, e2, smoothstep(0.28, 0.56, engraveKey));
       bustTonal = mix(bustTonal, e3, smoothstep(0.52, 0.80, engraveKey));
       bustTonal = mix(bustTonal, e4, smoothstep(0.78, 0.98, engraveKey));
 
-      // Oyulmuş kontur ve belirgin kat çizgilerine çok zarif sıcak terakota/bronz nüans
       float bronzeCrease = smoothstep(0.36, 0.88, vEdge) * (1.0 - smoothstep(0.55, 0.90, engraveKey)) * 0.26;
       bustTonal = mix(bustTonal, vec3(0.565, 0.286, 0.161), bronzeCrease);
 
@@ -422,6 +483,7 @@ export function HologramCanvas({
   containerRef,
   tier = "full",
   onReady,
+  onContextLost,
   onSoftwareFallback,
 }: HologramCanvasProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -429,6 +491,7 @@ export function HologramCanvas({
   const atmosphereRef = useRef<HologramAtmosphere>(atmosphere);
   const scatterBoostRef = useRef<number>(scatterBoost);
   const onReadyRef = useRef(onReady);
+  const onContextLostRef = useRef(onContextLost);
   const onSoftwareFallbackRef = useRef(onSoftwareFallback);
   const wakeRef = useRef<(() => void) | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
@@ -438,9 +501,10 @@ export function HologramCanvas({
     atmosphereRef.current = atmosphere;
     scatterBoostRef.current = scatterBoost;
     onReadyRef.current = onReady;
+    onContextLostRef.current = onContextLost;
     onSoftwareFallbackRef.current = onSoftwareFallback;
     wakeRef.current?.();
-  }, [subject, atmosphere, scatterBoost, onReady, onSoftwareFallback]);
+  }, [subject, atmosphere, scatterBoost, onReady, onContextLost, onSoftwareFallback]);
 
   useEffect(() => {
     const mountNode = mountRef.current;
@@ -452,6 +516,13 @@ export function HologramCanvas({
     const prefersReducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const scanEnabled = tierConfig.allowScan && !prefersReducedMotion;
+    const probeEnabled = process.env.NEXT_PUBLIC_PERF_PROBE === "1";
+
+    const stats: HoloProbeStats =
+      probeEnabled && typeof window !== "undefined"
+        ? (window.__holoStats = { frames: 0, uploads: 0, impulses: 0 })
+        : { frames: 0, uploads: 0, impulses: 0 };
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -488,8 +559,8 @@ export function HologramCanvas({
       // GPU bilgisi okunamazsa mevcut bağlamla devam et
     }
 
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, tierConfig.maxDpr);
-    renderer.setPixelRatio(pixelRatio);
+    let currentMaxDpr = Math.min(window.devicePixelRatio || 1, tierConfig.maxDpr);
+    renderer.setPixelRatio(currentMaxDpr);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setClearColor(0x000000, 0);
 
@@ -500,29 +571,84 @@ export function HologramCanvas({
     canvas.setAttribute("aria-hidden", "true");
     mount.appendChild(canvas);
 
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 40);
-    camera.position.set(0, 0, 6.72);
-
     let disposed = false;
+    let contextIsLost = false;
     let readySignaled = false;
     const abortController = new AbortController();
+
     const notifyReadyOnce = () => {
-      if (readySignaled || disposed) return;
+      if (readySignaled || disposed || contextIsLost) return;
       readySignaled = true;
       mount.setAttribute("data-ready", "true");
       onReadyRef.current?.();
     };
 
-    const placeholderTex = createPlaceholderTexture();
-    const subjectMaps: Record<HologramSubject, THREE.Texture> = {
-      building: placeholderTex,
-      bust: placeholderTex,
-      mosque: placeholderTex,
-    };
+    const clockOriginMs = performance.now();
+    const getNowSec = () => (performance.now() - clockOriginMs) / 1000;
+
+    const impulseRing = createImpulseRing();
+    const impUniformArray = Array.from(
+      { length: MAX_IMPULSES },
+      () => new THREE.Vector4(0, 0, 0, 0),
+    );
+    const impVelUniformArray = Array.from(
+      { length: MAX_IMPULSES },
+      () => new THREE.Vector4(0, 0, 0, 0),
+    );
+
+    const WORLD_SPAN = 4.1;
+    const gridData = buildHalftoneGridGeometry(gridSize, WORLD_SPAN);
+
+    let currentSubject: HologramSubject = subjectRef.current;
+    let prevSubject: HologramSubject = currentSubject;
+    let morphProgress = 1.0;
+    let colorTransitionTimer = 0.0;
+    let pendingMorphTarget: HologramSubject | null = null;
+    let pendingMorphWaitStartMs = 0;
+    let forceSingleRender = true;
+
+    let scene!: THREE.Scene;
+    let camera!: THREE.PerspectiveCamera;
+    let geometry!: THREE.BufferGeometry;
+    let material!: THREE.ShaderMaterial;
+    let holoGroup!: THREE.Group;
+    let datumGrid!: THREE.LineSegments;
+    let gridGeo!: THREE.BufferGeometry;
+    let gridMat!: THREE.LineBasicMaterial;
+    let placeholderTex!: THREE.DataTexture;
+    let subjectMaps!: Record<HologramSubject, THREE.Texture>;
     const loadedTextures: THREE.Texture[] = [];
     const loadedBitmaps: ImageBitmap[] = [];
     const requestedTextures = new Set<HologramSubject>();
+    const readyTextures = new Set<HologramSubject>();
+
+    let bustFlushY = -0.26;
+    let archCenterY = -0.22;
+    let lastAtmosphere = atmosphereRef.current;
+    let lastPaletteSubject = currentSubject;
+    let targetPalette = getPaletteUniforms(lastAtmosphere, lastPaletteSubject);
+    let prefetchIdleId: number | null = null;
+    let prefetchTimerId: number | null = null;
+
+    const scheduleIdlePrefetch = () => {
+      if (tier !== "full" || disposed) return;
+      if (prefetchIdleId !== null || prefetchTimerId !== null) return;
+      const runPrefetch = () => {
+        prefetchIdleId = null;
+        prefetchTimerId = null;
+        if (disposed) return;
+        ensureSubjectTexture("building");
+        ensureSubjectTexture("mosque");
+      };
+      const win = window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      };
+      if (typeof win.requestIdleCallback === "function") {
+        prefetchIdleId = win.requestIdleCallback(runPrefetch, { timeout: 3000 });
+      } else {
+        prefetchTimerId = window.setTimeout(runPrefetch, 800);
+      }
+    };
 
     const ensureSubjectTexture = (key: HologramSubject) => {
       if (requestedTextures.has(key)) return;
@@ -537,121 +663,34 @@ export function HologramCanvas({
           subjectMaps[key] = tex;
           loadedTextures.push(tex);
           loadedBitmaps.push(bitmap);
+          readyTextures.add(key);
           mount.setAttribute(`data-${key}-ready`, "true");
 
-          if (currentSubject === key) {
+          if (pendingMorphTarget === key) {
+            pendingMorphTarget = null;
+            startMorphTo(key);
+            forceSingleRender = true;
+            scheduleTick();
+          } else if (currentSubject === key) {
             material.uniforms.uMapB.value = tex;
             if (morphProgress >= 0.99) {
               material.uniforms.uMapA.value = tex;
             }
             colorTransitionTimer = Math.max(colorTransitionTimer, 0.35);
-            scheduleTick(false);
-            window.requestAnimationFrame(() => notifyReadyOnce());
+            forceSingleRender = true;
+            scheduleTick();
+            window.requestAnimationFrame(() => {
+              notifyReadyOnce();
+              scheduleIdlePrefetch();
+            });
           }
         })
         .catch(() => {
-          // İptal veya ağ hatasında sessizce yer tutucuyla kal
+          // İptal veya ağ hatasında yer tutucuyla devam et
         });
     };
 
-    const WORLD_SPAN = 4.1;
-    const springField = createHalftoneSpringField(gridSize, WORLD_SPAN);
-    const pointCount = springField.count;
-    const basePositions = new Float32Array(pointCount * 3);
-    const gridUvs = new Float32Array(pointCount * 2);
-
-    let idx = 0;
-    for (let gy = 0; gy < gridSize; gy++) {
-      const uvY = 1.0 - (gy + 0.5) / gridSize;
-      for (let gx = 0; gx < gridSize; gx++) {
-        const uvX = (gx + 0.5) / gridSize;
-        basePositions[idx * 3] = springField.baseXY[idx * 2];
-        basePositions[idx * 3 + 1] = springField.baseXY[idx * 2 + 1];
-        basePositions[idx * 3 + 2] = 0;
-
-        gridUvs[idx * 2] = uvX;
-        gridUvs[idx * 2 + 1] = uvY;
-        idx++;
-      }
-    }
-
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(basePositions, 3));
-    geometry.setAttribute("aGridUv", new THREE.BufferAttribute(gridUvs, 2));
-    const dynOffsetAttr = new THREE.BufferAttribute(springField.dynOffset, 4);
-    dynOffsetAttr.setUsage(THREE.DynamicDrawUsage);
-    geometry.setAttribute("aDynOffset", dynOffsetAttr);
-
-    const initialSubject = subjectRef.current;
-    ensureSubjectTexture(initialSubject);
-    if (initialSubject !== "bust") {
-      ensureSubjectTexture("bust");
-    }
-    const initialPalette = getPaletteUniforms(atmosphereRef.current, initialSubject);
-
-    const material = new THREE.ShaderMaterial({
-      uniforms: {
-        uMapA: { value: subjectMaps[initialSubject] },
-        uMapB: { value: subjectMaps[initialSubject] },
-        uModeA: { value: subjectToMode(initialSubject) },
-        uModeB: { value: subjectToMode(initialSubject) },
-        uMorph: { value: 1.0 },
-        uTime: { value: 0 },
-        uPixelRatio: { value: pixelRatio },
-        uCellPx: { value: 3.25 },
-        uCameraZ: { value: 6.72 },
-        uGridSize: { value: gridSize },
-        uScanEnabled: { value: tierConfig.allowScan && !prefersReducedMotion ? 1.0 : 0.0 },
-        uLightMode: { value: initialPalette.lightMode },
-        uCrimsonMode: { value: initialPalette.crimsonMode },
-        uHighlightColor: { value: initialPalette.highlight.clone() },
-        uMidColor: { value: initialPalette.mid.clone() },
-        uShadowColor: { value: initialPalette.shadow.clone() },
-        uAccentColor: { value: initialPalette.accent.clone() },
-        uScatterColor: { value: initialPalette.scatter.clone() },
-      },
-      vertexShader: VERTEX_SHADER,
-      fragmentShader: FRAGMENT_SHADER,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.NormalBlending,
-    });
-
-    const holoGroup = new THREE.Group();
-    const pointsMesh = new THREE.Points(geometry, material);
-    pointsMesh.frustumCulled = false;
-    holoGroup.add(pointsMesh);
-
-    const gridLines: number[] = [];
-    const gridExtent = 2.0;
-    const gridStep = 0.5;
-    const gridY = -1.65;
-    for (let v = -gridExtent; v <= gridExtent + 0.001; v += gridStep) {
-      gridLines.push(-gridExtent, gridY, v, gridExtent, gridY, v);
-      gridLines.push(v, gridY, -gridExtent, v, gridY, gridExtent);
-    }
-    const gridGeo = new THREE.BufferGeometry();
-    gridGeo.setAttribute("position", new THREE.Float32BufferAttribute(gridLines, 3));
-    const gridMat = new THREE.LineBasicMaterial({
-      color: initialPalette.gridColor.clone(),
-      transparent: true,
-      opacity: initialSubject === "bust" ? 0.0 : 0.14,
-      depthWrite: false,
-    });
-    const datumGrid = new THREE.LineSegments(gridGeo, gridMat);
-    datumGrid.rotation.y = -0.68;
-    datumGrid.rotation.x = 0.34;
-    holoGroup.add(datumGrid);
-
-    scene.add(holoGroup);
-
-    let currentSubject: HologramSubject = initialSubject;
-    let prevSubject: HologramSubject = initialSubject;
-    let morphProgress = 1.0;
-    let colorTransitionTimer = 0.0;
-
-    const triggerMorphTo = (target: HologramSubject) => {
-      ensureSubjectTexture(target);
+    const startMorphTo = (target: HologramSubject) => {
       prevSubject = currentSubject;
       currentSubject = target;
       material.uniforms.uMapA.value = subjectMaps[prevSubject];
@@ -663,34 +702,130 @@ export function HologramCanvas({
       colorTransitionTimer = 0.9;
     };
 
-    const raycaster = new THREE.Raycaster();
-    const ndcPointer = new THREE.Vector2(99, 99);
-    const interactPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
-    const planeHit = new THREE.Vector3();
-    const localHit = new THREE.Vector3();
-    const invMatrix = new THREE.Matrix4();
+    const triggerMorphTo = (target: HologramSubject) => {
+      ensureSubjectTexture(target);
+      if (!readyTextures.has(target)) {
+        // Çift geçiş olmaması için doku hazır olana kadar bekle (en fazla 1000 ms)
+        pendingMorphTarget = target;
+        pendingMorphWaitStartMs = performance.now();
+        return;
+      }
+      pendingMorphTarget = null;
+      startMorphTo(target);
+    };
 
-    const targetPointer = { x: 0, y: 0, active: false };
-    let hasPrevLocal = false;
-    let prevLocalX = 0;
-    let prevLocalY = 0;
-    let smoothPtrVx = 0;
-    let smoothPtrVy = 0;
+    const initGpuResources = () => {
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(38, 1, 0.1, 40);
+      camera.position.set(0, 0, 6.72);
 
-    let lastAtmosphere = atmosphereRef.current;
-    let lastPaletteSubject = currentSubject;
-    let targetPalette = getPaletteUniforms(lastAtmosphere, lastPaletteSubject);
-    let bustFlushY = -0.26;
-    let archCenterY = -0.22;
+      placeholderTex = createPlaceholderTexture();
+      subjectMaps = {
+        building: placeholderTex,
+        bust: placeholderTex,
+        mosque: placeholderTex,
+      };
+      requestedTextures.clear();
+      readyTextures.clear();
+
+      geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(gridData.positions, 3));
+      geometry.setAttribute("aGridUv", new THREE.BufferAttribute(gridData.gridUvs, 2));
+
+      const initialPalette = getPaletteUniforms(atmosphereRef.current, currentSubject);
+      targetPalette = initialPalette;
+      lastAtmosphere = atmosphereRef.current;
+      lastPaletteSubject = currentSubject;
+
+      material = new THREE.ShaderMaterial({
+        uniforms: {
+          uMapA: { value: subjectMaps[currentSubject] },
+          uMapB: { value: subjectMaps[currentSubject] },
+          uModeA: { value: subjectToMode(currentSubject) },
+          uModeB: { value: subjectToMode(currentSubject) },
+          uMorph: { value: 1.0 },
+          uTime: { value: 0 },
+          uNow: { value: getNowSec() },
+          uPixelRatio: { value: currentMaxDpr },
+          uCellPx: { value: 3.25 },
+          uCameraZ: { value: 6.72 },
+          uGridSize: { value: gridSize },
+          uScanEnabled: { value: scanEnabled ? 1.0 : 0.0 },
+          uLightMode: { value: initialPalette.lightMode },
+          uCrimsonMode: { value: initialPalette.crimsonMode },
+          uHighlightColor: { value: initialPalette.highlight.clone() },
+          uMidColor: { value: initialPalette.mid.clone() },
+          uShadowColor: { value: initialPalette.shadow.clone() },
+          uAccentColor: { value: initialPalette.accent.clone() },
+          uScatterColor: { value: initialPalette.scatter.clone() },
+          uImp: { value: impUniformArray },
+          uImpV: { value: impVelUniformArray },
+        },
+        vertexShader: VERTEX_SHADER,
+        fragmentShader: FRAGMENT_SHADER,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      });
+
+      holoGroup = new THREE.Group();
+      const pointsMesh = new THREE.Points(geometry, material);
+      pointsMesh.frustumCulled = false;
+      holoGroup.add(pointsMesh);
+
+      const gridLines: number[] = [];
+      const gridExtent = 2.0;
+      const gridStep = 0.5;
+      const gridY = -1.65;
+      for (let v = -gridExtent; v <= gridExtent + 0.001; v += gridStep) {
+        gridLines.push(-gridExtent, gridY, v, gridExtent, gridY, v);
+        gridLines.push(v, gridY, -gridExtent, v, gridY, gridExtent);
+      }
+      gridGeo = new THREE.BufferGeometry();
+      gridGeo.setAttribute("position", new THREE.Float32BufferAttribute(gridLines, 3));
+      gridMat = new THREE.LineBasicMaterial({
+        color: initialPalette.gridColor.clone(),
+        transparent: true,
+        opacity: currentSubject === "bust" ? 0.0 : 0.14,
+        depthWrite: false,
+      });
+      datumGrid = new THREE.LineSegments(gridGeo, gridMat);
+      datumGrid.rotation.y = -0.68;
+      datumGrid.rotation.x = 0.34;
+      datumGrid.visible = currentSubject !== "bust";
+      holoGroup.add(datumGrid);
+
+      scene.add(holoGroup);
+
+      ensureSubjectTexture(currentSubject);
+      if (currentSubject !== "bust") {
+        ensureSubjectTexture("bust");
+      }
+    };
+
+    const disposeGpuResources = () => {
+      geometry?.dispose();
+      material?.dispose();
+      gridGeo?.dispose();
+      gridMat?.dispose();
+      placeholderTex?.dispose();
+      for (const tex of loadedTextures.splice(0)) {
+        tex.dispose();
+      }
+      for (const bmp of loadedBitmaps.splice(0)) {
+        bmp.close();
+      }
+    };
 
     const resize = () => {
+      if (!renderer || !camera || !material || !holoGroup || contextIsLost) return;
       const width = Math.max(1, mount.clientWidth);
       const height = Math.max(1, mount.clientHeight);
+      renderer.setPixelRatio(currentMaxDpr);
       renderer.setSize(width, height, false);
       const aspect = width / height;
       camera.aspect = aspect;
 
-      // Genişletilmiş omuzların 320px–1920px arası hiçbir ekranda yatay kesilmemesi ve mobilde heybetli durması için kamera mesafesi
       const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
       const minZForWidth = (WORLD_SPAN * 0.485) / Math.max(0.25, tanHalfFov * aspect);
 
@@ -707,209 +842,366 @@ export function HologramCanvas({
       camera.updateProjectionMatrix();
 
       const visibleWorldH = 2 * camera.position.z * tanHalfFov;
-      // Mobilde büst geniş ekrana göre daha uzun tuvalde nefes alsın; alt kaideye yakın dengeli yerleşim
       bustFlushY =
         width < 640
           ? -visibleWorldH * 0.5 + WORLD_SPAN * 0.5 + 0.08
           : -visibleWorldH * 0.5 + WORLD_SPAN * 0.5 - 0.04;
-
-      // Yapı donatı filizleri ve Sultanahmet minareleri üst arama çubuğunun temiz altında kalacak şekilde dengelenir
       archCenterY = width < 640 ? -0.14 : -0.28;
 
       const cellPx = (WORLD_SPAN / gridSize) * (height / Math.max(0.01, visibleWorldH));
       material.uniforms.uCellPx.value = Math.max(1.5, cellPx);
       material.uniforms.uCameraZ.value = camera.position.z;
+      material.uniforms.uPixelRatio.value = currentMaxDpr;
 
       holoGroup.position.set(0, currentSubject === "bust" ? bustFlushY : archCenterY, 0);
       holoGroup.updateMatrixWorld();
     };
+
+    initGpuResources();
     resize();
 
-    const resizeObserver = new ResizeObserver(() => {
-      resize();
-      renderer.render(scene, camera);
-      colorTransitionTimer = Math.max(colorTransitionTimer, 0.25);
-      scheduleTick(false);
-    });
-    resizeObserver.observe(mount);
+    const raycaster = new THREE.Raycaster();
+    const ndcPointer = new THREE.Vector2(99, 99);
+    const interactPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+    const planeHit = new THREE.Vector3();
+    const localHit = new THREE.Vector3();
+    const invMatrix = new THREE.Matrix4();
+
+    let hasPrevLocal = false;
+    let prevLocalX = 0;
+    let prevLocalY = 0;
+    let smoothPtrVx = 0;
+    let smoothPtrVy = 0;
+    let lastTrailImpulseMs = 0;
+
+    type TouchGestureMode = "pending" | "drag" | "scroll";
+    let touchState: {
+      id: number;
+      startX: number;
+      startY: number;
+      startMs: number;
+      lastX: number;
+      lastY: number;
+      mode: TouchGestureMode;
+    } | null = null;
+
+    const projectClientToLocal = (clientX: number, clientY: number): { x: number; y: number } | null => {
+      if (!camera || !holoGroup) return null;
+      const rect = mount.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+      const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
+      if (nx < -1.12 || nx > 1.12 || ny < -1.12 || ny > 1.12) return null;
+      ndcPointer.set(nx, ny);
+      raycaster.setFromCamera(ndcPointer, camera);
+      if (!raycaster.ray.intersectPlane(interactPlane, planeHit)) return null;
+      invMatrix.copy(holoGroup.matrixWorld).invert();
+      localHit.copy(planeHit).applyMatrix4(invMatrix);
+      return { x: localHit.x, y: localHit.y };
+    };
+
+    let lastAttrUpdateMs = 0;
+
+    const emitShockwaveAt = (clientX: number, clientY: number) => {
+      if (prefersReducedMotion || contextIsLost) return;
+      const hit = projectClientToLocal(clientX, clientY);
+      if (!hit) return;
+      pushImpulse(impulseRing, hit.x, hit.y, getNowSec(), 0.72, 0, 0, 2.35, 0);
+      stats.impulses += 1;
+      lastAttrUpdateMs = 0;
+      forceSingleRender = true;
+      scheduleTick();
+    };
+
+    const emitTrailImpulseAt = (clientX: number, clientY: number, dtSec: number) => {
+      if (prefersReducedMotion || contextIsLost) return;
+      const nowMs = performance.now();
+      if (nowMs - lastTrailImpulseMs < 72) return;
+      const hit = projectClientToLocal(clientX, clientY);
+      if (!hit) return;
+
+      if (hasPrevLocal) {
+        const safeDt = Math.max(dtSec, 0.016);
+        const rawVx = (hit.x - prevLocalX) / safeDt;
+        const rawVy = (hit.y - prevLocalY) / safeDt;
+        const velBlend = 1 - Math.exp(-16 * safeDt);
+        smoothPtrVx += (THREE.MathUtils.clamp(rawVx, -12, 12) - smoothPtrVx) * velBlend;
+        smoothPtrVy += (THREE.MathUtils.clamp(rawVy, -12, 12) - smoothPtrVy) * velBlend;
+      } else {
+        smoothPtrVx = 0;
+        smoothPtrVy = 0;
+        hasPrevLocal = true;
+      }
+      prevLocalX = hit.x;
+      prevLocalY = hit.y;
+
+      const boost = THREE.MathUtils.clamp(scatterBoostRef.current, 0.4, 2.0);
+      const speed = Math.hypot(smoothPtrVx, smoothPtrVy);
+      const speedNorm = THREE.MathUtils.clamp(speed / 5.5, 0.12, 1.8);
+      const radius = 0.78 + boost * 0.44;
+      const strength = THREE.MathUtils.clamp(speedNorm * (0.48 + boost * 0.24), 0.14, 0.95);
+
+      pushImpulse(
+        impulseRing,
+        hit.x,
+        hit.y,
+        getNowSec(),
+        strength,
+        smoothPtrVx,
+        smoothPtrVy,
+        radius,
+        1,
+      );
+      lastTrailImpulseMs = nowMs;
+      stats.impulses += 1;
+      lastAttrUpdateMs = 0;
+      forceSingleRender = true;
+      scheduleTick();
+    };
 
     const interactionTarget = containerRef.current ?? mount;
 
-    let activeTouchId: number | null = null;
+    const isIgnoredTarget = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null;
+      return Boolean(el && el.closest('button, a, input, label, [role="region"]'));
+    };
 
-    const updatePointerFromClient = (clientX: number, clientY: number) => {
-      const rect = mount.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
-      const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
-      if (nx >= -1.12 && nx <= 1.12 && ny >= -1.12 && ny <= 1.12) {
-        ndcPointer.set(nx, ny);
-        targetPointer.x = nx;
-        targetPointer.y = ny;
-        targetPointer.active = true;
-      } else {
-        targetPointer.active = false;
+    const onPointerDown = (ev: PointerEvent) => {
+      if (isIgnoredTarget(ev.target)) return;
+      if (ev.pointerType === "touch") {
+        // Dokunmatikte pointerdown hiçbir şey tetiklemez; tap veya yatay sürükleme sonradan ayrılır
+        touchState = {
+          id: ev.pointerId,
+          startX: ev.clientX,
+          startY: ev.clientY,
+          startMs: performance.now(),
+          lastX: ev.clientX,
+          lastY: ev.clientY,
+          mode: "pending",
+        };
         hasPrevLocal = false;
+        return;
       }
+      emitShockwaveAt(ev.clientX, ev.clientY);
     };
 
     const onPointerMove = (ev: PointerEvent) => {
       if (ev.pointerType === "touch") {
-        if (activeTouchId !== null && ev.pointerId !== activeTouchId) return;
-        if (activeTouchId === null) {
-          const targetEl = ev.target as HTMLElement | null;
-          if (targetEl && targetEl.closest('button, a, input, label, [role="region"]')) {
-            return;
-          }
-          activeTouchId = ev.pointerId;
-        }
-      } else {
-        const targetEl = ev.target as HTMLElement | null;
-        if (targetEl && targetEl.closest('button, a, input, label, [role="region"]')) {
-          targetPointer.active = false;
-          hasPrevLocal = false;
-          return;
-        }
-      }
-      updatePointerFromClient(ev.clientX, ev.clientY);
-      scheduleTick(false);
-    };
+        if (!touchState || ev.pointerId !== touchState.id) return;
+        touchState.lastX = ev.clientX;
+        touchState.lastY = ev.clientY;
+        const dx = ev.clientX - touchState.startX;
+        const dy = ev.clientY - touchState.startY;
+        const dist = Math.hypot(dx, dy);
 
-    const onPointerDown = (ev: PointerEvent) => {
-      const targetEl = ev.target as HTMLElement | null;
-      if (targetEl && targetEl.closest('button, a, input, label, [role="region"]')) {
+        if (touchState.mode === "pending" && dist > 10) {
+          touchState.mode = Math.abs(dx) > Math.abs(dy) * 1.5 ? "drag" : "scroll";
+        }
+        if (touchState.mode === "drag") {
+          emitTrailImpulseAt(ev.clientX, ev.clientY, 0.072);
+        }
         return;
       }
-      if (ev.pointerType === "touch") {
-        activeTouchId = ev.pointerId;
+
+      if (isIgnoredTarget(ev.target)) {
         hasPrevLocal = false;
+        return;
       }
-      updatePointerFromClient(ev.clientX, ev.clientY);
-      if (targetPointer.active) {
-        raycaster.setFromCamera(ndcPointer, camera);
-        if (raycaster.ray.intersectPlane(interactPlane, planeHit)) {
-          invMatrix.copy(holoGroup.matrixWorld).invert();
-          localHit.copy(planeHit).applyMatrix4(invMatrix);
-          triggerSpringShockwave(springField, localHit.x, localHit.y, 0.72);
-          scheduleTick(false);
-        }
-      }
+      emitTrailImpulseAt(ev.clientX, ev.clientY, 0.072);
     };
 
     const onPointerUp = (ev: PointerEvent) => {
       if (ev.pointerType === "touch") {
-        if (activeTouchId === null || ev.pointerId === activeTouchId) {
-          activeTouchId = null;
-          targetPointer.active = false;
-          hasPrevLocal = false;
+        if (!touchState || ev.pointerId !== touchState.id) return;
+        const elapsedMs = performance.now() - touchState.startMs;
+        const dist = Math.hypot(ev.clientX - touchState.startX, ev.clientY - touchState.startY);
+        if (touchState.mode === "pending" && elapsedMs <= 250 && dist <= 10) {
+          emitShockwaveAt(ev.clientX, ev.clientY);
         }
+        touchState = null;
+        hasPrevLocal = false;
+      }
+    };
+
+    const onPointerCancel = (ev: PointerEvent) => {
+      if (ev.pointerType === "touch") {
+        if (touchState && ev.pointerId === touchState.id) {
+          touchState = null;
+        }
+        hasPrevLocal = false;
       }
     };
 
     const onPointerLeave = (ev: PointerEvent) => {
-      if (ev.pointerType === "touch") {
-        if (activeTouchId !== null && ev.pointerId !== activeTouchId) return;
-        activeTouchId = null;
+      if (ev.pointerType !== "touch") {
+        hasPrevLocal = false;
       }
-      targetPointer.active = false;
-      hasPrevLocal = false;
     };
 
-    interactionTarget.addEventListener("pointermove", onPointerMove, { passive: true });
     interactionTarget.addEventListener("pointerdown", onPointerDown, { passive: true });
+    interactionTarget.addEventListener("pointermove", onPointerMove, { passive: true });
     window.addEventListener("pointerup", onPointerUp, { passive: true });
+    window.addEventListener("pointercancel", onPointerCancel, { passive: true });
     interactionTarget.addEventListener("pointerleave", onPointerLeave, { passive: true });
-    interactionTarget.addEventListener("pointercancel", onPointerLeave, { passive: true });
-
-    const onContextLost = (e: Event) => {
-      e.preventDefault();
-    };
-    canvas.addEventListener("webglcontextlost", onContextLost);
 
     let isInViewport = true;
     let isTabVisible = typeof document !== "undefined" ? !document.hidden : true;
+    let isScrolling = false;
+    let scrollTimerId = 0;
+    let rafId = 0;
+    let isScheduled = false;
+    let lastTimeMs = performance.now();
+    let lastRenderMs = 0;
+
+    // Uyarlanabilir DPR düşürme penceresi (yalnız aktif animasyon karelerinde ölçülür)
+    const activeFrameDurations: number[] = [];
+    let lastActiveFrameMs = 0;
+
+    function clearPendingTimers() {
+      window.cancelAnimationFrame(rafId);
+      rafId = 0;
+      isScheduled = false;
+    }
+
+    const onScroll = () => {
+      isScrolling = true;
+      window.clearTimeout(scrollTimerId);
+      scrollTimerId = window.setTimeout(() => {
+        isScrolling = false;
+        if (!disposed && isInViewport && isTabVisible && !contextIsLost) {
+          lastTimeMs = performance.now();
+          scheduleTick();
+        }
+      }, 150);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
 
     const intersectionObserver = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
-        isInViewport = entry ? entry.isIntersecting || entry.boundingClientRect.height === 0 : true;
-        if (isInViewport && isTabVisible) {
-          lastTime = performance.now();
-          scheduleTick(false);
+        if (!entry) return;
+        const isZeroBox = entry.boundingClientRect.width === 0 && entry.boundingClientRect.height === 0;
+        isInViewport = isZeroBox || (entry.isIntersecting && entry.intersectionRatio >= 0.15);
+        if (isInViewport && isTabVisible && !isScrolling && !contextIsLost) {
+          lastTimeMs = performance.now();
+          scheduleTick();
+        } else if (!isInViewport) {
+          clearPendingTimers();
         }
       },
-      { threshold: 0 },
+      { threshold: [0, 0.15] },
     );
     intersectionObserver.observe(interactionTarget);
 
     const onVisibilityChange = () => {
       isTabVisible = !document.hidden;
-      if (isInViewport && isTabVisible) {
-        lastTime = performance.now();
-        scheduleTick(false);
+      if (isInViewport && isTabVisible && !isScrolling && !contextIsLost) {
+        lastTimeMs = performance.now();
+        scheduleTick();
+      } else if (!isTabVisible) {
+        clearPendingTimers();
       }
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
 
-    let rafId = 0;
-    let timerId = 0;
-    let isScheduled = false;
-    let isThrottledWait = false;
-    let lastTime = performance.now();
-    let elapsedTotal = 0;
-    let lastAttrUpdate = 0;
-    let hadKineticMotion = false;
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      contextIsLost = true;
+      readySignaled = false;
+      clearPendingTimers();
+      mount.removeAttribute("data-ready");
+      onContextLostRef.current?.();
+    };
 
-    function clearPendingTimers() {
-      window.cancelAnimationFrame(rafId);
-      window.clearTimeout(timerId);
-      rafId = 0;
-      timerId = 0;
-      isScheduled = false;
-      isThrottledWait = false;
+    const onContextRestored = () => {
+      if (disposed) return;
+      contextIsLost = false;
+      clearImpulseRing(impulseRing);
+      disposeGpuResources();
+      initGpuResources();
+      resize();
+      forceSingleRender = true;
+      void renderer.compileAsync(scene, camera).then(() => {
+        if (!disposed && !contextIsLost) {
+          scheduleTick();
+        }
+      });
+    };
+
+    canvas.addEventListener("webglcontextlost", onContextLost);
+    canvas.addEventListener("webglcontextrestored", onContextRestored);
+
+    const resizeObserver = new ResizeObserver(() => {
+      resize();
+      forceSingleRender = true;
+      scheduleTick();
+    });
+    resizeObserver.observe(mount);
+
+    function syncImpulseUniforms() {
+      for (let i = 0; i < MAX_IMPULSES; i++) {
+        const off = i * 4;
+        impUniformArray[i].set(
+          impulseRing.impPosTimeStrength[off],
+          impulseRing.impPosTimeStrength[off + 1],
+          impulseRing.impPosTimeStrength[off + 2],
+          impulseRing.impPosTimeStrength[off + 3],
+        );
+        impVelUniformArray[i].set(
+          impulseRing.impVelRadiusKind[off],
+          impulseRing.impVelRadiusKind[off + 1],
+          impulseRing.impVelRadiusKind[off + 2],
+          impulseRing.impVelRadiusKind[off + 3],
+        );
+      }
     }
 
-    function scheduleTick(idleThrottle: boolean = false) {
-      if (disposed) return;
-      if (!isInViewport || !isTabVisible) return;
-      if (isScheduled) {
-        if (!idleThrottle && isThrottledWait) {
-          clearPendingTimers();
-        } else {
-          return;
+    function checkAdaptiveQuality(nowMs: number, isActiveAnim: boolean) {
+      if (!isActiveAnim || currentMaxDpr <= 1.0) {
+        lastActiveFrameMs = 0;
+        return;
+      }
+      if (lastActiveFrameMs > 0) {
+        const frameSpan = nowMs - lastActiveFrameMs;
+        if (frameSpan > 0 && frameSpan < 200) {
+          activeFrameDurations.push(frameSpan);
+          if (activeFrameDurations.length > 30) {
+            activeFrameDurations.shift();
+          }
+          if (activeFrameDurations.length === 30) {
+            const avg =
+              activeFrameDurations.reduce((acc, v) => acc + v, 0) / activeFrameDurations.length;
+            if (avg > 22) {
+              currentMaxDpr = Math.max(1.0, Number((currentMaxDpr - 0.25).toFixed(2)));
+              activeFrameDurations.length = 0;
+              resize();
+            }
+          }
         }
       }
-      isScheduled = true;
-      isThrottledWait = idleThrottle;
-      if (idleThrottle) {
-        timerId = window.setTimeout(() => {
-          if (!disposed) {
-            isThrottledWait = false;
-            rafId = window.requestAnimationFrame(runTick);
-          }
-        }, 42);
-      } else {
-        rafId = window.requestAnimationFrame(runTick);
-      }
+      lastActiveFrameMs = nowMs;
     }
+
+    let compiledReady = false;
 
     function runTick() {
       isScheduled = false;
-      isThrottledWait = false;
-      if (disposed || !isInViewport || !isTabVisible) return;
+      if (disposed || contextIsLost || !compiledReady || !isInViewport || !isTabVisible || isScrolling) {
+        return;
+      }
 
-      const now = performance.now();
-      const rawDt = Math.min((now - lastTime) / 1000, 0.25);
-      const dt = Math.min(rawDt, 0.05);
-      lastTime = now;
-      elapsedTotal += rawDt;
+      const nowMs = performance.now();
+      const nowSec = getNowSec();
 
-      if (subjectRef.current !== currentSubject) {
+      if (subjectRef.current !== currentSubject && pendingMorphTarget !== subjectRef.current) {
         triggerMorphTo(subjectRef.current);
       }
-      if (morphProgress < 1.0) {
-        morphProgress = Math.min(1.0, morphProgress + Math.min(rawDt, 0.16) * 2.25);
-        material.uniforms.uMorph.value = morphProgress;
+      if (pendingMorphTarget) {
+        if (readyTextures.has(pendingMorphTarget) || nowMs - pendingMorphWaitStartMs >= 1000) {
+          const target = pendingMorphTarget;
+          pendingMorphTarget = null;
+          startMorphTo(target);
+        }
       }
 
       if (atmosphereRef.current !== lastAtmosphere || currentSubject !== lastPaletteSubject) {
@@ -917,6 +1209,25 @@ export function HologramCanvas({
         lastPaletteSubject = currentSubject;
         targetPalette = getPaletteUniforms(lastAtmosphere, lastPaletteSubject);
         colorTransitionTimer = 0.85;
+      }
+
+      const activeImp = !prefersReducedMotion && hasActiveImpulse(impulseRing, nowSec);
+      const activeMotion =
+        activeImp || morphProgress < 1.0 || colorTransitionTimer > 0 || pendingMorphTarget !== null;
+
+      // "full" katmanda yalnızca parıltı aktifken 30 fps üst sınırı (rAF hizalı)
+      if (!activeMotion && !forceSingleRender && scanEnabled && nowMs - lastRenderMs < 33) {
+        scheduleTick();
+        return;
+      }
+
+      const rawDt = Math.min((nowMs - lastTimeMs) / 1000, 0.25);
+      lastTimeMs = nowMs;
+      forceSingleRender = false;
+
+      if (morphProgress < 1.0) {
+        morphProgress = Math.min(1.0, morphProgress + Math.min(rawDt, 0.16) * 2.25);
+        material.uniforms.uMorph.value = morphProgress;
       }
 
       if (colorTransitionTimer > 0) {
@@ -935,7 +1246,9 @@ export function HologramCanvas({
 
         const targetGridOpacity = currentSubject === "bust" ? 0.0 : 0.14;
         const currentGridOpacity = gridMat.opacity ?? 0;
-        gridMat.opacity = currentGridOpacity + (targetGridOpacity - currentGridOpacity) * colorBlend;
+        const nextGridOpacity = currentGridOpacity + (targetGridOpacity - currentGridOpacity) * colorBlend;
+        gridMat.opacity = nextGridOpacity;
+        datumGrid.visible = nextGridOpacity > 0.005;
 
         const targetHoloY = currentSubject === "bust" ? bustFlushY : archCenterY;
         holoGroup.position.y += (targetHoloY - holoGroup.position.y) * colorBlend;
@@ -947,61 +1260,14 @@ export function HologramCanvas({
       holoGroup.rotation.set(0, 0, 0);
       holoGroup.updateMatrixWorld();
 
-      let ptrActive = false;
-      let ptrX = 0;
-      let ptrY = 0;
+      syncImpulseUniforms();
+      material.uniforms.uNow.value = nowSec;
+      material.uniforms.uTime.value = prefersReducedMotion ? 0 : nowSec;
 
-      if (targetPointer.active) {
-        raycaster.setFromCamera(ndcPointer, camera);
-        if (raycaster.ray.intersectPlane(interactPlane, planeHit)) {
-          invMatrix.copy(holoGroup.matrixWorld).invert();
-          localHit.copy(planeHit).applyMatrix4(invMatrix);
-          ptrX = localHit.x;
-          ptrY = localHit.y;
-          ptrActive = true;
+      const peakEnergy = prefersReducedMotion ? 0 : computeImpulsePeakEnergy(impulseRing, nowSec);
 
-          if (hasPrevLocal) {
-            const rawVx = (ptrX - prevLocalX) / Math.max(dt, 0.012);
-            const rawVy = (ptrY - prevLocalY) / Math.max(dt, 0.012);
-            const velBlend = 1 - Math.exp(-16 * dt);
-            smoothPtrVx += (THREE.MathUtils.clamp(rawVx, -12, 12) - smoothPtrVx) * velBlend;
-            smoothPtrVy += (THREE.MathUtils.clamp(rawVy, -12, 12) - smoothPtrVy) * velBlend;
-          } else {
-            smoothPtrVx = 0;
-            smoothPtrVy = 0;
-            hasPrevLocal = true;
-          }
-          prevLocalX = ptrX;
-          prevLocalY = ptrY;
-        }
-      } else {
-        smoothPtrVx *= Math.exp(-10 * dt);
-        smoothPtrVy *= Math.exp(-10 * dt);
-      }
-
-      const peakEnergy = stepHalftoneSpringField(
-        springField,
-        {
-          x: ptrX,
-          y: ptrY,
-          vx: smoothPtrVx,
-          vy: smoothPtrVy,
-          active: ptrActive,
-        },
-        dt,
-        scatterBoostRef.current,
-        elapsedTotal,
-        prefersReducedMotion,
-      );
-      if (peakEnergy > 0 || ptrActive || hadKineticMotion) {
-        dynOffsetAttr.needsUpdate = true;
-        hadKineticMotion = peakEnergy > 0;
-      }
-
-      material.uniforms.uTime.value = prefersReducedMotion ? 0 : elapsedTotal;
-
-      if (now - lastAttrUpdate > 180) {
-        lastAttrUpdate = now;
+      if (nowMs - lastAttrUpdateMs > 180 || !activeImp) {
+        lastAttrUpdateMs = nowMs;
         mount.setAttribute("data-subject", currentSubject);
         mount.setAttribute("data-atmosphere", atmosphereRef.current);
         mount.setAttribute("data-dispersion", peakEnergy.toFixed(4));
@@ -1009,47 +1275,74 @@ export function HologramCanvas({
       }
 
       renderer.render(scene, camera);
+      lastRenderMs = nowMs;
+      stats.frames += 1;
 
-      const isActiveMotion =
-        peakEnergy > 0 || ptrActive || morphProgress < 1.0 || colorTransitionTimer > 0;
-      if (!prefersReducedMotion || isActiveMotion) {
-        scheduleTick(!isActiveMotion);
+      if (readyTextures.has(currentSubject)) {
+        notifyReadyOnce();
       }
+
+      checkAdaptiveQuality(nowMs, activeImp || morphProgress < 1.0);
+
+      const stillNeedsLoop =
+        activeImp ||
+        morphProgress < 1.0 ||
+        colorTransitionTimer > 0 ||
+        pendingMorphTarget !== null ||
+        scanEnabled;
+
+      if (stillNeedsLoop) {
+        scheduleTick();
+      }
+    }
+
+    function scheduleTick() {
+      if (disposed || contextIsLost || !compiledReady || !isInViewport || !isTabVisible || isScrolling) {
+        return;
+      }
+      if (isScheduled) return;
+      isScheduled = true;
+      rafId = window.requestAnimationFrame(runTick);
     }
 
     wakeRef.current = () => {
       colorTransitionTimer = Math.max(colorTransitionTimer, 0.85);
-      scheduleTick(false);
+      forceSingleRender = true;
+      scheduleTick();
     };
 
-    renderer.compile(scene, camera);
-    runTick();
+    void renderer.compileAsync(scene, camera).then(() => {
+      if (disposed || contextIsLost) return;
+      compiledReady = true;
+      forceSingleRender = true;
+      runTick();
+    });
 
     return () => {
       disposed = true;
       abortController.abort();
       wakeRef.current = null;
       clearPendingTimers();
+      window.clearTimeout(scrollTimerId);
+      const win = window as Window & { cancelIdleCallback?: (id: number) => void };
+      if (prefetchIdleId !== null && typeof win.cancelIdleCallback === "function") {
+        win.cancelIdleCallback(prefetchIdleId);
+      }
+      if (prefetchTimerId !== null) {
+        window.clearTimeout(prefetchTimerId);
+      }
+      window.removeEventListener("scroll", onScroll);
       intersectionObserver.disconnect();
       document.removeEventListener("visibilitychange", onVisibilityChange);
       resizeObserver.disconnect();
-      interactionTarget.removeEventListener("pointermove", onPointerMove);
       interactionTarget.removeEventListener("pointerdown", onPointerDown);
+      interactionTarget.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerCancel);
       interactionTarget.removeEventListener("pointerleave", onPointerLeave);
-      interactionTarget.removeEventListener("pointercancel", onPointerLeave);
       canvas.removeEventListener("webglcontextlost", onContextLost);
-      geometry.dispose();
-      material.dispose();
-      gridGeo.dispose();
-      gridMat.dispose();
-      placeholderTex.dispose();
-      for (const tex of loadedTextures) {
-        tex.dispose();
-      }
-      for (const bmp of loadedBitmaps) {
-        bmp.close();
-      }
+      canvas.removeEventListener("webglcontextrestored", onContextRestored);
+      disposeGpuResources();
       renderer.dispose();
       if (canvas.parentNode === mount) {
         mount.removeChild(canvas);

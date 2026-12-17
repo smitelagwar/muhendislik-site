@@ -35,6 +35,17 @@ declare module "three" {
     clone(): Vector2;
   }
 
+  export class Vector4 {
+    constructor(x?: number, y?: number, z?: number, w?: number);
+    x: number;
+    y: number;
+    z: number;
+    w: number;
+    set(x: number, y: number, z: number, w: number): this;
+    copy(v: Vector4): this;
+    clone(): Vector4;
+  }
+
   export interface Intersection {
     distance: number;
     point: Vector3;
@@ -198,6 +209,7 @@ declare module "three" {
     setSize(width: number, height: number, updateStyle?: boolean): void;
     setClearColor(color: number | Color, alpha?: number): void;
     compile(scene: Scene, camera: OrthographicCamera | PerspectiveCamera): void;
+    compileAsync(scene: Scene, camera: OrthographicCamera | PerspectiveCamera): Promise<unknown>;
     render(scene: Scene, camera: OrthographicCamera | PerspectiveCamera): void;
     getContext(): WebGLRenderingContext | WebGL2RenderingContext;
     dispose(): void;

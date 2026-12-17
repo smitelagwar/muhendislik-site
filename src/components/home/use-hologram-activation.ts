@@ -16,6 +16,7 @@ export interface HologramActivationState {
   prefersReducedMotion: boolean;
   activateNow: () => void;
   markCanvasReady: () => void;
+  markContextLost: () => void;
   markSoftwareFallback: () => void;
 }
 
@@ -141,6 +142,10 @@ export function useHologramActivation(
     setIsCanvasReady(true);
   }, []);
 
+  const markContextLost = useCallback(() => {
+    setIsCanvasReady(false);
+  }, []);
+
   const markSoftwareFallback = useCallback(() => {
     setIsFallbackOff(true);
     setShouldMountCanvas(false);
@@ -156,6 +161,7 @@ export function useHologramActivation(
     prefersReducedMotion,
     activateNow,
     markCanvasReady,
+    markContextLost,
     markSoftwareFallback,
   };
 }

@@ -73,6 +73,7 @@ export function HomeHeroSection({
     isFallbackOff,
     activateNow,
     markCanvasReady,
+    markContextLost,
     markSoftwareFallback,
   } = useHologramActivation(heroContainerRef);
   const posterKey: HologramPosterKey = `${subject}-${atmosphere}`;
@@ -208,6 +209,7 @@ export function HomeHeroSection({
                 containerRef={heroContainerRef}
                 tier={effectiveTier}
                 onReady={markCanvasReady}
+                onContextLost={markContextLost}
                 onSoftwareFallback={markSoftwareFallback}
               />
             </div>

@@ -51,3 +51,26 @@
 - **Açık riskler:**
   - `building` ve `mosque` 512×512 paketli dokuda baseline ile piksel farkı %3–5 ölçüldü (alt-piksel kenar örneklemesi ve ANGLE D3D11 vs SwiftShader farkı; gözle görülür kayıp yok). Faz 3 sonrası son görsel doğrulama tekrar yapılacak.
 
+---
+
+## Faz 2 — Render Motoru Verimliliği
+
+- **Yapılanlar:**
+  - `src/lib/home/hologram-engine.ts`: CPU'daki 51.984 parçacıklı yay döngüsü (`createHalftoneSpringField`, `stepHalftoneSpringField`, `triggerSpringShockwave`) ve `aDynOffset` (831 KB GPU yüklemesi) tamamen kaldırıldı; yerine `MAX_IMPULSES = 24` sabit boyutlu halka tamponu (`ImpulseRing`, `pushImpulse`, `computeImpulsePeakEnergy`) ve statik kafes geometrisi oluşturucu (`buildHalftoneGridGeometry`) getirildi.
+  - `src/components/home/hologram-canvas.tsx`:
+    - Kapalı form sönümlü yay yanıtı (`impulseField`) vertex shader'a taşındı (`mask < 0.04` erken çıkışından sonra çalışır).
+    - **İsteğe bağlı render:** `"lite"` katmanda tarama parıltısı kapalı ve hareket yokken rAF döngüsü tamamen durur (`0` kare); `"full"` katmanda parıltı açıkken rAF ile 30 fps üst sınırı uygulanır; `bust` modunda görünmez `datumGrid` çizimi kapatıldı.
+    - **Kaydırma ve görünürlük duraklatması:** `IntersectionObserver` eşikleri `[0, 0.15]`, pasif `scroll` dinleyicisi (150 ms sessizlik sonrası yeniden başlatma, duvar saati tabanlı zaman).
+    - **Dokunmatik politika:** `pointerdown` dokunmatikte sıfır tetikleme yapar; yalnızca `<= 250 ms` ve `<= 10 px` tap şok dalgası üretir, yatay sürükleme (`|dx| > |dy| * 1.5`) iz impulsu üretir, dikey kaydırmada tüm impulslar kapalıdır ve `pointercancel` durumu sıfırlar.
+    - **Uyarlanabilir kalite, `compileAsync`, bağlam kaybı & morph:** Son 30 aktif kare ortalaması > 22 ms ise DPR `0,25` düşürülür (alt sınır `1,0`); `renderer.compileAsync` kullanılır; `webglcontextlost`/`webglcontextrestored` (`initGpuResources` ile tam geri yükleme ve poster geçişi) eklendi; konu değişiminde doku hazır olana kadar (maks 1000 ms) morph beklenir; `"full"` katmanda kalan mimari dokular `requestIdleCallback` ile önceden getirilir.
+- **Ölçüm (Faz 2):**
+  - Mobil (`"lite"`) 3 sn boşta: `idleDraws3s = 0`, `idleRafs3s = 0` (Faz 0: ~24 fps)
+  - Dokunmatik dikey kaydırma: `data-dispersion = "0.0000"`, `> 50 ms` uzun görev = `0`
+  - Tap şok dalgası + sönüm: `0.4372 → 0.0000`, `postTapIdleDraws2s = 0`, kare başına `bufferSubData = 0` (Faz 0: ~812 KB/kare)
+  - Masaüstü (`"full"`) 3 sn boşta: `27,0 fps` (≤ 30 fps); tıklama `0.7102`, fare sürükleme `0.3957`
+  - `WEBGL_lose_context`: kayıpta poster `visible`, geri yüklemede `hidden`
+  - `check:homepage`, `check:performance`, `tsc --noEmit`, `npm run build` → ✅ geçti.
+- **Açık riskler:**
+  - Şu aşamada dinamik hologram parçası hâlâ `three` paketini içermektedir; Faz 3'te minimal WebGL2 çizici ile tamamen çıkarılacaktır.
+
+
