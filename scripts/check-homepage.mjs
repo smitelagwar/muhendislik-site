@@ -120,6 +120,12 @@ try {
       leadArticleCount: document.querySelectorAll('[data-testid="home-lead-article"]').length,
       supportingArticleCount: document.querySelectorAll('[data-testid="home-supporting-article"]').length,
       phaseCount: document.querySelectorAll('[data-testid="home-phase-link"]').length,
+      footerCount: document.querySelectorAll("footer").length,
+      sectionCount: document.querySelectorAll("main#main-content section:not(#hero)").length,
+      rootSectionCount: document.querySelectorAll(".hp-root section:not(#hero)").length,
+      deadAnchorCount: document.querySelectorAll(
+        'a[href="#hesapla"], a[href="#ogren"], a[href="#uygula"]',
+      ).length,
       closingLinkCount: document.querySelectorAll('[data-testid="home-closing"] a').length,
       statusRailCount: document.querySelectorAll(".home-status-rail").length,
       workflowSectionCount: document.querySelectorAll('[data-testid="home-workflow"]').length,
@@ -132,6 +138,7 @@ try {
       ),
       horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
       scrollHeight: document.documentElement.scrollHeight,
+      viewportHeight: window.innerHeight,
       overflowElements: Array.from(document.querySelectorAll("body *"))
         .map((element) => {
           const rect = element.getBoundingClientRect();
@@ -146,11 +153,15 @@ try {
     }));
 
     assert(result.h1Count === 1, `${scenario.name}: tek bir h1 bulunmalı.`);
-    assert(result.featuredCalculationCount === 1, `${scenario.name}: bir öne çıkan hesap bulunmalı.`);
-    assert(result.resourceCount === 5, `${scenario.name}: beş hızlı kaynak bağlantısı bulunmalı.`);
-    assert(result.leadArticleCount === 1, `${scenario.name}: bir ana teknik içerik bulunmalı.`);
-    assert(result.supportingArticleCount === 2, `${scenario.name}: iki destekleyici içerik bulunmalı.`);
-    assert(result.phaseCount === 6, `${scenario.name}: altı bina fazı bulunmalı.`);
+    assert(result.featuredCalculationCount === 0, `${scenario.name}: öne çıkan hesap bölümü kaldırılmış olmalı.`);
+    assert(result.resourceCount === 0, `${scenario.name}: hızlı kaynak bağlantıları kaldırılmış olmalı.`);
+    assert(result.leadArticleCount === 0, `${scenario.name}: ana teknik içerik kaldırılmış olmalı.`);
+    assert(result.supportingArticleCount === 0, `${scenario.name}: destekleyici içerikler kaldırılmış olmalı.`);
+    assert(result.phaseCount === 0, `${scenario.name}: bina fazı bölümü kaldırılmış olmalı.`);
+    assert(result.footerCount === 0, `${scenario.name}: sayfa alt bilgisi (footer) kaldırılmış olmalı.`);
+    assert(result.sectionCount === 0, `${scenario.name}: hero dışında ek bölüm bulunmamalı.`);
+    assert(result.rootSectionCount === 0, `${scenario.name}: hero dışında ek bölüm (hero kökü) bulunmamalı.`);
+    assert(result.deadAnchorCount === 0, `${scenario.name}: silinen bölümlere giden ölü bağlantı bulunmamalı.`);
     assert(result.closingLinkCount === 0, `${scenario.name}: kapanış yolu kaldırılmış olmalı.`);
     assert(result.statusRailCount === 0, `${scenario.name}: üst sayaç rayı kaldırılmış olmalı.`);
     assert(result.workflowSectionCount === 0, `${scenario.name}: tekrarlayan workflow bandı kaldırılmış olmalı.`);
@@ -164,6 +175,10 @@ try {
     if (scenario.width <= 390) {
       assert(result.scrollHeight < 9000, `${scenario.name}: mobil sayfa hâlâ fazla uzun (${result.scrollHeight}px).`);
     }
+    assert(
+      result.scrollHeight <= result.viewportHeight + 120,
+      `${scenario.name}: hero-only sayfa kaydırılmamalı (${result.scrollHeight}px > ${result.viewportHeight}px + 120px).`,
+    );
 
     if (screenshotDirectory) {
       await page.screenshot({

@@ -130,6 +130,14 @@ muhendislik-site/
 - Yerel kabul komutu: `npm run check:simplification-stage6`. Bu aşamada production veya preview deploy yapılmaz.
 - Aşama 7 release gate komutu: `npm run check:simplification-stage7`; typecheck + lint + production build + site quality/navigation/homepage/smoke + genel a11y/e2e + Aşama 6 gerçek kullanıcı kabulü + 85/85 rehber ve final navigasyon statik gate zinciridir. Temiz kurulum doğrulaması için `npm run check:simplification-stage7:clean` önce `npm ci` çalıştırır.
 
+### Ana Sayfa — Hero-Only Sadeleştirme (17 Aralık 2026)
+- Ana sayfa artık yalnızca `HomeNavbar` + `HomeHeroSection` içerir. Hero altındaki "01. Hesapla", "02. Öğren", "03. Uygula" bölümleri ile `HomeFooter` kaldırılmıştır. Sayfa içeriği hero ile sınırlıdır: masaüstünde kaydırılamaz, mobilde yalnızca global alt menü boşluğu (~72 px) kadar boş alan kayar ve altta içerik açığa çıkmaz.
+- Silinen bileşenler: `src/components/home/home-calculate-section.tsx`, `home-learn-section.tsx`, `home-apply-section.tsx`, `home-footer.tsx` ve yalnızca bunlara ait `src/lib/home/engineering-calc.ts`.
+- Mobil çekmecedeki `#hesapla` / `#ogren` / `#uygula` anchor çipleri kaldırıldı; silinen bölümlere giden ölü bağlantı kalmadı.
+- Kaydırmaya bağlı sabit atmosfer dock'u ile `scrolledPastHero` durumu kaldırıldı; atmosfer seçimi hero içindeki tema paletinden yapılmaya devam eder. Hologram model/atmosfer kısayolları (1/2/3, T) ve `?subject` / `?atmosphere` parametreleri korunur.
+- Kalite kapısı `scripts/check-homepage.mjs` hero-only beklentiye güncellendi: bölüm, footer ve ölü-anchor sayıları 0; sayfa viewport içinde kalmalı (kaydırılmamalı).
+- Yan etki: ana sayfadaki footer kalktı ve bu footer sitenin tek gerçek alt bilgi alanıydı (`src/components/footer.tsx` `null` döndürür). Portal rotaları navbar, global alt menü, arama, `sitemap.ts` ve ana sayfa JSON-LD üzerinden erişilebilir kalır; `/iletisim` ve derin araç bağlantıları ise artık ilgili bölüm sayfaları, mobil çekmece ve sitemap üzerinden erişilir.
+
 ---
 
 ## V1 CAD inceleme/ölçüm hedefi (2 Kasım 2026)
@@ -247,7 +255,7 @@ Formülleri değiştirme. Sadece UI/UX iyileştirmesi kabul.
 - Sade V2 akışı: 3 ekran (Desteler, Çalışma, Kelime listesi) ve 1 ayarlar paneli (`⋯`). İki durumlu model (`biliyorum` / `bilmiyorum`; eski `emin-degilim` ve `aktif` IndexedDB/JSON kayıtları kayıpsız eşlenir), yatay kart kaydırma (`drag="x"`), son 20 işlem geri al (`↺`), deste bazlı kalıcı konum (`deckCursor`), harfe/bölüme atlama, JSON yedek dışa/içe aktarma ve "Bilmediklerimi kopyala".
 - Veri kaynağı: `public/data/ingilizce-lexicon.v1.json` (9.452 kayıtlık CEFR A1–C2 kelime hazinesi, phrasal verbs, gündelik kalıplar ve doğal eşdizimler; `next.config.ts` üzerinden `public, max-age=31536000, immutable` önbellek başlığıyla sunulur).
 - Kapsamlı PWA: `public/ingilizce-pwa.webmanifest` (`scope: "/ingilizce"`, `start_url: "/ingilizce"`, `max-age=3600`) ve `src/app/ingilizce-pwa-icon/[size]/route.tsx` (`180/192/512` dinamik PNG ikonları).
-- Portal entegrasyonu: Tüm navigasyon yüzeylerinde (`PRIMARY_NAV_ITEMS`, `MOBILE_NAV_ITEMS`, `HomeNavbar`, `HomeFooter`, `CommandPalette`) `Belgeler` hemen yanında konumlanır; `route-metadata.ts`, `search-index.ts` (`section:ingilizce`), `sitemap.ts` ve ana sayfa JSON-LD şemasına kayıtlıdır.
+- Portal entegrasyonu: Tüm navigasyon yüzeylerinde (`PRIMARY_NAV_ITEMS`, `MOBILE_NAV_ITEMS`, `HomeNavbar`, `CommandPalette`) `Belgeler` hemen yanında konumlanır; `route-metadata.ts`, `search-index.ts` (`section:ingilizce`), `sitemap.ts` ve ana sayfa JSON-LD şemasına kayıtlıdır.
 
 ---
 

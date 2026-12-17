@@ -117,29 +117,6 @@ export function HomeNavbar({ onOpenSearch, atmosphere }: HomeNavbarProps) {
               </Link>
             ))}
           </div>
-          <div className="mt-3 flex flex-wrap gap-2 border-t border-[var(--hp-border-subtle)] pt-3 text-xs text-[var(--hp-ink-muted)]">
-            <a
-              href="#hesapla"
-              onClick={() => setMobileOpen(false)}
-              className="rounded border border-[var(--hp-border-subtle)] px-2.5 py-1.5 font-mono transition-colors hover:border-[var(--hp-accent-border)] hover:text-[var(--hp-ink-primary)]"
-            >
-              01. Hesapla
-            </a>
-            <a
-              href="#ogren"
-              onClick={() => setMobileOpen(false)}
-              className="rounded border border-[var(--hp-border-subtle)] px-2.5 py-1.5 font-mono transition-colors hover:border-[var(--hp-accent-border)] hover:text-[var(--hp-ink-primary)]"
-            >
-              02. Öğren
-            </a>
-            <a
-              href="#uygula"
-              onClick={() => setMobileOpen(false)}
-              className="rounded border border-[var(--hp-border-subtle)] px-2.5 py-1.5 font-mono transition-colors hover:border-[var(--hp-accent-border)] hover:text-[var(--hp-ink-primary)]"
-            >
-              03. Uygula
-            </a>
-          </div>
         </nav>
       )}
     </header>
