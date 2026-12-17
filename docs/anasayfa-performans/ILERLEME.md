@@ -73,4 +73,24 @@
 - **Açık riskler:**
   - Şu aşamada dinamik hologram parçası hâlâ `three` paketini içermektedir; Faz 3'te minimal WebGL2 çizici ile tamamen çıkarılacaktır.
 
+---
+
+## Faz 3 — three.js Yerine Minimal WebGL2 Çizici
+
+- **Yapılanlar:**
+  - `src/lib/home/gl/mat4.ts`: Sütun-öncelikli 4×4 matris (`perspectiveMat4`, `translationMat4`, `rotationXMat4`, `rotationYMat4`, `multiplyMat4`, `invertMat4`), ışın-düzlem kesişimi (`intersectNdcWithPlaneZ0`) ve three.js renk yönetimi eşdeğeri `hexToLinearRgb` (`sRGB -> linear`) yardımcıları yazıldı.
+  - `src/lib/home/gl/program.ts`: `KHR_parallel_shader_compile` destekli asenkron shader derleme/bağlama ve uniform/attribute önbelleği yazıldı.
+  - `src/lib/home/gl/hologram-renderer.ts`: `three` bağımlılığı olmadan doğrudan WebGL2/WebGL1 (`NormalBlending`, `premultipliedAlpha: true`, `ALIASED_POINT_SIZE_RANGE` sınırı, `Points` + `LineSegments`, sRGB→linear uniform harmanlama) kullanan `HologramWebGLRenderer` sınıfı eklendi.
+  - `src/components/home/hologram-canvas.tsx`: `three` importu tamamen kaldırıldı. `package.json`'daki `three` bağımlılığı diğer rotalar (`sanal-tur`, `simulations`, `cad-v2`, `hsyncad`, `duzensizlik-simulatoru`) kullandığı için korundu.
+- **Ölçüm (Faz 2 → Faz 3):**
+  - Dinamik hologram chunk boyutu: **~170 KB br (three.js) → 10,1 KB br** (`2497.*.js`, `32,3 KB` ham, `hasThree: false`)
+  - İlk Yükleme JS: **288,8 KB br** (`three` anasayfa grafiğinde yok)
+  - Lighthouse Mobil: **99** (`FCP: 1505 ms`, `LCP: 1730 ms`, `TBT: 18 ms`, `CLS: 0`)
+  - 9 kombinasyon görsel eşdeğerlik: Faz 1.4 Three.js çıktısıyla piksel farkı `%0,00–0,01` (aynı baseline karşılaştırmasında `bust` `%1,72–2,11`, `building` `%3,08–3,77`, `mosque` `%4,58–5,21`).
+  - 4× CPU mobil etkinlik testi: Hologram `load` sonrası etkinleşmesi sırasında `> 50 ms` uzun görev yok (ilk `117/180 ms` görevler yükleme/hydration aşamasından, Faz 4–5 hedefi).
+  - `check:homepage`, `check:performance`, `tsc --noEmit`, `npm run build` → ✅ geçti.
+- **Açık riskler:**
+  - İlk yüklemedeki `288,8 KB br` JS ve `645,6 KB` ham render-bloklayan CSS Faz 4–5'te bütçe altına (JS ≤ 170 KB br, CSS ≤ 300 KB ham) çekilecektir.
+
+
 
