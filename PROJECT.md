@@ -270,6 +270,7 @@ Formülleri değiştirme. Sadece UI/UX iyileştirmesi kabul.
 - Girişler yaklaşınca açılır. İç kapı geçişleri açıktır. Galeri güncel Three.js modelinden alınmış görüntüler içerir. 14 Aralık 2026 revizyonunda MimarKatalog 7f91e50 sürümünden tr-vitra-arkitekt-alaturka (MimarKatalog TR Mimari CAD) ve ph-wicker-basket-02 (Poly Haven CC0) kullanıldı. Clip-in tavanların 30 cm modül başlangıcı ışık verisinin RG kanallarındadır.
 - Çocuk odalarında gardırop yerleşimini pencere ve perde açıklığıyla birlikte kontrol edin. Mutfak, çalışma köşesi ve aksesuar modellerinin kaynakları public/selvi/MODELS.txt dosyasındadır.
 - 15 Aralık 2026 malzeme sürümünde 2 parke, 3 mobilya, 15 fırçalı metal, 16–21 cihaz paneli kanalıdır. Paneller aynı dokuya kendi UV koordinatlarıyla bağlanır. Oda ve gün ışığı değiştikçe ortam yansıması yenilenir. Dış panorama temsilidir. Model paketlerini, yüzey kodunu ve galeriyi birlikte yayımlayın.
+- 18 Aralık 2026 · Normal turda alçıpan bantlar, gizli ışık yuvaları ve düz alçıpan tavanlar kaldırıldı. Kiriş, perde, duvar ve ıslak hacimlerin clip-in geometrisini koruyun. Spotlar ve antre armatürleri döşemeye bağlandı. Eski eşya aralıklarını korumak için kaldırılan yüzlerin indeksleri sıfır alanlıdır. Canlı Tur arşivinin selvi-8ee10db5 paketini değiştirmeyin.
 
 ## Mühendislik Standartları (Domain)
 

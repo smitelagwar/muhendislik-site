@@ -133,3 +133,35 @@ test("Editor metadata matches floor cells and isolates all movable vertices", ()
     }
   }
 });
+
+test("The normal tour exposes the original shell and keeps the wet-room ceilings", () => {
+  // Triangle offsets are also the persistent furniture and joint references.
+  // The normal export reserves removed gypsum faces with an empty index triplet.
+  const reserved = [2244, 9136, 9414, 9991, 9872, 9815, 10067];
+  function inspect(packet, unit) {
+    const data = gunzipSync(packet);
+    const count = data.readUInt32LE(0), length = data.readUInt32LE(4);
+    const faces = new Uint32Array(data.buffer, data.byteOffset + 16 + 24 * count, length);
+    const protectedVertices = [];
+    let empty = 0;
+    for (let i = 0; i < length; i += 3) {
+      if (faces[i] === faces[i + 1] && faces[i] === faces[i + 2]) empty++;
+      // First 2,650 shell triangles are slabs, shear walls and beams.
+      // Material 13 carries the clip-in grid, its UVs and LED alignment.
+      if (unit === 0 ? i < 2650 * 3 : data[16 + 12 * count + faces[i]] === 13) {
+        for (let j = i; j < i + 3; j++)
+          for (let k = 0; k < 24; k++)
+            protectedVertices.push(data[16 + k * count + faces[j]]);
+      }
+    }
+    return { length, empty, bytes: Buffer.from(protectedVertices) };
+  }
+  for (const [i, unit] of units.entries()) {
+    const name = "kat-" + unit + ".bin";
+    const original = inspect(readFileSync(new URL("../public/selvi-8ee10db5/" + name, import.meta.url)), unit);
+    const current = inspect(read(name), unit);
+    assert.equal(current.length, original.length, name);
+    assert.equal(current.empty - original.empty, reserved[i], name);
+    assert.ok(current.bytes.length > 0 && current.bytes.equals(original.bytes), name);
+  }
+});
