@@ -295,6 +295,14 @@ body:has(.hp-root) [data-testid="global-bottom-nav"] button {
   -webkit-mask-image: radial-gradient(ellipse 88% 82% at 50% 50%, black 22%, transparent 94%);
 }
 
+.hp-hero-stage-layers {
+  opacity: 1;
+}
+
+[data-stage-light="off"] .hp-hero-stage-layers {
+  opacity: 0;
+}
+
 .hp-studio-section {
   background-color: var(--hp-bg-page);
   background-image:

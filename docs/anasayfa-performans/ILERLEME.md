@@ -114,6 +114,25 @@
   - `belgeler-mobile-studio.spec.ts` (zoom-pill yüksekliği `50 px > 40 px` — `main` dalındaki `belge-studio-paper-menu.tsx` `min-h-11` (`44px`) eklemesinden kalan önceden mevcut uyuşmazlık).
   - `src/app/p/[token]/page.tsx` ve `src/app/hesaplamalar/layout.tsx` ile `sanal-tur/katil` / `pdfjs-studio` içinde `globals`/eski dosyalardan kalan ESLint uyarıları/hataları.
 
+---
+
+## Faz 5 — Server Component Mimarisi ve Hydration Diyeti
+
+- **Depo gerçeği notu:** `main` dalında (`c308961b`) önceki sadeleştirme çalışmasıyla `HomeCalculateSection`, `HomeLearnSection`, `HomeApplySection` ve `HomeFooter` bölümleri kaldırılmıştır; anasayfa yalnızca `HomeNavbar` ve `HomeHeroSection` içermektedir. Bu nedenle bölüm-özel RSC/dynamic ayrımı yerine `HomeNavbar` ve `HomeHeroSection` kabukları Sunucu Bileşenine (RSC) taşınıp istemci JS yalnızca etkileşimli küçük adacıklara ayrılmıştır.
+- **Yapılanlar:**
+  - `src/lib/home/home-atmosphere-store.ts`: Yeni bağımlılık eklemeden `useSyncExternalStore` tabanlı harici mağaza (`subject`, `atmosphere`, `stageLight`, `effectiveTier`, `activationNonce`) ve deterministik `getHomePosterSources` (18'li poster tablosunun istemci JS'e gömülmesini kaldırır) eklendi. Atmosfer ve sahne ışığı nitelikleri (`data-home-atmosphere`, `data-stage-light`) doğrudan DOM'a yansıtılır.
+  - `src/components/home/home-atmosphere-provider.tsx`: Sunucu bileşenlerini `children` ile saran ince istemci sağlayıcısı; URL parametrelerini (`?subject`, `?atmosphere`), `1`/`2`/`3`/`T` klavye kısayollarını ve kök belge temizliğini yönetir.
+  - `src/components/home/home-navbar.tsx` & `home-hero-section.tsx`: `"use client"` kaldırılarak Sunucu Bileşenine (RSC) çevrildi.
+  - Küçük istemci adacıkları: `home-search-button.tsx`, `home-mobile-nav-drawer.tsx`, `home-hero-visual.tsx` (poster + lazy WebGL2 + `contain: strict`), `home-hologram-dock.tsx` ve yalnızca açıldığında yüklenen `next/dynamic({ ssr: false })` `home-hologram-dock-panel.tsx`. Eski monolitik `home-studio-client.tsx` kaldırıldı.
+- **Ölçüm (Faz 4 → Faz 5):**
+  - `static/chunks/app/page-*.js`: **24,1 KB ham (6,4 KB br) → 13,3 KB ham (4,6 KB br)** (**-%44,8 ham**, hedef `>= %40` karşılandı).
+  - İlk Yükleme JS (Birleşik, `/`): **289,0 KB br (981,5 KB ham) → 218,8 KB br (742,7 KB ham)** (**-%24,3 br** / Faz 0 bazından **-%51,5 br**), `<script>` etiketi **26 → 17**.
+  - Atmosfer geçişi (`T` tuşu) sırasında `<header data-site-header>` ve `#hero h1` DOM düğüm kimlikleri (`sameNavNode: true`, `sameH1Node: true`) korundu; React yeniden oluşturma yapılmadı.
+  - URL parametreleri (`?subject=mosque&atmosphere=obsidian`), `1/2/3/T` kısayolları, Sahne Işığı CSS geçişi (`opacity: 0`), `Hızlı Ara` paleti, `npm run check:homepage`, `npm run check:performance`, `tsc --noEmit`, `npm run build` ve hedefli `eslint` → ✅ geçti.
+- **Açık riskler:**
+  - Birleşik ilk yükleme JS (`218,8 KB br`) içindeki ~180 KB br kısım `main` kök layout + framework/polyfill chunk'larından (`3794`, `4bd1b696`, `polyfills`, `app/layout`) gelmektedir; anasayfaya özel chunk zaten `4,6 KB br`'dir. Kök layout'a (`layout.tsx`) dokunulmadığı için `170 KB br` bütçesi bu kalıtım üzerinden raporlanacaktır.
+
+
 
 
 

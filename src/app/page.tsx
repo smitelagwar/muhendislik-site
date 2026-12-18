@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Bricolage_Grotesque, Plus_Jakarta_Sans } from "next/font/google";
-import { HomeStudioClient } from "@/components/home/home-studio-client";
+import { HomeAtmosphereProvider } from "@/components/home/home-atmosphere-provider";
+import { HomeHeroSection } from "@/components/home/home-hero-section";
+import { HomeNavbar } from "@/components/home/home-navbar";
 import { JsonLd } from "@/components/seo/json-ld";
 import { buildCollectionPageSchema, buildHomeMetadata } from "@/lib/seo";
 import "./home.css";
@@ -42,7 +44,16 @@ export default function Home() {
   return (
     <div className={`${bricolageDisplay.variable} ${plusJakartaSans.variable}`}>
       <JsonLd schema={schema} />
-      <HomeStudioClient />
+      <HomeAtmosphereProvider>
+        <HomeNavbar />
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex min-h-0 flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] focus:outline-none md:pb-0"
+        >
+          <HomeHeroSection />
+        </main>
+      </HomeAtmosphereProvider>
     </div>
   );
 }
