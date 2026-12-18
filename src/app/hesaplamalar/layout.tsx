@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Link from "next/link";
 import { Calculator, Home, Activity, Sparkles } from "lucide-react";
 import { CalculationsSectionNav } from "@/components/calculations-section-nav";
@@ -65,7 +66,9 @@ export default function HesaplamalarLayout({
         </div>
       </header>
 
-      <main className="relative z-10">{children}</main>
+      <main className="relative z-10">
+        <Suspense fallback={null}>{children}</Suspense>
+      </main>
     </div>
   );
 }

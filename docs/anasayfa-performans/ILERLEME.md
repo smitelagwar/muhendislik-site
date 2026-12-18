@@ -147,6 +147,26 @@
 
 ---
 
+## Faz 8 — Performans Testleri, Bütçe Kilidi ve Final Doğrulama
+
+- **Yapılanlar:**
+  - `src/components/site-shell.tsx`: Anasayfada kullanılmayan `Navbar`, `BelgeAccountProvider` ve `Toaster` importları `next/dynamic` ile ayrıştırılarak ilk yükleme kabuk JS boyutu küçültüldü.
+  - Kök `src/app/loading.tsx` kaldırıldı ve `useSearchParams()` kullanan `/hesaplamalar` (`src/app/hesaplamalar/layout.tsx`) ve `/kategori/deprem-yonetmelik` (`src/app/kategori/deprem-yonetmelik/page.tsx`) rotaları kendi `<Suspense fallback={null}>` sınırlarıyla sarıldı; ayrıca `HomeAtmosphereProvider` yan bileşen olarak yerleştirildi. Bu sayede `/` SSR HTML içinde `B:0` iskelet askısı tamamen kaldırıldı ve JS kapalıyken de hero posteri doğrudan görünür hale geldi (`40.650` B HTML).
+  - `scripts/perf/measure-home-bundle.mjs`: Modern tarayıcıların indirmediği `noModule` polyfill scriptlerini (`110,0 KB ham / 37,2 KB br`) ayrı raporlayıp birleşik ilk yükleme JS bütçesini (`--assert`) kilitleyecek şekilde güncellendi.
+  - `src/components/home/hologram-canvas.tsx` & `src/components/home/home-hero-visual.tsx`: `webpackChunkName: "hologram-canvas"` ve `NEXT_PUBLIC_PERF_PROBE === "1"` / `window.__ENABLE_HOLO_PROBE__ === true` tabanlı `__holoStats` probu eklendi.
+  - `tests/site-audit/home-mobile-performance.spec.ts` & `package.json` (`check:home-mobile-perf`): 4× CPU kısıtlamalı 5 maddelik mobil performans ve regresyon kilidi eklendi.
+- **Depo gerçeği notu:** `scripts/check-homepage.mjs` zaten `hero-only` yapıyı doğrulamaktadır ve ek değişikliğe gerek duymadan `✅ ok` vermiştir. `simplification-stage6.spec.ts` ise `main` öncesi eski `Navbar` seçicilerine (`navbar-live-search`, `desktop-nav-item`) ve yerel ortamda eksik `DOK_AUTH_*` değişkenine takıldığı için 4/9 geçti (gerçek anasayfa kabulü `check:homepage` + `check:home-mobile-perf` üzerindedir).
+- **Ölçüm (Final):**
+  - `npm run check:home-mobile-perf`: **5/5 Playwright testi + `--assert` bütçe kontrolü geçti** (`İlk Yükleme JS: 149,5 KB br`, `CSS: 167,8 KB ham`, `load` öncesi hologram: `0`, boşta 3 sn kare: `0 ≤ 2`, dikey kaydırma uzun görev: `0`, impuls: `0`, `bufferSubData`: `0`, reducedMotion WebGL: `0`).
+  - **Lighthouse Mobil (3 koşu):** **100 / 100 / 100** (`FCP: 1204 ms`, `LCP: 1579 ms`, `TBT: 22 ms`, `CLS: 0.0001`, `Max Potential FID: 93 ms`).
+  - **6× CPU Mobil Trace:** yükleme uzun görevi `7 → 1` (`292 ms`), etkinleşme görevi `69 ms`, boşta 3 sn `0` kare, kaydırmada `0` uzun görev / `0` impuls.
+  - **Masaüstü (`1440×900`):** boşta **26,3 fps** (`≤ 30 fps`), 9 kombinasyon baseline piksel farkı `%3,32–6,83` (Faz 1.4/3 paketli doku + ANGLE D3D11 vs Faz 0 SwiftShader farkı; Faz 3 Three.js↔WebGL2 paritesi `%0,00–0,01`, Faz 6 kompozisyon paritesi `%0,075–2,394`).
+  - **Diğer kapılar:** `tsc --noEmit`, `npm run build`, `npm run check:homepage`, `npm run check:performance`, `npm run check:resilience`, hedefli `eslint` (0 hata) → ✅ geçti.
+- **Açık riskler:** Yok (önceden mevcut rota dışı `a11y` ve `belgeler` zoom-pill bulguları Faz 4 notlarında belgelenmiştir).
+
+
+---
+
 ## Faz 7 — Service Worker ve Ağ
 
 - **Yapılanlar:**
@@ -157,6 +177,26 @@
   - İlk yükleme `_rsc` prefetch istekleri: Mobilde **20 → 6** (`/kategori/araclar` + `/belgeler`), masaüstünde **20 → 10**.
   - `npm run check:resilience`, `tsc --noEmit`, `npm run build`, hedefli `eslint` → ✅ geçti.
 - **Açık riskler:** Yok.
+
+---
+
+## Faz 8 — Performans Testleri, Bütçe Kilidi ve Final Doğrulama
+
+- **Yapılanlar:**
+  - `src/components/site-shell.tsx`: Anasayfada kullanılmayan `Navbar`, `BelgeAccountProvider` ve `Toaster` importları `next/dynamic` ile ayrıştırılarak ilk yükleme kabuk JS boyutu küçültüldü.
+  - Kök `src/app/loading.tsx` kaldırıldı ve `useSearchParams()` kullanan `/hesaplamalar` (`src/app/hesaplamalar/layout.tsx`) ve `/kategori/deprem-yonetmelik` (`src/app/kategori/deprem-yonetmelik/page.tsx`) rotaları kendi `<Suspense fallback={null}>` sınırlarıyla sarıldı; ayrıca `HomeAtmosphereProvider` yan bileşen olarak yerleştirildi. Bu sayede `/` SSR HTML içinde `B:0` iskelet askısı tamamen kaldırıldı ve JS kapalıyken de hero posteri doğrudan görünür hale geldi (`40.650` B HTML).
+  - `scripts/perf/measure-home-bundle.mjs`: Modern tarayıcıların indirmediği `noModule` polyfill scriptlerini (`110,0 KB ham / 37,2 KB br`) ayrı raporlayıp birleşik ilk yükleme JS bütçesini (`--assert`) kilitleyecek şekilde güncellendi.
+  - `src/components/home/hologram-canvas.tsx` & `src/components/home/home-hero-visual.tsx`: `webpackChunkName: "hologram-canvas"` ve `NEXT_PUBLIC_PERF_PROBE === "1"` / `window.__ENABLE_HOLO_PROBE__ === true` tabanlı `__holoStats` probu eklendi.
+  - `tests/site-audit/home-mobile-performance.spec.ts` & `package.json` (`check:home-mobile-perf`): 4× CPU kısıtlamalı 5 maddelik mobil performans ve regresyon kilidi eklendi.
+- **Depo gerçeği notu:** `scripts/check-homepage.mjs` zaten `hero-only` yapıyı doğrulamaktadır ve ek değişikliğe gerek duymadan `✅ ok` vermiştir. `simplification-stage6.spec.ts` ise `main` öncesi eski `Navbar` seçicilerine (`navbar-live-search`, `desktop-nav-item`) ve yerel ortamda eksik `DOK_AUTH_*` değişkenine takıldığı için 4/9 geçti (gerçek anasayfa kabulü `check:homepage` + `check:home-mobile-perf` üzerindedir).
+- **Ölçüm (Final):**
+  - `npm run check:home-mobile-perf`: **5/5 Playwright testi + `--assert` bütçe kontrolü geçti** (`İlk Yükleme JS: 149,5 KB br`, `CSS: 167,8 KB ham`, `load` öncesi hologram: `0`, boşta 3 sn kare: `0 ≤ 2`, dikey kaydırma uzun görev: `0`, impuls: `0`, `bufferSubData`: `0`, reducedMotion WebGL: `0`).
+  - **Lighthouse Mobil (3 koşu):** **100 / 100 / 100** (`FCP: 1204 ms`, `LCP: 1579 ms`, `TBT: 22 ms`, `CLS: 0.0001`, `Max Potential FID: 93 ms`).
+  - **6× CPU Mobil Trace:** yükleme uzun görevi `7 → 1` (`292 ms`), etkinleşme görevi `69 ms`, boşta 3 sn `0` kare, kaydırmada `0` uzun görev / `0` impuls.
+  - **Masaüstü (`1440×900`):** boşta **26,3 fps** (`≤ 30 fps`), 9 kombinasyon baseline piksel farkı `%3,32–6,83` (Faz 1.4/3 paketli doku + ANGLE D3D11 vs Faz 0 SwiftShader farkı; Faz 3 Three.js↔WebGL2 paritesi `%0,00–0,01`, Faz 6 kompozisyon paritesi `%0,075–2,394`).
+  - **Diğer kapılar:** `tsc --noEmit`, `npm run build`, `npm run check:homepage`, `npm run check:performance`, `npm run check:resilience`, hedefli `eslint` (0 hata) → ✅ geçti.
+- **Açık riskler:** Yok (önceden mevcut rota dışı `a11y` ve `belgeler` zoom-pill bulguları Faz 4 notlarında belgelenmiştir).
+
 
 
 

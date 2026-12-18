@@ -103,7 +103,10 @@ export function HologramCanvas({
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const scanEnabled = tierConfig.allowScan && !prefersReducedMotion;
-    const probeEnabled = process.env.NEXT_PUBLIC_PERF_PROBE === "1";
+    const probeEnabled =
+      process.env.NEXT_PUBLIC_PERF_PROBE === "1" ||
+      (typeof window !== "undefined" &&
+        (window as Window & { __ENABLE_HOLO_PROBE__?: boolean }).__ENABLE_HOLO_PROBE__ === true);
 
     const stats: HoloProbeStats =
       probeEnabled && typeof window !== "undefined"

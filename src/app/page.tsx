@@ -44,7 +44,12 @@ export default function Home() {
   return (
     <div className={`${bricolageDisplay.variable} ${plusJakartaSans.variable}`}>
       <JsonLd schema={schema} />
-      <HomeAtmosphereProvider>
+      <div
+        data-home-atmosphere-root="true"
+        data-home-atmosphere="crimson"
+        className="hp-root flex min-h-[100dvh] flex-col transition-colors duration-500"
+      >
+        <HomeAtmosphereProvider />
         <HomeNavbar />
         <main
           id="main-content"
@@ -53,7 +58,7 @@ export default function Home() {
         >
           <HomeHeroSection />
         </main>
-      </HomeAtmosphereProvider>
+      </div>
     </div>
   );
 }

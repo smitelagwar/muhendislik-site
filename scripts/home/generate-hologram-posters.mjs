@@ -57,9 +57,13 @@ async function main() {
     serverHandle = await startLocalServerIfNeeded(3005);
     const baseUrl = serverHandle.baseUrl;
 
+    const launchArgs =
+      process.platform === "win32"
+        ? ["--no-sandbox", "--use-gl=angle", "--use-angle=d3d11", "--ignore-gpu-blocklist"]
+        : ["--no-sandbox", "--enable-webgl"];
     browser = await chromium.launch({
       headless: true,
-      args: ["--no-sandbox", "--enable-webgl", "--use-gl=angle", "--use-angle=swiftshader-webgl"],
+      args: launchArgs,
     });
 
     const manifest = {};

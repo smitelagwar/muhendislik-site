@@ -1,4 +1,5 @@
 ﻿import type { Metadata } from "next";
+import { Suspense } from "react";
 import DepremKategoriHero from "@/components/deprem/DepremKategoriHero";
 import "../../deprem-yonetmelik/deprem.css";
 import DepremStandartKutuphanesi from "@/components/deprem/DepremStandartKutuphanesi";
@@ -63,7 +64,9 @@ export default function DepremYonetmelikPage() {
         <DepremKategoriHero articleCount={depremArticles.length} seriesCount={DEPREM_SERIES.length} />
         <main>
           <DepremStandartKutuphanesi articles={depremArticles} />
-          <DepremYonetmelikHub articles={depremArticles} />
+          <Suspense fallback={null}>
+            <DepremYonetmelikHub articles={depremArticles} />
+          </Suspense>
           <AraclarGrid />
         </main>
       </div>

@@ -1,13 +1,22 @@
 "use client";
 
 import { useEffect, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
-import { Toaster } from "sonner";
 import { GlobalOverlays } from "@/components/global-overlays";
-import { Navbar } from "@/components/navbar";
-import { BelgeAccountProvider } from "@/components/belge-hesap/account-provider";
 import styles from "@/components/hsyncad/immersive-shell.module.css";
+
+const Navbar = dynamic(() => import("@/components/navbar").then((m) => m.Navbar), {
+  ssr: true,
+});
+const BelgeAccountProvider = dynamic(
+  () => import("@/components/belge-hesap/account-provider").then((m) => m.BelgeAccountProvider),
+  { ssr: true },
+);
+const Toaster = dynamic(() => import("sonner").then((m) => m.Toaster), {
+  ssr: false,
+});
 
 /** Layouts persist across navigation; the chrome decision must follow the current route. */
 export function SiteShell({ children, footer }: { children: ReactNode; footer: ReactNode }) {

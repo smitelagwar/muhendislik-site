@@ -15,7 +15,7 @@ import {
  * URL parametrelerini (?subject, ?atmosphere), 1/2/3/T klavye kısayollarını
  * ve kök belge atmosfer veri niteliğini yönetir.
  */
-export function HomeAtmosphereProvider({ children }: { children: ReactNode }) {
+export function HomeAtmosphereProvider({ children }: { children?: ReactNode }) {
   const atmosphere = useHomeAtmosphere();
 
   // İstemci tarafı gezinmeden dönüşte veya ilk açılışta URL parametrelerini uygula
@@ -70,13 +70,5 @@ export function HomeAtmosphereProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  return (
-    <div
-      data-home-atmosphere-root="true"
-      data-home-atmosphere="crimson"
-      className="hp-root flex min-h-[100dvh] flex-col transition-colors duration-500"
-    >
-      {children}
-    </div>
-  );
+  return <>{children ?? null}</>;
 }

@@ -41,12 +41,20 @@ function measureAsset(relNextPath) {
 function parseHomeHtml(htmlPath) {
   const html = fs.readFileSync(htmlPath, "utf8");
   const scripts = [];
+  const noModuleScripts = [];
   const stylesheets = [];
   const fontPreloads = [];
   const preloads = [];
 
-  for (const match of html.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*>/gi)) {
-    scripts.push(match[1]);
+  for (const match of html.matchAll(/<script\b([^>]*)>/gi)) {
+    const attrs = match[1];
+    const src = attrs.match(/src="([^"]+)"/i)?.[1];
+    if (!src) continue;
+    if (/\bnoModule\b/i.test(attrs)) {
+      noModuleScripts.push(src);
+    } else {
+      scripts.push(src);
+    }
   }
   for (const match of html.matchAll(/<link\b([^>]*)>/gi)) {
     const attrs = match[1];
@@ -83,6 +91,7 @@ function parseHomeHtml(htmlPath) {
   return {
     htmlBytes: Buffer.byteLength(html, "utf8"),
     scripts: [...new Set(scripts)],
+    noModuleScripts: [...new Set(noModuleScripts)],
     stylesheets: [...new Set(stylesheets)],
     fontPreloads: [...new Set(fontPreloads)],
     preloads,
@@ -95,7 +104,6 @@ function collectManifestAssets(buildManifest, rscManifest) {
   const jsSet = new Set();
   const cssSet = new Set();
 
-  for (const f of buildManifest.polyfillFiles ?? []) jsSet.add(f);
   for (const f of buildManifest.rootMainFiles ?? []) jsSet.add(f);
 
   const clientModules = rscManifest?.clientModules ?? {};
@@ -158,9 +166,10 @@ function main() {
   const manifestAssets = collectManifestAssets(buildManifest, rscManifest);
 
   const htmlJsList = (htmlInfo?.scripts ?? []).map(measureAsset);
+  const noModuleJsList = (htmlInfo?.noModuleScripts ?? []).map(measureAsset);
   const manifestJsList = manifestAssets.jsFiles.map(measureAsset);
 
-  // İlk yüklemede indirilen gerçek JS: HTML'deki <script src> + manifestte async:false olanlar birleşimi
+  // İlk yüklemede modern tarayıcıların indirdiği gerçek JS (noModule polyfills hariç)
   const initialJsMap = new Map();
   for (const item of [...htmlJsList, ...manifestJsList]) {
     if (!initialJsMap.has(item.path)) initialJsMap.set(item.path, item);
@@ -174,6 +183,8 @@ function main() {
   const totalJsBrotli = initialJs.reduce((acc, x) => acc + x.brotliBytes, 0);
   const htmlJsRaw = htmlJsList.reduce((acc, x) => acc + x.rawBytes, 0);
   const htmlJsBrotli = htmlJsList.reduce((acc, x) => acc + x.brotliBytes, 0);
+  const noModuleRaw = noModuleJsList.reduce((acc, x) => acc + x.rawBytes, 0);
+  const noModuleBrotli = noModuleJsList.reduce((acc, x) => acc + x.brotliBytes, 0);
   const totalCssRaw = cssAssets.reduce((acc, x) => acc + x.rawBytes, 0);
   const totalCssBrotli = cssAssets.reduce((acc, x) => acc + x.brotliBytes, 0);
 
@@ -181,6 +192,7 @@ function main() {
     timestamp: new Date().toISOString(),
     htmlBytes: htmlInfo?.htmlBytes ?? 0,
     scriptTagCount: htmlInfo?.scripts.length ?? 0,
+    noModuleScriptCount: htmlInfo?.noModuleScripts.length ?? 0,
     fontPreloadCount: htmlInfo?.fontPreloads.length ?? 0,
     fontPreloads: htmlInfo?.fontPreloads ?? [],
     cssFileCount: cssAssets.length,
@@ -189,10 +201,13 @@ function main() {
       htmlScriptsBrotliBytes: htmlJsBrotli,
       initialManifestPlusHtmlRawBytes: totalJsRaw,
       initialManifestPlusHtmlBrotliBytes: totalJsBrotli,
+      legacyNoModulePolyfillsRawBytes: noModuleRaw,
+      legacyNoModulePolyfillsBrotliBytes: noModuleBrotli,
       cssRawBytes: totalCssRaw,
       cssBrotliBytes: totalCssBrotli,
     },
     initialJs,
+    legacyNoModulePolyfills: noModuleJsList,
     htmlScripts: htmlJsList.sort((a, b) => b.rawBytes - a.rawBytes),
     cssAssets,
     threeOrHologramInInitialHtml: htmlInfo?.threeChunkMarkers ?? [],
@@ -202,9 +217,12 @@ function main() {
   fs.writeFileSync(OUT_FILE, JSON.stringify(report, null, 2), "utf8");
 
   console.log("=== Anasayfa Paket Ölçümü ===");
-  console.log(`HTML: ${report.htmlBytes} B | <script>: ${report.scriptTagCount} | Font preload: ${report.fontPreloadCount} | CSS dosya: ${report.cssFileCount}`);
-  console.log(`HTML Script Toplamı : ${(htmlJsRaw / 1024).toFixed(1)} KB ham | ${(htmlJsBrotli / 1024).toFixed(1)} KB br`);
+  console.log(`HTML: ${report.htmlBytes} B | <script> (modern): ${report.scriptTagCount} (+${report.noModuleScriptCount} noModule) | Font preload: ${report.fontPreloadCount} | CSS dosya: ${report.cssFileCount}`);
+  console.log(`HTML Script Toplamı      : ${(htmlJsRaw / 1024).toFixed(1)} KB ham | ${(htmlJsBrotli / 1024).toFixed(1)} KB br`);
   console.log(`İlk Yükleme JS (Birleşik): ${(totalJsRaw / 1024).toFixed(1)} KB ham | ${(totalJsBrotli / 1024).toFixed(1)} KB br`);
+  if (noModuleRaw > 0) {
+    console.log(`Eski Tarayıcı (noModule) : ${(noModuleRaw / 1024).toFixed(1)} KB ham | ${(noModuleBrotli / 1024).toFixed(1)} KB br (modern tarayıcı indirmez)`);
+  }
   console.log(`Render-Bloklayan CSS     : ${(totalCssRaw / 1024).toFixed(1)} KB ham | ${(totalCssBrotli / 1024).toFixed(1)} KB br`);
   console.log(`İlk HTML'de Three/Hologram: ${report.threeOrHologramInInitialHtml.length} parça`);
   for (const c of report.cssAssets) {

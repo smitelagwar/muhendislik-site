@@ -13,7 +13,10 @@ import {
 import { DEFAULT_SCATTER_BOOST } from "@/lib/home/hologram-engine";
 
 const LazyHologramCanvas = dynamic(
-  () => import("@/components/home/hologram-canvas").then((mod) => mod.HologramCanvas),
+  () =>
+    import(
+      /* webpackChunkName: "hologram-canvas" */ "@/components/home/hologram-canvas"
+    ).then((mod) => mod.HologramCanvas),
   { ssr: false, loading: () => null },
 );
 
