@@ -259,10 +259,19 @@ html[data-home-atmosphere="alabaster"] [data-testid="global-bottom-nav"] [data-b
   --hp-error-ink: #b91c1c;
 }
 
+body:has(.hp-root),
+body:has(.hp-root) [data-testid="global-bottom-nav"] button {
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
 .hp-root {
   background-color: var(--hp-bg-page);
   color: var(--hp-ink-primary);
   font-family: var(--font-hp-sans, var(--font-sans)), system-ui, -apple-system, sans-serif;
+}
+
+.hp-root :is(h1, h2, h3, h4, h5, h6, button, input, textarea, select) {
+  font-family: inherit;
 }
 
 .hp-font-display {

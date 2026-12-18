@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "../../belgeler/belgeler.css";
 
 /** Token and document details must never be included in link preview metadata. */
 export const metadata: Metadata = {

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { BelgelerOfflineRuntime } from "@/components/belgeler-offline-runtime";
+import "./belgeler.css";
 
 /** Nested metadata: installation is offered only in /belgeler. No layout DOM wrapper. */
 export const metadata: Metadata = {

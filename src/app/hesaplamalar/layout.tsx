@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Calculator, Home, Activity, Sparkles } from "lucide-react";
 import { CalculationsSectionNav } from "@/components/calculations-section-nav";
 import { buildSeoMetadata } from "@/lib/seo";
+import "./hesaplamalar.css";
 
 export const metadata: Metadata = buildSeoMetadata({
   title: "İnşaat Hesaplamaları & Maliyet Portalı",

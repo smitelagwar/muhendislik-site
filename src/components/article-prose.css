@@ -1,0 +1,5 @@
+@import "../app/tailwind-route-base.css";
+@plugin "@tailwindcss/typography";
+@source "./article-client.tsx";
+@source "../app/[slug]";
+@source "../app/rehber";

@@ -92,5 +92,28 @@
 - **Açık riskler:**
   - İlk yüklemedeki `288,8 KB br` JS ve `645,6 KB` ham render-bloklayan CSS Faz 4–5'te bütçe altına (JS ≤ 170 KB br, CSS ≤ 300 KB ham) çekilecektir.
 
+---
+
+## Faz 4 — CSS ve Font Diyeti
+
+- **Yapılanlar:**
+  - **KaTeX & Typography ayrıştırması:** `src/app/globals.css` içinden `@import "katex/dist/katex.min.css";` ve `@plugin "@tailwindcss/typography";` kaldırıldı. KaTeX CSS yalnızca `src/components/dokumantasyon/preview/markdown-viewer.tsx` ve `src/components/regulations/TbdyMarkdown.tsx` bileşenlerine eklendi; `@tailwindcss/typography` yalnızca `src/components/article-prose.css` (ve `article-client.tsx`) rotasına ayrıldı.
+  - **Özellik-özel CSS ve Tailwind `@source` ayrıştırması:** `src/app/globals.css` satır 1223–2517 arasındaki stüdyo/PDF/belgeler/dokümantasyon/orb-glass/hsyncad kuralları taşındı; ortak route tabanı olarak `src/app/tailwind-route-base.css` (`tailwindcss/theme.css reference` + `utilities source(none)` + `tw-animate-css`) oluşturuldu ve aşağıdaki rota CSS'leri + layout importları eklendi:
+    - `/belgeler` & `/b/[token]` (`src/app/belgeler/belgeler.css`), `/dokumantasyon` & `/p/[token]` (`src/app/dokumantasyon/dokumantasyon.css`, `src/components/dokumantasyon/studio/pdf/pdf-studio.css`), `/hesaplamalar` (`hesaplamalar.css`), `/ingilizce` (`ingilizce.css` genişletildi), `/kategori` (`kategori/layout.tsx`, `kategori.css`), `/araclar` (`araclar/layout.tsx`, `araclar.css`), `/kategori/araclar/simulasyonlar` (`simulasyonlar/layout.tsx`, `simulasyonlar.css`), `/kategori/araclar/duzensizlik-simulatoru` (`duzensizlik.css`), `/kategori/araclar/hsyncad` (`hsyncad.css`), `/sanal-tur` & `/3d-kutuphane` (`sanal-tur.css`), `/mevzuat` (`mevzuat/layout.tsx`, `mevzuat.css`), `/deprem-yonetmelik` (`deprem.css`).
+    - `globals.css` üzerinde rota-özel klasörler `@source not` ile dışlandı; `docs` taraması dışı kalan yalnızca kullanılmayan eski `home-hero-section.tsx` / `test.ts` / `ingilizce` dinamik tokenları dışında 0 seçici kaybı sağlandı.
+  - **`home.css` taşınması:** `import "./home.css";` `src/app/layout.tsx`'ten çıkarılıp yalnızca `src/app/page.tsx`'e alındı.
+  - **Font diyeti:** `src/app/page.tsx`'te `Bricolage_Grotesque` sadece kullanılan `weight: ["700"]` ve `Plus_Jakarta_Sans` `weight: ["400", "500"]` (`latin` + `latin-ext` korunarak) ağırlıklarına daraltıldı; `src/app/layout.tsx`'te `plexMono` ve `plexSans` için `preload: false` ayarlandı; `src/app/home.css`'te `body:has(.hp-root)` ve `.hp-root :is(h1..h6, button, input, textarea, select)` kalıtımıyla anasayfa buton/başlıklarında istenmeyen `plexSans` indirmesi önlendi (diğer sayfalarda `bodyFont` hâlâ `plexSans`).
+- **Ölçüm (Faz 3 → Faz 4):**
+  - Render-bloklayan CSS (anasayfa): **645,3 KB ham (67,3 KB br) → 167,7 KB ham (25,9 KB br)** (`-74,0%`, hedef ≤ 200 KB ham; anasayfa CSS'te `.katex` = false, `.prose` = false).
+  - Mobilde indirilen font sayısı: **6 WOFF2 → 4 WOFF2** (`Bricolage` 700 + `Plus Jakarta Sans` 400/500; `plexSans`/`plexMono` = 0; hedef ≤ 4).
+  - Lighthouse Mobil (3 koşu): **100 / 100 / 100** (`FCP: 1206 ms`, `LCP: 1581 ms`, `TBT: 17 ms` medyan, `CLS: 0.0001`).
+  - İstemci gezintisi (`/` → `/hesaplamalar` → `/`): `/hesaplamalar` sayfasında `plexSans` ve `data-homeAtmosphere: null`, dönüşte `crimson` atmosferi ve stilleri eksiksiz korundu; TBDY `bolum-04` üzerinde `.katex` stil sayfasının bağlı olduğu (`tbdyHasKatexCss: true`) doğrulandı.
+  - Doğrulamalar: `tsc --noEmit`, `npm run build`, `npm run check:homepage`, `npm run check:performance` (Heap artışı `-10 MB` kararlı), `theme-consistency.spec.ts`, `responsive-overflow.spec.ts`, `touch-targets.spec.ts`, `modal-dialog-scroll-lock.spec.ts` → ✅ geçti. Targeted `eslint` yeni/temizlenen rota ve layout dosyalarında `0` hata/uyarı.
+- **Bilinen / Önceden Mevcut Açık Riskler (Faz 4 kapsamı dışı):**
+  - `a11y-wcag.spec.ts` (`/kategori/araclar` sayfasındaki `data-testid="open-irregularity-studio-link"` `.bg-cyan-600` üzerinde `#ffffff` kontrastı 3.61:1 — `ToolsWorkbenchShowcase.tsx` içindeki önceden mevcut Tailwind sınıfı).
+  - `belgeler-mobile-studio.spec.ts` (zoom-pill yüksekliği `50 px > 40 px` — `main` dalındaki `belge-studio-paper-menu.tsx` `min-h-11` (`44px`) eklemesinden kalan önceden mevcut uyuşmazlık).
+  - `src/app/p/[token]/page.tsx` ve `src/app/hesaplamalar/layout.tsx` ile `sanal-tur/katil` / `pdfjs-studio` içinde `globals`/eski dosyalardan kalan ESLint uyarıları/hataları.
+
+
 
 

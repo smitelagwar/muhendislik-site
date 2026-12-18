@@ -1,5 +1,6 @@
 ﻿import type { Metadata } from "next";
 import DepremKategoriHero from "@/components/deprem/DepremKategoriHero";
+import "../../deprem-yonetmelik/deprem.css";
 import DepremStandartKutuphanesi from "@/components/deprem/DepremStandartKutuphanesi";
 import DepremYonetmelikHub from "@/components/deprem/deprem-yonetmelik-hub";
 import AraclarGrid from "@/components/deprem/AraclarGrid";

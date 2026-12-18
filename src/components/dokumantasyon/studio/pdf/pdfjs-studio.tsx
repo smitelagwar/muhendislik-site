@@ -6,6 +6,7 @@
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { Loader2, AlertCircle, X } from "lucide-react";
+import "./pdf-studio.css";
 import { cn } from "@/lib/utils";
 import { runPdfCanary } from "@/lib/dokumantasyon/studio/pdf/pdf-canary";
 import { pdfStats } from "@/lib/dokumantasyon/studio/pdf/pdf-debug-stats";

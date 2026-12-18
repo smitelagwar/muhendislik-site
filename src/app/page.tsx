@@ -3,17 +3,18 @@ import { Bricolage_Grotesque, Plus_Jakarta_Sans } from "next/font/google";
 import { HomeStudioClient } from "@/components/home/home-studio-client";
 import { JsonLd } from "@/components/seo/json-ld";
 import { buildCollectionPageSchema, buildHomeMetadata } from "@/lib/seo";
+import "./home.css";
 
 const bricolageDisplay = Bricolage_Grotesque({
   subsets: ["latin", "latin-ext"],
-  weight: ["500", "600", "700"],
+  weight: ["700"],
   variable: "--font-hp-display",
   display: "swap",
 });
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin", "latin-ext"],
-  weight: ["400", "500", "600", "700"],
+  weight: ["400", "500"],
   variable: "--font-hp-sans",
   display: "swap",
 });

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { BelgeAccountProvider } from "@/components/belge-hesap/account-provider";
 import Interior from "./interior";
+import "./sanal-tur.css";
 import rooms from "../../../public/selvi/rooms.json";
 
 export const metadata: Metadata = {

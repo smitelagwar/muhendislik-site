@@ -15,7 +15,6 @@ import {
   resolveSiteUrl,
 } from "@/lib/site-config";
 import "./globals.css";
-import "./home.css";
 
 const plexSans = localFont({
   src: [
@@ -26,6 +25,7 @@ const plexSans = localFont({
   ],
   variable: "--font-sans",
   display: "swap",
+  preload: false,
 });
 
 const plexMono = localFont({
@@ -36,6 +36,7 @@ const plexMono = localFont({
   ],
   variable: "--font-mono",
   display: "swap",
+  preload: false,
 });
 
 export const metadata: Metadata = {

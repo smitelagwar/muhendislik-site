@@ -1,5 +1,6 @@
 import HsynCadWorkbench from "@/components/hsyncad/workbench";
 import { SoftwareApplicationJsonLd } from "@/components/software-application-json-ld";
+import "./hsyncad.css";
 import { buildSeoMetadata } from "@/lib/seo";
 
 const title = "hsynCAD — 2B / 3B Yapı Modelleme ve Metraj";

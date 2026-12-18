@@ -1,4 +1,8 @@
 /* /ingilizce Runmo frosted glass & atmospheric lighting tokens — scoped cleanly to .ingilizce-scope */
+@import "../tailwind-route-base.css";
+@source ".";
+@source "../../components/ingilizce";
+@source "../../lib/ingilizce";
 
 html:has([data-english-studio]),
 body:has([data-english-studio]) {

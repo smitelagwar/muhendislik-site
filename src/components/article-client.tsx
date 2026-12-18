@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { FontSizeControl } from "@/components/font-size-control";
+import "./article-prose.css";
 import { PageContextNavigation } from "@/components/page-context-navigation";
 import { PortalOverlay } from "@/components/portal-overlay";
 import { ScrollProgress } from "@/components/scroll-progress";

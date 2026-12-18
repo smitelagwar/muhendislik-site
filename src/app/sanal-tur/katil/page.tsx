@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import "../sanal-tur.css";
 import {
   BelgeAccountProvider,
   useBelgeAccountOptional,

@@ -1,0 +1,4 @@
+@import "../tailwind-route-base.css";
+@source ".";
+@source "../kategori/deprem-yonetmelik";
+@source "../../components/deprem";

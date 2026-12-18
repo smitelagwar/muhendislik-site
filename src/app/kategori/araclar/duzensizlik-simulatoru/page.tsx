@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { IrregularityStudioShell } from "@/components/duzensizlik-simulatoru/irregularity-studio-shell";
+import "./duzensizlik.css";
 
 export const metadata: Metadata = {
   title: "3B Bina Düzensizliği Simülatörü | TBDY 2018",
