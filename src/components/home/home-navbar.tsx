@@ -4,14 +4,14 @@ import { HomeMobileNavDrawer } from "@/components/home/home-mobile-nav-drawer";
 import { HomeSearchButton } from "@/components/home/home-search-button";
 
 const DESKTOP_NAV_LINKS = [
-  { id: "hesaplamalar", label: "Hesaplamalar", href: "/hesaplamalar" },
-  { id: "araclar", label: "Araçlar", href: "/kategori/araclar" },
-  { id: "mevzuat", label: "Mevzuat", href: "/kategori/deprem-yonetmelik" },
-  { id: "belgeler", label: "Belgeler", href: "/belgeler" },
-  { id: "3d-kutuphane", label: "3D Kütüphane", href: "/3d-kutuphane" },
-  { id: "sanal-tur", label: "Sanal Tur", href: "/sanal-tur" },
-  { id: "ingilizce", label: "İngilizce", href: "/ingilizce" },
-  { id: "dokumantasyon", label: "Dokümantasyon", href: "/dokumantasyon" },
+  { id: "hesaplamalar", label: "Hesaplamalar", href: "/hesaplamalar", prefetch: true },
+  { id: "araclar", label: "Araçlar", href: "/kategori/araclar", prefetch: true },
+  { id: "mevzuat", label: "Mevzuat", href: "/kategori/deprem-yonetmelik", prefetch: true },
+  { id: "belgeler", label: "Belgeler", href: "/belgeler", prefetch: true },
+  { id: "3d-kutuphane", label: "3D Kütüphane", href: "/3d-kutuphane", prefetch: false },
+  { id: "sanal-tur", label: "Sanal Tur", href: "/sanal-tur", prefetch: false },
+  { id: "ingilizce", label: "İngilizce", href: "/ingilizce", prefetch: false },
+  { id: "dokumantasyon", label: "Dokümantasyon", href: "/dokumantasyon", prefetch: false },
 ] as const;
 
 /** Anasayfa üst gezinme çubuğu (Sunucu Bileşeni; arama ve mobil çekmece istemci adacığıdır). */
@@ -27,6 +27,7 @@ export function HomeNavbar() {
         <div data-home-navbar-logo className="shrink-0">
           <Link
             href="/"
+            prefetch={false}
             className="hp-font-display inline-flex items-center text-lg font-bold tracking-tight text-[var(--hp-ink-primary)] transition-colors hover:text-[var(--hp-accent)] whitespace-nowrap"
           >
             İnşa Blog
@@ -39,6 +40,7 @@ export function HomeNavbar() {
             <Link
               key={item.id}
               href={item.href}
+              prefetch={item.prefetch ? undefined : false}
               data-testid="home-desktop-nav-item"
               className="text-sm font-medium text-[var(--hp-ink-secondary)] transition-colors hover:text-[var(--hp-ink-primary)] whitespace-nowrap shrink-0"
             >

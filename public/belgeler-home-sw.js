@@ -16,7 +16,13 @@ self.addEventListener("install",event=>{
 // Do not call clients.claim() from the root-scoped worker. A claim would also
 // steal already-open /belgeler tabs from the narrower, document-specific worker.
 // New homepage navigations are controlled automatically by this registration.
-self.addEventListener("activate",event=>{event.waitUntil(Promise.resolve())});
+self.addEventListener("activate",event=>{
+  event.waitUntil((async()=>{
+    if(self.registration.navigationPreload){
+      try{await self.registration.navigationPreload.enable();}catch{}
+    }
+  })());
+});
 self.addEventListener("fetch",event=>{
   const req=event.request;
   const url=new URL(req.url);
@@ -25,7 +31,11 @@ self.addEventListener("fetch",event=>{
   if(req.headers.has("rsc") || req.headers.has("next-router-prefetch") ||
      req.headers.has("next-router-state-tree"))return;
   event.respondWith((async()=>{
-    try{return await fetch(req)}catch{
+    try{
+      const preloaded=await event.preloadResponse;
+      if(preloaded)return preloaded;
+      return await fetch(req);
+    }catch{
       return await (await caches.open(HOME_CACHE)).match(HOME_FALLBACK) ||
         new Response("Çevrimdışı. Belgeler: /belgeler",{status:503,
           headers:{"Content-Type":"text/plain; charset=utf-8"}});

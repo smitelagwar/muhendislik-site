@@ -145,6 +145,20 @@
   - `npm run check:homepage`, `tsc --noEmit`, `npm run build` ve hedefli `eslint` → ✅ geçti.
 - **Açık riskler:** Yok.
 
+---
+
+## Faz 7 — Service Worker ve Ağ
+
+- **Yapılanlar:**
+  - `public/belgeler-home-sw.js`: Mevcut *"clients.claim() yok"* ve *"yalnız tam `/` navigasyonu"* kuralları korunarak `activate` dinleyicisinde `registration.navigationPreload.enable()` etkinleştirildi ve `fetch` dinleyicisi önce `await event.preloadResponse` yanıtını kullanacak şekilde güncellendi. Çevrimdışı hata yedeği (`/belgeler-home-offline.html`) korundu.
+  - `src/components/home/home-navbar.tsx` & `src/components/bottom-nav.tsx`: Mobil ve masaüstü ilk yüklemede arka plan ağ rekabetini azaltmak için marka logosu (`/`), `BottomNav` içindeki `home`/`dokumantasyon` ve masaüstündeki ağır stüdyo bağlantıları (`3d-kutuphane`, `sanal-tur`, `ingilizce`, `dokumantasyon`) için `prefetch={false}` ayarlandı; birincil CTA/bölüm ön-getirmeleri (`/hesaplamalar`, `/kategori/araclar`, `/kategori/deprem-yonetmelik`, `/belgeler`) korundu.
+- **Ölçüm (Faz 7):**
+  - SW durumu (`localhost:3005`): `scriptURL = .../belgeler-home-sw.js`, `preloadEnabled = true`. İkinci yüklemede `workerStart = 0.9 ms`, `fetchStart = 1.0 ms`, `responseStart = 6.1 ms`. Çevrimdışı yeniden yükleme `"İnternet yok — İnşa Blog Belgeler"` fallback sayfasını sundu.
+  - İlk yükleme `_rsc` prefetch istekleri: Mobilde **20 → 6** (`/kategori/araclar` + `/belgeler`), masaüstünde **20 → 10**.
+  - `npm run check:resilience`, `tsc --noEmit`, `npm run build`, hedefli `eslint` → ✅ geçti.
+- **Açık riskler:** Yok.
+
+
 
 
 

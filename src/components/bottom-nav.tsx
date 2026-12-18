@@ -77,6 +77,7 @@ export function BottomNav() {
               <Link
                 key={item.id}
                 href={item.href}
+                prefetch={item.id === "home" || item.id === "dokumantasyon" ? false : undefined}
                 data-bottom-nav-item={item.id}
                 data-active={isActive ? "true" : "false"}
                 aria-current={isActive ? "page" : undefined}
