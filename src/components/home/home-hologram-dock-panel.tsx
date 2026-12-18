@@ -56,7 +56,8 @@ export function HomeHologramDockPanel() {
     <div
       role="region"
       aria-label="Hologram kontrol çubuğu"
-      className="pointer-events-auto mb-2 flex w-full max-w-[360px] flex-col gap-2.5 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-bg-dock)] p-2.5 shadow-2xl backdrop-blur-md lg:mb-2 lg:w-auto lg:max-w-none lg:flex-row lg:flex-wrap lg:items-center lg:justify-center lg:gap-3 lg:rounded-lg lg:px-3.5 lg:py-2"
+      data-testid="hologram-control-panel"
+      className="pointer-events-auto mb-2 flex w-full max-w-[360px] flex-col gap-2.5 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-bg-dock)] p-2.5 shadow-2xl lg:mb-2 lg:w-auto lg:max-w-none lg:flex-row lg:flex-wrap lg:items-center lg:justify-center lg:gap-3 lg:rounded-lg lg:px-3.5 lg:py-2 lg:backdrop-blur-md"
     >
       {/* Model seçici: Yapı · Filozof · Sultanahmet Camii */}
       <div

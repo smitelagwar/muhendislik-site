@@ -20,7 +20,7 @@ export function HomeNavbar() {
     <header
       data-site-header
       data-home-atmosphere="crimson"
-      className="sticky top-0 z-40 border-b border-[var(--hp-border-subtle)] bg-[var(--hp-bg-nav)] backdrop-blur-md transition-colors duration-500"
+      className="sticky top-0 z-40 border-b border-[var(--hp-border-subtle)] bg-[var(--hp-bg-nav)] lg:backdrop-blur-md transition-colors duration-500"
     >
       <div className="mx-auto flex max-w-[1380px] items-center justify-between gap-3 px-4 py-3 sm:gap-6 sm:px-6 sm:py-4 lg:px-10">
         {/* Bölge 1: Tek metin marka logosu */}

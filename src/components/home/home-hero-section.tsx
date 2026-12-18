@@ -15,33 +15,15 @@ export function HomeHeroSection() {
       data-testid="home-hero"
       data-stage-light="on"
       aria-label="Mühendislik hologram tanıtım alanı"
-      className="relative isolate flex min-h-0 w-full flex-1 flex-col overflow-hidden border-b border-[var(--hp-border-subtle)] bg-[var(--hp-bg-page)] transition-colors duration-500"
+      className="hp-hero-surface relative isolate flex min-h-0 w-full flex-1 flex-col overflow-hidden border-b border-[var(--hp-border-subtle)] transition-colors duration-500"
     >
       <h1 className="sr-only">İnşa Blog — Mühendislik ve Mimarlık Çalışma Alanı</h1>
 
-      {/* Temel tema derinlik gradyanı */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 transition-opacity duration-500"
-        style={{ background: "var(--hp-hero-radial)" }}
-      />
-
-      {/* Açılıp kapatılabilir müze sahne ışığı ve mimari pavyon arka planı */}
+      {/* Açılıp kapatılabilir müze sahne ışığı ve mimari pavyon arka planı (tek birleşik katman) */}
       <div
         aria-hidden="true"
         className="hp-hero-stage-layers pointer-events-none absolute inset-0 transition-opacity duration-500"
       >
-        <div className="hp-architectural-grid-hero absolute inset-0 opacity-90" />
-
-        {/* Büstün üzerine inen müze spot ışığı konisi */}
-        <div className="absolute inset-0" style={{ background: "var(--hp-hero-stage-beam)" }} />
-
-        {/* Omuz ve gövde arkasında heykelsi ışık halesi */}
-        <div className="absolute inset-0" style={{ background: "var(--hp-hero-stage-rim)" }} />
-
-        {/* Alt kaide yansıması */}
-        <div className="absolute inset-0" style={{ background: "var(--hp-hero-stage-floor)" }} />
-
         {/* Eşmerkezli mimari pavyon halkaları (mobilde orantılı ölçek) */}
         <div
           className="absolute left-1/2 top-[58%] h-[340px] w-[340px] -translate-x-1/2 -translate-y-1/2 rounded-full border sm:top-[56%] sm:h-[680px] sm:w-[680px]"
@@ -51,9 +33,6 @@ export function HomeHeroSection() {
           className="absolute left-1/2 top-[56%] hidden h-[940px] w-[940px] -translate-x-1/2 -translate-y-1/2 rounded-full border sm:block"
           style={{ borderColor: "var(--hp-hero-stage-ring)", opacity: 0.55 }}
         />
-
-        {/* Müze köşe vinyeti */}
-        <div className="absolute inset-0" style={{ background: "var(--hp-hero-vignette)" }} />
       </div>
 
       {/* Temiz galeri sahnesi: üstte komut arama çubuğu, tam sahnede WebGL hologram */}

@@ -28,7 +28,7 @@ export function HomeHologramDock() {
         }
         aria-expanded={dockExpanded}
         data-testid="hologram-dock-toggle"
-        className="pointer-events-auto inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[var(--hp-border-subtle)] bg-[var(--hp-bg-dock)] px-3.5 py-1.5 text-[11px] font-medium text-[var(--hp-ink-secondary)] shadow-lg backdrop-blur-md transition-colors hover:border-[var(--hp-accent-border)] hover:text-[var(--hp-ink-primary)] cursor-pointer lg:min-h-0 lg:px-3 lg:py-1"
+        className="pointer-events-auto inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[var(--hp-border-subtle)] bg-[var(--hp-bg-dock)] px-3.5 py-1.5 text-[11px] font-medium text-[var(--hp-ink-secondary)] shadow-lg lg:backdrop-blur-md transition-colors hover:border-[var(--hp-accent-border)] hover:text-[var(--hp-ink-primary)] cursor-pointer lg:min-h-0 lg:px-3 lg:py-1"
       >
         {dockExpanded ? (
           <>

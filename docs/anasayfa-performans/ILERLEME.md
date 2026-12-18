@@ -132,6 +132,20 @@
 - **Açık riskler:**
   - Birleşik ilk yükleme JS (`218,8 KB br`) içindeki ~180 KB br kısım `main` kök layout + framework/polyfill chunk'larından (`3794`, `4bd1b696`, `polyfills`, `app/layout`) gelmektedir; anasayfaya özel chunk zaten `4,6 KB br`'dir. Kök layout'a (`layout.tsx`) dokunulmadığı için `170 KB br` bütçesi bu kalıtım üzerinden raporlanacaktır.
 
+---
+
+## Faz 6 — Kompozisyon ve Boyama
+
+- **Yapılanlar:**
+  - `src/components/home/home-hero-section.tsx` & `src/app/home.css`: Ayrı 6 tam ekran arka plan `absolute inset-0` katmanı (radial, grid, spot konisi, omuz halesi, alt kaide, vinyet) `.hp-hero-surface` ve tek bir `.hp-hero-stage-layers` çoklu `background-image` elemanında birleştirildi. Sahne ışığı anahtarı (`[data-stage-light="off"]`) yalnızca bu tek katmanın opaklığını değiştirmektedir.
+  - `src/app/home.css`, `home-navbar.tsx`, `home-hologram-dock.tsx`, `home-hologram-dock-panel.tsx`, `src/components/bottom-nav.tsx`: `@media (pointer: coarse), (max-width: 1023px)` ve dokunmatik cihazlar için üst navbar, mobil alt gezinme çubuğu, dock düğmesi ve dock panelinde `backdrop-filter: none` uygulanıp arka plan opaklıkları %97–98 düzeyine yükseltildi (`lg:` masaüstü blur korundu). `home-hero-visual.tsx` tuval kabında `contain: strict` aktif tutuldu.
+- **Ölçüm (Faz 5 → Faz 6):**
+  - 6 senaryo (3 atmosfer × sahne ışığı açık/kapalı) `1440×900` piksel farkı: `crimson-on` **%0,576**, `crimson-off` **%0,429**, `obsidian-on` **%0,209**, `obsidian-off` **%0,093**, `alabaster-on` **%2,394** (tekil grid maskeleme farkı), `alabaster-off` **%0,075**.
+  - Mobil (`390×844`): tüm `backdrop-filter` değerleri `"none"`; hero içi arka plan katman elemanları yalnızca 2 halka `div`'i ve 1 `.hp-hero-stage-layers` katmanına indi.
+  - `npm run check:homepage`, `tsc --noEmit`, `npm run build` ve hedefli `eslint` → ✅ geçti.
+- **Açık riskler:** Yok.
+
+
 
 
 
