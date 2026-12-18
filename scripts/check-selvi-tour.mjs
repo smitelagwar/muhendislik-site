@@ -165,3 +165,31 @@ test("The normal tour exposes the original shell and keeps the wet-room ceilings
     assert.ok(current.bytes.length > 0 && current.bytes.equals(original.bytes), name);
   }
 });
+
+test("Construction mesh includes only known surfaces and all 113 beam identifiers", () => {
+  const spans = JSON.parse(readFileSync(new URL("../src/app/sanal-tur/santiye/beams.json", import.meta.url)));
+  const bytes = gunzipSync(read("../selvi-santiye/kat.bin"));
+  const mesh = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4);
+  const kinds = new Set();
+  const beams = new Set();
+  assert.equal(mesh.length % 18, 0);
+  assert.ok(mesh.every(Number.isFinite));
+  for (let i = 0; i < mesh.length; i += 18) {
+    const kind = mesh[i + 5];
+    kinds.add(kind);
+    for (let j = i; j < i + 18; j += 6) {
+      assert.equal(mesh[j + 5], kind);
+      for (const t of [mesh[j + 3], mesh[j + 4]]) assert.ok(t >= 0 && t <= 1);
+    }
+    if (kind !== 5) continue;
+    const x = (mesh[i] + mesh[i + 6] + mesh[i + 12]) / 3;
+    const y = (mesh[i + 1] + mesh[i + 7] + mesh[i + 13]) / 3;
+    const matches = spans.filter(([, a, b, c, d]) =>
+      x >= a - 0.001 && x <= c + 0.001 && y >= b - 0.001 && y <= d + 0.001);
+    assert.ok(matches.length, "Unidentified beam at " + x + ", " + y);
+    for (const [name] of matches) beams.add(name);
+  }
+  assert.deepEqual([...kinds].sort(), [0,1,2,3,4,5,6,7,8]);
+  assert.equal(beams.size, 113);
+  assert.deepEqual(beams, new Set(spans.map(([name]) => name)));
+});

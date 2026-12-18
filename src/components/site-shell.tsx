@@ -63,7 +63,7 @@ export function SiteShell({ children, footer }: { children: ReactNode; footer: R
     );
   }
 
-  if (pathname === "/3d-kutuphane" || pathname === "/sanal-tur" || pathname.startsWith("/b/")) {
+  if (pathname === "/3d-kutuphane" || pathname === "/sanal-tur" || pathname.startsWith("/sanal-tur/") || pathname.startsWith("/b/")) {
     return <main id="main-content" tabIndex={-1} className="min-h-screen focus:outline-none">{children}</main>;
   }
 

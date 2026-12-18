@@ -1,13 +1,11 @@
 import type { Metadata } from "next";
 import { BelgeAccountProvider } from "@/components/belge-hesap/account-provider";
-import Interior from "./interior";
-import "./sanal-tur.css";
-import rooms from "../../../public/selvi/rooms.json";
+import { SahneCatalog } from "./sahne/sahne-catalog";
 
 export const metadata: Metadata = {
-  title: "Mustafa Selvi | 3B Sanal Tur",
+  title: "Mustafa Selvi | Sanal Tur",
   description:
-    "Mustafa Selvi projesinin ikinci katındaki altı daireyi kat planından seçin ve odalarda serbestçe yürüyün.",
+    "Mustafa Selvi projesinin ikinci katındaki altı daireyi kat planından seçin, orijinali gezin, kendi düzeninizi oluşturun veya canlı tura katılın.",
   alternates: { canonical: "/sanal-tur" },
   openGraph: {
     title: "Mustafa Selvi · Sanal Tur",
@@ -15,6 +13,10 @@ export const metadata: Metadata = {
   },
 };
 
-export default function TourPage() {
-  return <BelgeAccountProvider><Interior rooms={rooms} /></BelgeAccountProvider>;
+export default function TourCatalogPage() {
+  return (
+    <BelgeAccountProvider>
+      <SahneCatalog />
+    </BelgeAccountProvider>
+  );
 }

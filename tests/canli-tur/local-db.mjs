@@ -18,6 +18,11 @@ const db = new PGlite();
 const sql = (file) => readFileSync(file, "utf8");
 await db.exec(sql("db/migrations/010_belge_hesap.sql"));
 await db.exec(sql("db/migrations/012_selvi_layout.sql"));
+const versions = sql("scripts/prepare-belge-account.mjs")
+  .match(/DO \$versions\$[\s\S]*?END \$versions\$/)[0]
+  .replace("${versions}", () => sql("db/migrations/014_selvi_layout_versions.sql"));
+await db.exec(versions);
+await db.exec(versions);
 const migration = sql("scripts/prepare-belge-account.mjs")
   .match(/DO \$tour_install\$[\s\S]*?END \$tour_install\$/)[0]
   .replace("${migration}", () => sql("db/migrations/013_canli_tur.sql"));

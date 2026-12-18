@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -19,11 +19,26 @@ import {
   X,
 } from "lucide-react";
 import type { Room, Pose, Tour } from "./tour";
+import type { Layout } from "./layout-data";
 import { useBelgeAccountOptional } from "@/components/belge-hesap/account-provider";
-import { EditorBar } from "./editor-bar";
+import {
+  readSahneSettings,
+  writeRememberedRoom,
+} from "@/lib/sanal-tur/settings";
+import { EditorBar, type TourMode } from "./editor-bar";
 import styles from "./tour.module.css";
 
 type Panel = "plan" | "help" | "gallery" | null;
+
+type VersionSnapshot = {
+  id: string;
+  name: string;
+  kind: "named" | "recovery";
+  lastRoomId: number | null;
+  changeCount: number;
+  layout: Layout;
+};
+
 const gallery = [
   ["Salon", "Salon"],
   ["Kiler", "Kiler ve çamaşır bölümü"],
@@ -161,28 +176,68 @@ function Floor({
   );
 }
 
-export default function Interior({ rooms }: { rooms: Room[] }) {
-  const first = rooms.find((r) => r.unit === 10 && r.label === "Salon")!;
-  const [room, setRoom] = useState(first),
-    [unit, setUnit] = useState(10);
-  const [panel, setPanel] = useState<Panel>(null),
-    [image, setImage] = useState(0);
-  const [busy, setBusy] = useState(true),
-    [failed, setFailed] = useState(false),
-    [night, setNight] = useState(false);
+export default function Interior({
+  rooms,
+  initialRoomId,
+  mode = "personal",
+  versionId,
+  initialCompare = false,
+  initialNight = false,
+  initialShowHint = true,
+  returnHref = "/sanal-tur",
+  projectTitle = "Mustafa Selvi",
+  projectFloor = "02. KAT",
+}: {
+  rooms: Room[];
+  initialRoomId?: number;
+  mode?: TourMode;
+  versionId?: string;
+  initialCompare?: boolean;
+  initialNight?: boolean;
+  initialShowHint?: boolean;
+  returnHref?: string;
+  projectTitle?: string;
+  projectFloor?: string;
+}) {
+  const first = useMemo(
+    () =>
+      (initialRoomId ? rooms.find((r) => r.id === initialRoomId) : undefined) ??
+      rooms.find((r) => r.unit === 10 && r.label === "Salon") ??
+      rooms[0],
+    [initialRoomId, rooms],
+  );
+
+  const [activeMode, setActiveMode] = useState<TourMode>(mode);
+  const [compareOriginal, setCompareOriginal] = useState(initialCompare);
+  const [versionMeta, setVersionMeta] = useState<VersionSnapshot | null>(null);
+  const [versionError, setVersionError] = useState<string | null>(null);
+  const [restoreOpen, setRestoreOpen] = useState(false);
+  const [restoreBusy, setRestoreBusy] = useState(false);
+  const [restoreErr, setRestoreErr] = useState<string | null>(null);
+  const [editorModalOpen, setEditorModalOpen] = useState(false);
+
+  const [room, setRoom] = useState(first);
+  const [unit, setUnit] = useState(first.unit);
+  const [panel, setPanel] = useState<Panel>(null);
+  const [image, setImage] = useState(0);
+  const [busy, setBusy] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [night, setNight] = useState(false);
   const [app, setApp] = useState<Tour | null>(null);
   const [editing, setEditing] = useState(false);
   const account = useBelgeAccountOptional()!;
   const [grid, setGrid] = useState<Uint8Array>();
   const [locked, setLocked] = useState(false);
   const [fallback, setFallback] = useState(false);
-  const [hint, setHint] = useState(true);
+  const [hint, setHint] = useState(initialShowHint);
   const canvas = useRef<HTMLCanvasElement>(null),
     marker = useRef<HTMLSpanElement>(null),
     tour = useRef<Tour | null>(null),
     stick = useRef<HTMLSpanElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const panelRef = useRef<Panel>(null);
+  const initialNightApplied = useRef(false);
+
   useEffect(() => {
     const abort = new AbortController();
     const pose = (p: Pose) => {
@@ -229,7 +284,7 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
     import("./tour")
       .then(async ({ createTour }) => {
         if (abort.signal.aborted) return;
-        const app = await createTour(
+        const instance = await createTour(
           view,
           rooms,
           first,
@@ -244,9 +299,13 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
           error,
         );
         if (abort.signal.aborted) return;
-        tour.current = app;
-        setApp(app);
-        app.pause(!!panelRef.current);
+        tour.current = instance;
+        if (initialNight && !initialNightApplied.current) {
+          initialNightApplied.current = true;
+          setNight(instance.toggle());
+        }
+        setApp(instance);
+        instance.pause(!!panelRef.current);
         pose(first);
       })
       .catch(error);
@@ -254,20 +313,133 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
       abort.abort();
       tour.current = null;
     };
-  }, [first, rooms]);
+  }, [first, rooms, initialNight]);
+
+  // Load read-only version snapshot in version mode (ZERO writes)
+  useEffect(() => {
+    if (activeMode !== "version" || !versionId) return;
+    if (account.status === "loading" || !account.user?.id) return;
+    let cancelled = false;
+    fetch(`/api/sanal-tur/surumler/${encodeURIComponent(versionId)}`, {
+      cache: "no-store",
+    })
+      .then((r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        return r.json();
+      })
+      .then((json: VersionSnapshot) => {
+        if (!cancelled) {
+          setVersionError(null);
+          setVersionMeta(json);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setVersionError("Kayıtlı sürüm bulunamadı veya bu hesaba ait değil.");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMode, versionId, account.status, account.user?.id]);
+
+  const effectiveVersionError =
+    activeMode === "version" &&
+    account.status !== "loading" &&
+    !account.user?.id
+      ? "Kayıtlı sürümü görmek için hesabınızla giriş yapın."
+      : versionError;
+
+  // Apply read-only version layout or original {} on same camera
+  useEffect(() => {
+    if (!app || activeMode !== "version" || !versionMeta) return;
+    app.editor.enable(false);
+    app.editor.load(compareOriginal ? {} : versionMeta.layout, () => {});
+    app.redraw();
+  }, [app, activeMode, versionMeta, compareOriginal]);
+
+  // Persist remembered room (for catalog only, never auto-starts 3D) and touch-room in personal mode
+  useEffect(() => {
+    if (busy) return;
+    if (readSahneSettings().rememberLastRoom) {
+      writeRememberedRoom("mustafa-selvi", room.id);
+    }
+    if (activeMode === "personal" && account.user?.id) {
+      fetch("/api/sanal-tur/surumler", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "touch-room",
+          projectId: "mustafa-selvi",
+          lastRoomId: room.id,
+        }),
+      }).catch(() => {});
+    }
+  }, [room.id, busy, activeMode, account.user?.id]);
+
   useEffect(() => {
     if (busy) return;
     const timer = setTimeout(() => setHint(false), 6500);
     return () => clearTimeout(timer);
   }, [busy, hint, fallback]);
+
   useEffect(() => {
     panelRef.current = panel;
-    app?.pause(!!panel || account.dialogOpen);
+    app?.pause(!!panel || account.dialogOpen || restoreOpen || editorModalOpen);
     const modal = dialog.current!;
     if (panel) {
       if (!modal.open) modal.showModal();
     } else modal.close();
-  }, [panel, app, account.dialogOpen]);
+  }, [panel, app, account.dialogOpen, restoreOpen, editorModalOpen]);
+
+  const appRedraw = useCallback(() => {
+    tour.current?.redraw();
+  }, []);
+
+  async function handleConfirmVersionRestore() {
+    if (!versionMeta || !account.user?.id) return;
+    setRestoreBusy(true);
+    setRestoreErr(null);
+    try {
+      const curRes = await fetch("/api/sanal-tur", { cache: "no-store" });
+      if (!curRes.ok) throw new Error("Güncel sürüm bilgisi alınamadı.");
+      const curJson = (await curRes.json()) as { version: number };
+      const res = await fetch("/api/sanal-tur/surumler", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "restore",
+          projectId: "mustafa-selvi",
+          source: "version",
+          versionId: versionMeta.id,
+          expectedVersion: curJson.version,
+          lastRoomId: room.id,
+        }),
+      });
+      if (res.status === 409) {
+        setRestoreErr(
+          "Güncel düzeniniz başka bir yerde değişmiş. Lütfen tekrar deneyin.",
+        );
+        return;
+      }
+      if (!res.ok) throw new Error("Geri yükleme tamamlanamadı.");
+      try {
+        window.localStorage.removeItem("selvi.v1." + account.user.id);
+      } catch {
+        // ignore
+      }
+      setRestoreOpen(false);
+      setCompareOriginal(false);
+      setActiveMode("personal");
+    } catch (e) {
+      setRestoreErr(
+        e instanceof Error ? e.message : "Sürümden devam edilemedi.",
+      );
+    } finally {
+      setRestoreBusy(false);
+    }
+  }
+
   function choose(next: Room) {
     setPanel(null);
     setHint(false);
@@ -340,6 +512,7 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
   };
   const photo = (d: number) =>
     setImage((i) => (i + d + gallery.length) % gallery.length);
+
   return (
     <div
       className={styles.studio}
@@ -380,16 +553,18 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
       )}
       <header className={styles.header}>
         <div className={styles.brand}>
-          <Link href="/" aria-label="Ana sayfaya dön">
+          <Link prefetch={false} href={returnHref} aria-label="Kataloğa dön">
             <ArrowLeft />
           </Link>
           <div>
-            <small>02. KAT &nbsp; / &nbsp; SANAL TUR</small>
-            <h1>Mustafa Selvi</h1>
+            <small>{projectFloor} &nbsp; / &nbsp; SANAL TUR</small>
+            <h1>{projectTitle}</h1>
           </div>
         </div>
         <div className={styles.actions}>
-          <Link prefetch={false} href="/sanal-tur/canli" target="_blank">Canlı Tur</Link>
+          <Link prefetch={false} href="/sanal-tur?sekme=gorusmelerim">
+            Canlı Tur
+          </Link>
           <button
             aria-label={night ? "Gündüz" : "Akşam"}
             title={night ? "Gündüz" : "Akşam"}
@@ -427,7 +602,155 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
           </button>
         </div>
       </header>
-      {app && <EditorBar unit={room.unit} grid={grid} fps={app.captureMouse} locked={locked} editor={app.editor} editing={editing} setEditing={setEditing} plan={() => setPanel("plan")} />}
+
+      {/* Mode & Same-Camera Comparison Banner */}
+      {!busy && !failed && !locked && !editing && (
+        <>
+          {activeMode === "original" && (
+            <div className={styles.modeBanner} role="status">
+              <strong>Orijinal görünüm</strong>
+              <span>Salt okunur · Kişisel kaydınız etkilenmez</span>
+            </div>
+          )}
+
+          {activeMode === "personal" && compareOriginal && (
+            <div className={styles.modeBanner} role="status">
+              <strong>Karşılaştırma</strong>
+              <button
+                type="button"
+                className={`${styles.modeBtn} ${styles.modeBtnActive}`}
+                onClick={() => setCompareOriginal(true)}
+              >
+                Orijinal
+              </button>
+              <button
+                type="button"
+                className={styles.modeBtn}
+                onClick={() => setCompareOriginal(false)}
+              >
+                Güncel düzenim
+              </button>
+            </div>
+          )}
+
+          {activeMode === "version" && (
+            <div className={styles.modeBanner} role="status">
+              {effectiveVersionError ? (
+                <>
+                  <span>{effectiveVersionError}</span>
+                  {!account.user?.id && (
+                    <button
+                      type="button"
+                      className={`${styles.modeBtn} ${styles.modeBtnActive}`}
+                      onClick={() => account.openDialog()}
+                    >
+                      Giriş yap
+                    </button>
+                  )}
+                </>
+              ) : versionMeta ? (
+                <>
+                  <strong>{versionMeta.name}</strong>
+                  <button
+                    type="button"
+                    className={`${styles.modeBtn} ${compareOriginal ? styles.modeBtnActive : ""}`}
+                    onClick={() => setCompareOriginal(true)}
+                  >
+                    Orijinal
+                  </button>
+                  <button
+                    type="button"
+                    className={`${styles.modeBtn} ${!compareOriginal ? styles.modeBtnActive : ""}`}
+                    onClick={() => setCompareOriginal(false)}
+                  >
+                    Seçilen sürüm
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.modeBtn}
+                    onClick={() => {
+                      setRestoreErr(null);
+                      setRestoreOpen(true);
+                    }}
+                  >
+                    Bu sürümden devam et
+                  </button>
+                </>
+              ) : (
+                <span>Sürüm yükleniyor…</span>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      {restoreOpen && versionMeta && (
+        <div
+          className={styles.versionModalBackdrop}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !restoreBusy) {
+              setRestoreOpen(false);
+            }
+          }}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="restore-version-title"
+            className={styles.versionModal}
+          >
+            <h3 id="restore-version-title">
+              “{versionMeta.name}” sürümünden devam edilsin mi?
+            </h3>
+            <p>
+              Bu sürüm güncel kişisel düzeniniz olacak. Mevcut düzeniniz
+              otomatik olarak kurtarma kopyası şeklinde saklanacaktır.
+            </p>
+            {restoreErr && <p style={{ color: "#fca5a5" }}>{restoreErr}</p>}
+            <div className={styles.versionModalActions}>
+              <button
+                type="button"
+                className={styles.versionModalSecondary}
+                disabled={restoreBusy}
+                onClick={() => setRestoreOpen(false)}
+              >
+                Vazgeç
+              </button>
+              <button
+                type="button"
+                className={styles.versionModalPrimary}
+                disabled={restoreBusy}
+                onClick={() => void handleConfirmVersionRestore()}
+              >
+                {restoreBusy ? "Geri yükleniyor…" : "Onayla ve düzenle"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {app && (
+        <EditorBar
+          unit={room.unit}
+          grid={grid}
+          fps={app.captureMouse}
+          locked={locked}
+          editor={app.editor}
+          editing={editing}
+          setEditing={setEditing}
+          plan={() => setPanel("plan")}
+          mode={activeMode}
+          currentRoomId={room.id}
+          compareOriginal={compareOriginal}
+          onToggleCompare={() => setCompareOriginal((v) => !v)}
+          onSwitchToPersonal={() => {
+            setCompareOriginal(false);
+            setActiveMode("personal");
+          }}
+          onModalChange={setEditorModalOpen}
+          appRedraw={appRedraw}
+        />
+      )}
       {!failed && !busy && (
         <>
           <button
@@ -560,7 +883,11 @@ export default function Interior({ rooms }: { rooms: Room[] }) {
             <>
               <small>MUSTAFA SELVİ &nbsp; / &nbsp; 02</small>
               <h2>Kat planı</h2>
-              <p>{app?.editor.carrying?"Aynı dairede oda seçerek eşyayı yanında götür. Başka daireye geçmek taşımayı iptal eder.":"Plandan bir odaya dokunun veya listeden seçim yapın."}</p>
+              <p>
+                {app?.editor.carrying
+                  ? "Aynı dairede oda seçerek eşyayı yanında götür. Başka daireye geçmek taşımayı iptal eder."
+                  : "Plandan bir odaya dokunun veya listeden seçim yapın."}
+              </p>
               <div className={styles.planGrid}>
                 <Floor
                   grid={grid}

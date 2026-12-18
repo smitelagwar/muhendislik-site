@@ -1,0 +1,18 @@
+Mustafa Selvi · 2. kat · Şantiye turu
+
+Geometri, mevcut Selvi modelinden ve proje bilgi bankasındaki 04 numaralı kiriş tablosundan alınmıştır.
+20 cm duvarlarda bims, 10 cm duvarlarda tuğla, 40 cm yüksekliğindeki balkon parapetlerinde mimari tuğla notu esas alındı.
+Derz, doku, lento görünümü, açıklıklardan gelen gün ışığı ve çevre görsel amaçlıdır.
+Asansör ve merdiven boşluklarının bu kat dışında kalan devamı temsilidir.
+
+Poly Haven · CC0 · https://polyhaven.com/license
+2K renk ve OpenGL normal haritalarından WebP türevleri
+beton / beton-n    https://polyhaven.com/a/concrete_wall_009
+zemin / zemin-n    https://polyhaven.com/a/concrete_floor
+bims / bims-n      https://polyhaven.com/a/granular_concrete
+kil / kil-n        https://polyhaven.com/a/clay_plaster
+
+Bims ve tuğla örgüsü, taranmış yüzeyler üzerine metre ölçeğinde oluşturulmuştur.
+Blok biçimi ve oranları için görsel başvuru
+https://www.emirasaf.com.tr/urun/bims-blok-pomza-duvar
+https://ulku.com.tr/standart-tugla/

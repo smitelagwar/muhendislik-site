@@ -1,6 +1,10 @@
+"use client";
+
 import { useEffect, useRef, useState } from "react";
 import {
+  BookmarkPlus,
   Check,
+  Columns2,
   Copy,
   Trash2,
   LibraryBig,
@@ -17,12 +21,20 @@ import {
 } from "lucide-react";
 import { useBelgeAccountOptional } from "@/components/belge-hesap/account-provider";
 import type { Tour } from "./tour";
-import { canPark, isCopy, kitchenItem, parentOf } from "./layout-data";
+import {
+  canPark,
+  isCopy,
+  kitchenItem,
+  parentOf,
+  type Layout,
+} from "./layout-data";
 import rooms from "../../../public/selvi/rooms.json";
 import { Library } from "./library";
 import type { Selection } from "./editor";
 import { connect, type Status } from "./storage";
 import styles from "./tour.module.css";
+
+export type TourMode = "original" | "personal" | "version";
 
 const labels = {
   loading: "Açılıyor…",
@@ -32,6 +44,7 @@ const labels = {
   offline: "Kayıt bekliyor · Tekrar dene",
   conflict: "Kayıt uyuşmuyor · Yenile",
 };
+
 export function EditorBar({
   editor,
   fps,
@@ -41,6 +54,13 @@ export function EditorBar({
   editing,
   setEditing,
   plan,
+  mode = "personal",
+  currentRoomId,
+  compareOriginal = false,
+  onToggleCompare,
+  onSwitchToPersonal,
+  onModalChange,
+  appRedraw,
 }: {
   unit: number;
   grid?: Uint8Array;
@@ -50,27 +70,93 @@ export function EditorBar({
   editing: boolean;
   setEditing: (on: boolean) => void;
   plan: () => void;
+  mode?: TourMode;
+  currentRoomId?: number;
+  compareOriginal?: boolean;
+  onToggleCompare?: () => void;
+  onSwitchToPersonal?: () => void;
+  onModalChange?: (open: boolean) => void;
+  appRedraw?: () => void;
 }) {
-  const account = useBelgeAccountOptional()!,
-    owner = account.user?.id;
+  const account = useBelgeAccountOptional()!;
+  const owner = account.user?.id;
   const [status, setStatus] = useState<Status>("loading");
   const [view, setView] = useState<Selection>();
-  const link = useRef<ReturnType<typeof connect> | null>(null),
-    requested = useRef(false);
+  const link = useRef<ReturnType<typeof connect> | null>(null);
+  const requested = useRef(false);
+
+  // Track latest personal layout & save callback for safe read-only compare and named snapshots
+  const latestLayoutRef = useRef<Layout>({});
+  const latestSaveRef = useRef<(next: Layout) => void>(() => {});
+  const compareRef = useRef(compareOriginal);
+  const connectedRef = useRef(false);
+
+  // Save named version modal state
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
+  const [versionName, setVersionName] = useState("");
+  const [saveBusy, setSaveBusy] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<{
+    kind: "ok" | "err";
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    onModalChange?.(saveDialogOpen);
+  }, [saveDialogOpen, onModalChange]);
+
+  useEffect(() => {
+    compareRef.current = compareOriginal;
+    if (mode !== "personal" || !connectedRef.current) return;
+    if (compareOriginal) {
+      setEditing(false);
+      editor.enable(false);
+      editor.load({}, () => {});
+      appRedraw?.();
+    } else {
+      editor.load(latestLayoutRef.current, latestSaveRef.current);
+      appRedraw?.();
+    }
+  }, [compareOriginal, editor, mode, setEditing, appRedraw]);
+
   useEffect(() => editor.subscribe(setView), [editor]);
+
+  // Connect to storage ONLY in personal mode when signed in.
+  // Original and version modes strictly NEVER call connect() or PUT /api/sanal-tur.
   useEffect(() => {
     editor.enable(false);
     setEditing(false);
-    if (!owner) return;
-    const connection = connect(editor, owner, setStatus);
+    connectedRef.current = false;
+    if (mode !== "personal" || !owner) return;
+
+    const proxyEditor: Tour["editor"] = {
+      ...editor,
+      load(next: Layout, fn: (updated: Layout) => void) {
+        latestLayoutRef.current = next;
+        const wrappedSave = (updated: Layout) => {
+          latestLayoutRef.current = updated;
+          fn(updated);
+        };
+        latestSaveRef.current = wrappedSave;
+        connectedRef.current = true;
+        if (!compareRef.current) {
+          editor.load(next, wrappedSave);
+          appRedraw?.();
+        }
+      },
+    };
+
+    const connection = connect(proxyEditor, owner, setStatus);
     link.current = connection;
     return () => {
+      connectedRef.current = false;
       connection.close();
       link.current = null;
     };
-  }, [editor, owner, setEditing]);
+  }, [editor, mode, owner, setEditing, appRedraw]);
+
   useEffect(() => {
     if (
+      mode === "personal" &&
       requested.current &&
       owner &&
       status !== "loading" &&
@@ -79,57 +165,246 @@ export function EditorBar({
       requested.current = false;
       setEditing(true);
     }
-  }, [owner, status, setEditing]);
+  }, [mode, owner, status, setEditing]);
+
   useEffect(() => {
-    editor.enable(editing);
-  }, [editing, editor]);
-  const p = view?.piece,
-    wall = p?.mode === "wall";
-  if (!editing)
+    editor.enable(mode === "personal" && !compareOriginal && editing);
+  }, [compareOriginal, editing, editor, mode]);
+
+  async function handleSaveVersion() {
+    const clean = versionName.trim();
+    if (!clean) {
+      setSaveFeedback({ kind: "err", text: "Lütfen bir sürüm adı yazın." });
+      return;
+    }
+    setSaveBusy(true);
+    setSaveFeedback(null);
+    try {
+      const res = await fetch("/api/sanal-tur/surumler", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save",
+          projectId: "mustafa-selvi",
+          name: clean,
+          lastRoomId: currentRoomId ?? null,
+          layout: latestLayoutRef.current,
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setSaveFeedback({
+          kind: "err",
+          text: err.error || "Sürüm kaydedilemedi.",
+        });
+        return;
+      }
+      setSaveFeedback({
+        kind: "ok",
+        text: `“${clean}” sürümü Düzenlerim listesine eklendi.`,
+      });
+      setVersionName("");
+      setTimeout(() => {
+        setSaveDialogOpen(false);
+        setSaveFeedback(null);
+      }, 950);
+    } catch {
+      setSaveFeedback({
+        kind: "err",
+        text: "Bağlantı hatası nedeniyle sürüm kaydedilemedi.",
+      });
+    } finally {
+      setSaveBusy(false);
+    }
+  }
+
+  // Version inspection mode uses its own read-only banner inside Interior
+  if (mode === "version") {
+    return null;
+  }
+
+  // Strictly read-only original tour mode
+  if (mode === "original") {
     return (
       <div className={styles.enter}>
         <button
-          disabled={
-            account.status === "loading" || (!!owner && status === "loading")
-          }
           onClick={() => {
             if (!owner) {
-              requested.current = true;
               account.openDialog();
-            } else if (status === "failed") link.current?.retry();
-            else {
-              requested.current = false;
-              setEditing(true);
-              if (matchMedia("(pointer:fine)").matches) fps();
+              onSwitchToPersonal?.();
+            } else {
+              onSwitchToPersonal?.();
             }
           }}
-          title="Eşyaları düzenle"
+          title="Kendi kişisel düzenini aç ve eşyaları düzenle"
         >
           <PenLine />
-          {owner && status === "failed"
-            ? labels.failed
-            : owner && status === "loading"
-              ? "Açılıyor…"
-              : status === "offline" && owner
-                ? "Kayıt bekliyor"
-                : status === "conflict" && owner
-                  ? "Kayıt uyuşmuyor"
-                  : "Düzenle"}
+          Kendi düzenimle düzenle
         </button>
         {owner && (
           <button
             aria-label="Hesabım"
             title={account.user?.username}
-            onClick={account.openDialog}
+            onClick={() => account.openDialog()}
           >
             <UserRound />
           </button>
         )}
       </div>
     );
-  const kitchen = p && kitchenItem(p),
-    group = p && !isCopy(p) && (p.label === "Kombi dolabı" || parentOf(p)),
-    angle = view?.angle + "°" + (view?.narrow ? " · 58 cm" : "");
+  }
+
+  const saveModal = saveDialogOpen && (
+    <div
+      className={styles.versionModalBackdrop}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !saveBusy) {
+          setSaveDialogOpen(false);
+          setSaveFeedback(null);
+        }
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="surum-kaydet-title"
+        className={styles.versionModal}
+      >
+        <h3 id="surum-kaydet-title">Sürüm olarak kaydet</h3>
+        <p>
+          Güncel yerleşiminizin değişmez bir kopyasını adlandırarak saklayın
+          (ör. Mutfak A, Salon B). Mevcut düzeniniz çalışmaya devam eder.
+        </p>
+        <input
+          type="text"
+          maxLength={80}
+          value={versionName}
+          placeholder="Örn. Mutfak A"
+          autoFocus
+          onChange={(e) => setVersionName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void handleSaveVersion();
+            } else if (e.key === "Escape" && !saveBusy) {
+              setSaveDialogOpen(false);
+            }
+          }}
+        />
+        {saveFeedback && (
+          <p
+            style={{
+              color: saveFeedback.kind === "ok" ? "#e1ff74" : "#fca5a5",
+            }}
+          >
+            {saveFeedback.text}
+          </p>
+        )}
+        <div className={styles.versionModalActions}>
+          <button
+            type="button"
+            className={styles.versionModalSecondary}
+            disabled={saveBusy}
+            onClick={() => {
+              setSaveDialogOpen(false);
+              setSaveFeedback(null);
+            }}
+          >
+            Vazgeç
+          </button>
+          <button
+            type="button"
+            className={styles.versionModalPrimary}
+            disabled={saveBusy || !versionName.trim()}
+            onClick={() => void handleSaveVersion()}
+          >
+            {saveBusy ? "Kaydediliyor…" : "Sürümü kaydet"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  const p = view?.piece;
+  const wall = p?.mode === "wall";
+
+  if (!editing) {
+    return (
+      <>
+        {saveModal}
+        <div className={styles.enter}>
+          <button
+            disabled={
+              account.status === "loading" || (!!owner && status === "loading")
+            }
+            onClick={() => {
+              if (!owner) {
+                requested.current = true;
+                account.openDialog();
+              } else if (status === "failed") {
+                link.current?.retry();
+              } else {
+                if (compareOriginal && onToggleCompare) onToggleCompare();
+                requested.current = false;
+                setEditing(true);
+                if (matchMedia("(pointer:fine)").matches) fps();
+              }
+            }}
+            title="Eşyaları düzenle"
+          >
+            <PenLine />
+            {owner && status === "failed"
+              ? labels.failed
+              : owner && status === "loading"
+                ? "Açılıyor…"
+                : status === "offline" && owner
+                  ? "Kayıt bekliyor"
+                  : status === "conflict" && owner
+                    ? "Kayıt uyuşmuyor"
+                    : "Düzenle"}
+          </button>
+          {owner && status !== "loading" && status !== "failed" && (
+            <button
+              aria-label="Sürüm olarak kaydet"
+              title="Adlandırılmış sürüm olarak kaydet"
+              onClick={() => {
+                setSaveFeedback(null);
+                setSaveDialogOpen(true);
+              }}
+            >
+              <BookmarkPlus />
+            </button>
+          )}
+          {owner && onToggleCompare && status !== "loading" && (
+            <button
+              aria-label="Orijinalle karşılaştır"
+              title={
+                compareOriginal
+                  ? "Kişisel düzenime dön"
+                  : "Aynı kameradan orijinalle karşılaştır"
+              }
+              onClick={onToggleCompare}
+            >
+              <Columns2 />
+            </button>
+          )}
+          {owner && (
+            <button
+              aria-label="Hesabım"
+              title={account.user?.username}
+              onClick={() => account.openDialog()}
+            >
+              <UserRound />
+            </button>
+          )}
+        </div>
+      </>
+    );
+  }
+
+  const kitchen = p && kitchenItem(p);
+  const group = p && !isCopy(p) && (p.label === "Kombi dolabı" || parentOf(p));
+  const angle = view?.angle + "°" + (view?.narrow ? " · 58 cm" : "");
   const preview = view?.carrying && p && (
     <div className={styles.inspector} data-warn={view.invalid}>
       <span>{p.label}</span>
@@ -138,6 +413,7 @@ export function EditorBar({
   );
   const groupHint =
     p?.label === "Kombi dolabı" ? "Sadece kombi" : p && parentOf(p)?.label;
+
   if (locked)
     return (
       <>
@@ -185,8 +461,10 @@ export function EditorBar({
         <span className={styles.saveBadge}>{labels[status]}</span>
       </>
     );
+
   return (
     <>
+      {saveModal}
       {preview}
       {unit > 0 && !view?.carrying && !view?.library && (
         <select
@@ -242,7 +520,7 @@ export function EditorBar({
         <button
           title={account.user?.username}
           aria-label="Hesabım"
-          onClick={account.openDialog}
+          onClick={() => account.openDialog()}
         >
           <UserRound />
         </button>
@@ -253,6 +531,16 @@ export function EditorBar({
           onClick={() => link.current?.retry()}
         >
           <span aria-live="polite">{labels[status]}</span>
+        </button>
+        <button
+          aria-label="Sürüm olarak kaydet"
+          title="Sürüm olarak kaydet"
+          onClick={() => {
+            setSaveFeedback(null);
+            setSaveDialogOpen(true);
+          }}
+        >
+          <BookmarkPlus /> Sürüm
         </button>
         <button aria-label="Kat planı" title="Kat planı" onClick={plan}>
           <Map />

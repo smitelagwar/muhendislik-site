@@ -40,6 +40,15 @@ if (process.env.VERCEL_ENV === "production" && process.env.BELGE_ACCOUNT_ENABLED
 
   await database.query(readFileSync(new URL("../db/migrations/012_selvi_layout.sql", import.meta.url), "utf8"));
 
+  const versions = readFileSync(new URL("../db/migrations/014_selvi_layout_versions.sql", import.meta.url), "utf8");
+  if (versions.includes("$versions$")) throw Error("Unexpected SQL delimiter");
+  await database.query(`DO $versions$
+    BEGIN
+      PERFORM pg_advisory_xact_lock(13260714);
+      ${versions}
+    END $versions$`);
+  process.stdout.write("Selvi düzen sürümleri hazır.\n");
+
   if (process.env.CANLI_TUR_ENABLED === "true") {
     // One atomic statement, serialized across concurrent production builds.
     const migration = readFileSync(new URL("../db/migrations/013_canli_tur.sql", import.meta.url), "utf8");

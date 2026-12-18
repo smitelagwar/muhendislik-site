@@ -1,0 +1,390 @@
+.stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  height: 100dvh;
+  background: #242521;
+  color: white;
+  font:
+    500 15px/1.4 "Manrope Variable",
+    sans-serif;
+  --accent: #e1ff74;
+  user-select: none;
+}
+.stage canvas,
+.shade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+.stage canvas:active {
+  cursor: grabbing;
+}
+.shade {
+  pointer-events: none;
+  background: linear-gradient(
+    #08090588,
+    transparent 20%,
+    transparent 78%,
+    #0809058c
+  );
+}
+.top,
+.bottom,
+.panelHead,
+.location,
+.name b,
+.room strong,
+.top a,
+.stage button,
+.tag,
+.light {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.top,
+.bottom {
+  position: absolute;
+  inset: 0 0 auto;
+  padding: clamp(15px, 2.2vw, 33px);
+  pointer-events: none;
+}
+.bottom {
+  inset: auto 0 0;
+  justify-content: space-between;
+  align-items: end;
+}
+.top a,
+.stage button,
+.room {
+  cursor: pointer;
+  pointer-events: auto;
+}
+.stage button,
+.top a {
+  border: 1px solid #ffffff4a;
+  border-radius: 24px;
+  min-height: 44px;
+  padding: 0 12px;
+  background: #1517108c;
+  backdrop-filter: blur(12px);
+  color: white;
+  justify-content: center;
+  font-weight: 620;
+  transition: background 0.2s;
+}
+.stage button:hover,
+.top a:hover,
+.stage button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #172016;
+}
+.top .structure {
+  padding: 0 18px;
+  font-size: 14px;
+}
+.name {
+  margin: 0 auto 0 6px;
+  text-shadow: 0 1px 6px #0009;
+}
+.name b {
+  font-size: 21px;
+  letter-spacing: -0.05em;
+  gap: 6px;
+}
+.name svg,
+.load svg {
+  color: var(--accent);
+}
+.stage small {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+.location {
+  border-radius: 16px;
+  background: #10110ec9;
+  backdrop-filter: blur(14px);
+  padding: 10px 18px 10px 12px;
+  gap: 18px;
+  border: 1px solid #fff3;
+}
+.stage .map {
+  position: relative;
+  display: block;
+  width: 142px;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: none;
+  backdrop-filter: none;
+}
+.stage .map:hover {
+  background: none;
+}
+.map > span {
+  position: absolute;
+  color: #ff7c32;
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 1px 5px #000;
+}
+.map > span:before {
+  position: absolute;
+  content: "";
+  border: 5px solid transparent;
+  border-bottom: 7px solid white;
+  bottom: 12px;
+  left: -1px;
+}
+.map svg:last-child {
+  display: none;
+}
+.room {
+  position: relative;
+}
+.room small {
+  color: var(--accent);
+}
+.room strong {
+  font-size: 17px;
+  letter-spacing: -0.035em;
+}
+.room select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+  color: #151711;
+  background: white;
+}
+.room:focus-within {
+  outline: 2px solid var(--accent);
+}
+.reticle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  background: #fff;
+  border: 1px solid #171614aa;
+  box-shadow: 0 0 5px #0004;
+  border-radius: 100%;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+.tag,
+.instructions {
+  border-radius: 24px;
+  padding: 10px 16px;
+  background: #131512b8;
+  backdrop-filter: blur(12px);
+  font-size: 13px;
+  font-weight: 610;
+}
+.tag i {
+  width: 8px;
+  height: 8px;
+  background: var(--accent);
+  border-radius: 100%;
+}
+.instructions {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.instructions span + span {
+  display: none;
+}
+.stick {
+  display: none;
+  position: absolute;
+  width: 96px;
+  height: 96px;
+  border: 2px solid #fff8;
+  transform: translate(-50%, -50%);
+  background: #17171459;
+  border-radius: 100%;
+  place-items: center;
+  pointer-events: none;
+}
+.stick i {
+  width: 36px;
+  height: 36px;
+  border-radius: 100%;
+  background: var(--accent);
+  transform: translate(var(--dx), var(--dy));
+}
+.load {
+  position: absolute;
+  inset: 0;
+  background: #181813;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+  z-index: -1;
+}
+.stage[data-walk="loading"] canvas,
+.stage[data-walk="error"] canvas {
+  visibility: hidden;
+}
+.stage[data-walk="error"] .load {
+  z-index: 1;
+  inset: 20% 0;
+}
+.panel {
+  margin: auto;
+  width: min(94vw, 560px);
+  max-height: 91dvh;
+  border: 1px solid #fff3;
+  border-radius: 20px;
+  background: #20211e;
+  color: white;
+  overscroll-behavior: contain;
+}
+.panel::backdrop {
+  background: #100f0ca8;
+  backdrop-filter: blur(5px);
+}
+.panel > div {
+  padding: 22px;
+}
+.panelHead {
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+.panelHead h2 {
+  font-size: 24px;
+  font-weight: 660;
+  letter-spacing: -0.04em;
+}
+.panel nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 20px auto 12px;
+}
+.panel nav button {
+  flex: 1;
+  padding: 0 8px;
+}
+.panel p {
+  margin: 14px 0;
+  font-size: 14px;
+  color: #e3e3dd;
+}
+.rooms {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+.rooms button {
+  border-radius: 9px;
+  font-size: 14px;
+  min-height: 38px;
+}
+.light {
+  padding-top: 15px;
+  border-top: 1px solid #fff2;
+}
+.light input {
+  flex: 1;
+  accent-color: var(--accent);
+  min-width: 80px;
+}
+@media (max-width: 1060px) {
+  .instructions {
+    display: none;
+  }
+}
+@media (max-width: 680px) {
+  .top,
+  .bottom {
+    padding: 14px;
+    gap: 6px;
+  }
+  .top .structure span {
+    display: none;
+  }
+  .top .structure {
+    padding: 0 12px;
+  }
+  .location {
+    gap: 10px;
+    padding: 9px;
+    border-radius: 13px;
+  }
+  .stage .map {
+    width: 41px;
+    height: 41px;
+    min-height: 41px;
+    background: #fff2;
+    border-radius: 9px;
+  }
+  .map > span,
+  .map > svg:first-child {
+    display: none;
+  }
+  .map svg:last-child {
+    display: block;
+    margin: auto;
+  }
+  .room strong {
+    font-size: 14px;
+    gap: 4px;
+  }
+  .stage small {
+    font-size: 9px;
+  }
+  .tag {
+    font-size: 11px;
+    padding: 9px;
+    gap: 5px;
+  }
+  .bottom {
+    align-items: center;
+  }
+  .name b {
+    font-size: 17px;
+  }
+  .panel > div {
+    padding: 15px;
+  }
+  .rooms button {
+    padding: 5px;
+    font-size: 12px;
+  }
+}
+@media (pointer: coarse) {
+  .instructions {
+    display: block;
+    bottom: 94px;
+    background: #17181487;
+    animation: fade 1s 6s forwards;
+  }
+  .instructions span + span {
+    display: block;
+  }
+  .instructions span:first-child {
+    display: none;
+  }
+}
+@keyframes fade {
+  to {
+    opacity: 0;
+  }
+}

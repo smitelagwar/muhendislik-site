@@ -157,7 +157,9 @@ export default function Studio() {
   const account = useBelgeAccountOptional()!;
   return (
     <main className={css.studio}>
-      <Link href="/sanal-tur">← Sanal Tur</Link>
+      <Link prefetch={false} href="/sanal-tur?sekme=gorusmelerim">
+        ← Sanal Tur
+      </Link>
       <Workspace
         key={account.user?.id ?? "guest"}
         user={account.user?.id}

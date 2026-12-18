@@ -271,6 +271,8 @@ Formülleri değiştirme. Sadece UI/UX iyileştirmesi kabul.
 - Çocuk odalarında gardırop yerleşimini pencere ve perde açıklığıyla birlikte kontrol edin. Mutfak, çalışma köşesi ve aksesuar modellerinin kaynakları public/selvi/MODELS.txt dosyasındadır.
 - 15 Aralık 2026 malzeme sürümünde 2 parke, 3 mobilya, 15 fırçalı metal, 16–21 cihaz paneli kanalıdır. Paneller aynı dokuya kendi UV koordinatlarıyla bağlanır. Oda ve gün ışığı değiştikçe ortam yansıması yenilenir. Dış panorama temsilidir. Model paketlerini, yüzey kodunu ve galeriyi birlikte yayımlayın.
 - 18 Aralık 2026 · Normal turda alçıpan bantlar, gizli ışık yuvaları ve düz alçıpan tavanlar kaldırıldı. Kiriş, perde, duvar ve ıslak hacimlerin clip-in geometrisini koruyun. Spotlar ve antre armatürleri döşemeye bağlandı. Eski eşya aralıklarını korumak için kaldırılan yüzlerin indeksleri sıfır alanlıdır. Canlı Tur arşivinin selvi-8ee10db5 paketini değiştirmeyin.
+- 18 Aralık 2026 · Sahne kataloğu /sanal-tur altında. Kaynak smitelagwar/sanal_tur 2d4bb78b. Eşyalı tur /sanal-tur/proje/mustafa-selvi, kiriş ve duvar incelemesi /sanal-tur/tasiyici, kaba inşaat yürüyüşü /sanal-tur/santiye?oda=10. Katalogdaki oda seçimi hem eşyalı hem şantiye turuna taşınır. Üyelik açıkken 014 geçişi düzen sürümlerini ekler.
+- Şantiye geometrisi, bağımsız ışık atlası ve doku kaynakları public/selvi-santiye altında. kat.bin gzip sıkıştırmalı üçgenler içerir. Her köşe altı float32 değerden oluşur (x, y, z, u, v, yüzey kodu). Atlas ve geometri birlikte üretilir. beams.json içindeki 113 kimlikte K1/K2 ayrımını koruyun. Aynı kirişin parçaları aynı adı taşır. Mimari duvarlarda 20 cm bims ve 10 cm tuğla gösterilir.
 
 ## Mühendislik Standartları (Domain)
 
