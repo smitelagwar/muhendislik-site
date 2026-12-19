@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   Zap,
   X,
@@ -13,6 +13,17 @@ import { SELVI_WALL_PATHS } from "@/lib/sanal-tur/plan-svg";
 import type { Room } from "../tour";
 import type { Device, Layout } from "./system";
 import { names, boards, color, middle, title } from "./system";
+import {
+  conflict,
+  isCeiling,
+  offset,
+  phases,
+  placement,
+  schematicRoute,
+  type Phase,
+} from "./evidence";
+import { PlacementDetail } from "./placement-detail";
+import { PhaseSection } from "./phase-section";
 import s from "./panel.module.css";
 const bounds: Record<number, number[]> = {
   10: [0, 0, 1460, 1165],
@@ -23,7 +34,10 @@ const bounds: Record<number, number[]> = {
   15: [1460, 0, 1810, 1165],
 };
 type Props = {
-  app: { show: (u: number, i: number) => void; focus: (o: Device) => void };
+  app: {
+    show: (u: number, i: number, phase: Phase, selected?: Device) => void;
+    focus: (o: Device) => void;
+  };
   data: Layout;
   room: Room;
   rooms: Room[];
@@ -31,7 +45,11 @@ type Props = {
 };
 export function CircuitPanel({ app, data, room, rooms, onOpen }: Props) {
   const [unit, setUnit] = useState(room.unit || 10),
-    [line, setLine] = useState(0);
+    [line, setLine] = useState(0),
+    [phase, setPhase] = useState<Phase>("rough"),
+    [selected, setSelected] = useState<Device>(),
+    [revision, setRevision] = useState(0),
+    [playing, setPlaying] = useState(false);
   const ref = useRef<HTMLDialogElement>(null);
   const code = boards[unit];
   const [x, y, w, h] = bounds[unit];
@@ -50,7 +68,37 @@ export function CircuitPanel({ app, data, room, rooms, onOpen }: Props) {
     11,
   ];
   const tint = line ? color(unit, line) : "#dfff74";
+  const focusPoint =
+    selected &&
+    selected[0] === unit &&
+    (selected[1] === line || (selected[2] === "panel" && line !== 11))
+      ? selected
+      : undefined;
+  const active = focusPoint || (line ? rows[0] : undefined);
+  const route = useMemo(
+    () => schematicRoute(data.paths, target, active, line),
+    [data.paths, target, active, line],
+  );
+  const issue = active ? conflict(active, rooms[active[8] - 1].label) : "";
+  function choose(i: number) {
+    setLine(i);
+    setSelected(undefined);
+    setPlaying(false);
+  }
+  function choosePoint(o: Device) {
+    setSelected(o);
+    setLine(o[1] || line);
+    setPlaying(false);
+  }
+  function play() {
+    setRevision((v) => v + 1);
+    setPlaying(true);
+  }
   function close() {
+    // A different apartment can be previewed while the map is open. Closing
+    // without a 3D jump must restore the real camera's apartment and room.
+    if (room.unit && room.unit !== unit) select(room.unit);
+    else if (selected && selected[8] !== room.id) setSelected(undefined);
     ref.current?.close();
     onOpen(false);
   }
@@ -59,21 +107,27 @@ export function CircuitPanel({ app, data, room, rooms, onOpen }: Props) {
     onOpen(true);
   }
   function jump(o: Device) {
-    setLine(o[1] || line);
+    choosePoint(o);
+    if (phase === "slab" && !isCeiling(o)) setPhase("rough");
     app.focus(o);
-    close();
+    ref.current?.close();
+    onOpen(false);
   }
   function select(u: number) {
     setUnit(u);
-    setLine(0);
+    choose(0);
   }
+  const syncRoomUnit = useEffectEvent((actual: number) => {
+    if (actual && actual !== unit) select(actual);
+  });
+  const openFromKeyboard = useEffectEvent(open);
   useEffect(() => {
-    if (room.unit && room.unit !== unit) select(room.unit);
+    syncRoomUnit(room.unit);
   }, [room.unit]);
   useEffect(() => {
-    app.show(unit, line);
-    return () => app.show(unit, 0);
-  }, [unit, line, app]);
+    app.show(unit, line, phase, focusPoint);
+    return () => app.show(unit, 0, phase);
+  }, [unit, line, phase, focusPoint, app]);
   useEffect(() => {
     const fn = (e: KeyboardEvent) => {
       if (
@@ -86,7 +140,7 @@ export function CircuitPanel({ app, data, room, rooms, onOpen }: Props) {
       )
         return;
       if (document.pointerLockElement) document.exitPointerLock();
-      open();
+      openFromKeyboard();
     };
     document.addEventListener("keydown", fn);
     return () => document.removeEventListener("keydown", fn);
@@ -109,15 +163,36 @@ export function CircuitPanel({ app, data, room, rooms, onOpen }: Props) {
           <span>L</span>
         </button>
         {!!line && (
-          <button aria-label="Hat seçimini temizle" onClick={() => setLine(0)}>
+          <button aria-label="Hat seçimini temizle" onClick={() => choose(0)}>
             <X size={16} />
           </button>
         )}
-        <small>
-          {line
-            ? "Şematik iz · Uygulama güzergâhı değildir"
-            : "Duvar inişleri · Temsili montaj"}
-        </small>
+        <div className={s.phases} role="group" aria-label="3B tesisat evresi">
+          {(Object.keys(phases) as Phase[]).map((ph) => (
+            <button
+              key={ph}
+              aria-pressed={phase === ph}
+              onClick={() => setPhase(ph)}
+              title={phases[ph].note}
+            >
+              <i>{phases[ph].key}</i>
+              {phases[ph].name}
+            </button>
+          ))}
+        </div>
+        {focusPoint &&
+        focusPoint[8] === room.id &&
+        (phase !== "slab" || isCeiling(focusPoint)) ? (
+          <small className={s.detailTag} role="status">
+            <b>
+              {names[focusPoint[2]]} · {rooms[focusPoint[8] - 1].label}
+            </b>
+            <br />
+            {placement(focusPoint, rooms[focusPoint[8] - 1].label)}
+          </small>
+        ) : (
+          <small>{phases[phase].note}</small>
+        )}
       </div>
       <dialog
         className={s.dialog}
@@ -147,14 +222,35 @@ export function CircuitPanel({ app, data, room, rooms, onOpen }: Props) {
               <X size={19} />
             </button>
           </header>
+          <PhaseSection phase={phase} choose={setPhase} />
           <div className={s.grid}>
             <div className={s.left}>
+              {room.unit === unit && room.label === "Mutfak" && !line && (
+                <nav className={s.context} aria-label="Bu mutfağı incele">
+                  <b>Bu mutfakta</b>
+                  {["oven", "dish", "data"].map((k) => {
+                    const o = area.find((v) => v[8] === room.id && v[2] === k);
+                    return o ? (
+                      <button key={k} onClick={() => choosePoint(o)}>
+                        {k === "data"
+                          ? "TV / veri"
+                          : k === "oven"
+                            ? "Fırın"
+                            : "Bulaşık"}
+                      </button>
+                    ) : null;
+                  })}
+                </nav>
+              )}
+              <div className={s.eyebrow}>
+                DAİRE {unit} / {code} <span>ELEKTRİK ATLASI</span>
+              </div>
               <div className={s.choices}>
                 {choices.map((i) => (
                   <button
                     key={i}
                     aria-pressed={i === line}
-                    onClick={() => setLine(i)}
+                    onClick={() => choose(i)}
                   >
                     <i style={{ background: i ? color(unit, i) : "#cee6b7" }} />
                     {i && i !== 11 ? "L" + i + " · " : ""}
@@ -173,6 +269,19 @@ export function CircuitPanel({ app, data, room, rooms, onOpen }: Props) {
                       <path key={i} d={d} />
                     ))}
                   </g>
+                  <g className={s.roomLabels} pointerEvents="none">
+                    {rooms
+                      .filter((r) => r.unit === unit)
+                      .map((r) => (
+                        <text
+                          key={r.id}
+                          transform={`translate(${r.x * 100} ${r.y * 100}) scale(1 -1)`}
+                          textAnchor="middle"
+                        >
+                          {r.label}
+                        </text>
+                      ))}
+                  </g>
                   {choices
                     .filter((i) => i && (!line || i === line))
                     .map((i) => (
@@ -188,7 +297,7 @@ export function CircuitPanel({ app, data, room, rooms, onOpen }: Props) {
                         fill="none"
                         stroke={color(unit, i)}
                         strokeWidth={line ? 6 : 3}
-                        opacity={line ? 1 : 0.8}
+                        opacity={line ? (active ? 0.48 : 0.9) : 0.68}
                       />
                     ))}
                   {line > 0 &&
@@ -206,16 +315,53 @@ export function CircuitPanel({ app, data, room, rooms, onOpen }: Props) {
                           pointerEvents="none"
                         />
                       ))}
+                  {route && (
+                    <g className={s.routeInk} pointerEvents="none">
+                      <path
+                        d={route}
+                        stroke={tint}
+                        strokeWidth="8"
+                        fill="none"
+                      />
+                      {playing && (
+                        <path
+                          key={revision}
+                          d={route}
+                          pathLength="1"
+                          fill="none"
+                          stroke="#fff6c7"
+                          strokeWidth="8"
+                          className={s.drawPath}
+                        />
+                      )}
+                    </g>
+                  )}
                   {devices.map((o, i) => (
                     <g
                       key={i}
                       transform={"translate(" + o[9] + " " + o[10] + ")"}
-                      onClick={() => jump(o)}
+                      onClick={() => choosePoint(o)}
                     >
                       <title>
                         {names[o[2]]} · {rooms[o[8] - 1].label}
                       </title>
                       <circle r="22" fill="transparent" />
+                      {o === active && (
+                        <circle
+                          r="23"
+                          fill="none"
+                          stroke="#fff"
+                          strokeWidth="3"
+                        />
+                      )}
+                      {conflict(o, rooms[o[8] - 1].label) && (
+                        <path
+                          d="M0,-22L22,0L0,22L-22,0Z"
+                          fill="#192825"
+                          stroke="#80ebd9"
+                          strokeWidth="4"
+                        />
+                      )}
                       {o[2] === "panel" || o[2] === "dtk" ? (
                         <rect
                           x="-22"
@@ -242,8 +388,8 @@ export function CircuitPanel({ app, data, room, rooms, onOpen }: Props) {
                   : line
                     ? "Kesintisiz çizgi linye, beyaz kesikler uç dalları (sorti) gösterir."
                     : "Sarı aydınlatma, mavi priz, turuncu özel linye, turkuaz zayıf akım."}{" "}
-                Şema bağlantıyı gösterir. Montaj yerleri temsilidir. Noktaya
-                dokunarak yaklaş.
+                Çizgiler pafta bağlantısıdır; borunun beton içindeki 3B yolu
+                değildir. Baklava işareti: tefrişle teyit gerekli.
               </p>
             </div>
             <div className={s.list} key={unit + "-" + line}>
@@ -279,15 +425,59 @@ export function CircuitPanel({ app, data, room, rooms, onOpen }: Props) {
                   gösterir.
                 </p>
               )}
+              {active && (
+                <section className={s.inspector} aria-label="Seçili uç">
+                  <div className={s.eyebrow}>
+                    {issue ? "MONTAJ TEYİDİ GEREKLİ" : "PAFTA NOKTASI"}
+                  </div>
+                  <strong>
+                    {names[active[2]]} <em>· {rooms[active[8] - 1].label}</em>
+                  </strong>
+                  {issue && <PlacementDetail o={active} />}
+                  <p>{placement(active, rooms[active[8] - 1].label)}</p>
+                  {!isCeiling(active) && (
+                    <p>
+                      Pafta sembolü → model yüzü: {Math.round(offset(active))}{" "}
+                      cm (yatay).
+                    </p>
+                  )}
+                  {route ? (
+                    <button
+                      onClick={playing ? () => setPlaying(false) : play}
+                      aria-pressed={playing}
+                    >
+                      <Route size={15} />
+                      {playing ? "İzi kapat" : "Bağlantıyı çiz"}
+                    </button>
+                  ) : active !== target ? (
+                    <p>
+                      Bu uç için kesintisiz pafta bağlantısı bulunamadı. Eksik
+                      bölüm tamamlanmadı.
+                    </p>
+                  ) : null}
+                  <button onClick={() => jump(active)}>
+                    <Crosshair size={15} />
+                    {issue ? "3B denetim işaretini gör" : "Ucu 3B’de gör"}
+                  </button>
+                </section>
+              )}
               {rows.map((o, i) => (
-                <button key={i} onClick={() => jump(o)}>
+                <button
+                  key={i}
+                  aria-pressed={o === active}
+                  onClick={() => choosePoint(o)}
+                >
                   <i style={{ background: color(unit, o[1]) }} />
                   <span>
                     {names[o[2]]}
                     <small>
                       {rooms[o[8] - 1].label} ·{" "}
                       {o[1] === 11 ? "DTK" : "L" + o[1]}
-                      {o[11] === 6 ? " · Perde yüzü" : ""}
+                      {conflict(o, rooms[o[8] - 1].label)
+                        ? " · Montaj teyidi"
+                        : o[11] === 6
+                          ? " · Perde yüzü"
+                          : ""}
                     </small>
                   </span>
                   <Crosshair size={16} />
@@ -303,9 +493,9 @@ export function CircuitPanel({ app, data, room, rooms, onOpen }: Props) {
             >
               <BookOpen size={16} /> Proje notları
             </a>
-            <button onClick={close}>
+            <button onClick={() => (active ? jump(active) : close())}>
               <Route size={17} />
-              {line ? "Hattı 3B izle" : "Tura dön"}
+              {active ? "Seçili ucu 3B’de gör" : "Tura dön"}
             </button>
           </footer>
         </article>

@@ -1,4 +1,5 @@
 import * as T from "three/src/Three.js";
+import { conflict, type Phase } from "./evidence";
 export type Device = [
   number,
   number,
@@ -71,7 +72,11 @@ export const descr = (o: Device) =>
   [boards[o[0]], o[1] && o[1] !== 11 ? "L" + o[1] : "", names[o[2]]]
     .filter(Boolean)
     .join(" · ");
-export async function mount(scene: T.Scene, signal: AbortSignal) {
+export async function mount(
+  scene: T.Scene,
+  signal: AbortSignal,
+  rooms: { label: string }[],
+) {
   const res = await fetch("/selvi-santiye/elektrik.json", { signal });
   if (!res.ok) throw Error("Elektrik planı");
   const data: Layout = await res.json();
@@ -86,13 +91,15 @@ export async function mount(scene: T.Scene, signal: AbortSignal) {
   root.add(light, new T.HemisphereLight(0xfffbf1, 0xdecab8, 1.85));
   const cube = new T.BoxGeometry(),
     round = new T.CylinderGeometry(0.5, 0.5, 1, 14),
-    ball = new T.SphereGeometry(0.5, 16, 10);
+    pin = new T.OctahedronGeometry(0.5);
   const solid = new T.MeshStandardMaterial({ roughness: 0.64 }),
     glow = new T.MeshBasicMaterial();
   const temp = new T.Object3D(),
     up = new T.Vector3(0, 1, 0);
   type Part = { matrix: T.Matrix4; c: T.Color; o: Device };
-  const groups = new Map<T.BufferGeometry, Part[]>();
+  // Phase mask: 1 = exposed ceiling outlet, 2 = rough-in, 4 = finished hardware.
+  const groups = new Map<number, Map<T.BufferGeometry, Part[]>>();
+  let mask = 2;
   let o: Device;
   const V = (x: number, y: number, z: number) => new T.Vector3(x, y, z);
   function part(
@@ -104,8 +111,10 @@ export async function mount(scene: T.Scene, signal: AbortSignal) {
   ) {
     temp.scale.set(sx, sy, sz);
     temp.updateMatrix();
-    if (!groups.has(g)) groups.set(g, []);
-    groups.get(g)!.push({ matrix: temp.matrix.clone(), c: new T.Color(c), o });
+    let group = groups.get(mask);
+    if (!group) groups.set(mask, (group = new Map()));
+    if (!group.has(g)) group.set(g, []);
+    group.get(g)!.push({ matrix: temp.matrix.clone(), c: new T.Color(c), o });
   }
   function pipe(a: T.Vector3, b: T.Vector3, d: number, c: string) {
     const v = b.clone().sub(a);
@@ -146,12 +155,27 @@ export async function mount(scene: T.Scene, signal: AbortSignal) {
     ) {
       pipe(at(s, h, a), at(s, h, a + len), d, c);
     }
+    mask = 2;
+    if (conflict(o, rooms[o[8] - 1]?.label ?? "")) {
+      // Educational diamond, not installed equipment. Never invent a mounting height
+      // behind the countertop, refrigerator or tall cabinet.
+      mask = 14;
+      temp.position.copy(at(0, z + 14, 5));
+      temp.rotation.set(0, 0, 0);
+      part(pin, "#6fe6cd", 8, 8, 12);
+      continue;
+    }
     if (k === "shaft") {
+      mask = 4;
       box(0, z, 2, 21, 14, 4, dark);
       box(0, z, 5, 18, 11, 5, "#fff1c7");
       continue;
     }
     if (!n && !m) {
+      mask = 3;
+      pipe(V(x, y, z), V(x, y, z - 2.7), 6.8, "#aab0a7");
+      pipe(V(x, y, z - 2.7), V(x, y, z - 3.15), 4.6, dark);
+      mask = 4;
       const stem = k === "N" ? 26 : k === "J" ? 16 : 4;
       pipe(V(x, y, z), V(x, y, z - 3), 13, dark);
       pipe(V(x, y, z - 2), V(x, y, z - stem), 1.1, "#37332a");
@@ -176,6 +200,7 @@ export async function mount(scene: T.Scene, signal: AbortSignal) {
       const main = k === "panel",
         w = main ? 39 : 32,
         h = main ? 35 : 39;
+      mask = 6;
       box(0, z, 4, w, h, 8, ivory);
       box(0, z, 8.2, w - 3, h - 3, 0.7, dark);
       for (let j = 0; j < (main ? 10 : 6); j++) {
@@ -186,7 +211,10 @@ export async function mount(scene: T.Scene, signal: AbortSignal) {
             ? "#79de6b"
             : color(u, 11);
         if (!(main && middle(u) && j === 9)) {
-          pipe(at(a, z + h / 2, 2), at(a, top, 2), 1.72, tint);
+          // An equipment layout is illustrative, not a map of conduits in concrete.
+          mask = 2;
+          if (o[11] !== 6) pipe(at(a, z + h / 2, 2), at(a, top, 2), 1.72, tint);
+          mask = 4;
           box(a, z + 1, 9, main ? 2.72 : 3.2, main ? 10 : 4, 1.5, ivory);
           box(a, z + 1, 10, 2, 2.8, 1.5, main ? "#282d31" : tint);
           box(a, z - 6, 9, 2.4, 1, 1, tint);
@@ -199,23 +227,32 @@ export async function mount(scene: T.Scene, signal: AbortSignal) {
             );
         }
       }
+      mask = 4;
       box(0, z - 11, 9, 20, 3, 1, main ? ivory : metal);
       continue;
     }
     const weak = i === 11;
     const offsets = weak ? (k === "fiber" ? [-6.5, 0, 6.5] : [-4, 4]) : [0];
-    for (const [j, s] of offsets.entries()) {
-      const tint = weak && j === 2 ? "#79de6b" : col;
-      box(s, (top + z) / 2, 0.07, 2.75, top - z, 0.2, "#514840");
-      pipe(at(s, z, 1.05), at(s, top, 1.05), 1.72, tint);
-      for (let h = z + 20; h < top - 4; h += 53)
-        box(s, h, 1.13, 2.5, 1.35, 2.1, metal);
+    if (o[11] !== 6)
+      for (const [j, s] of offsets.entries()) {
+        const tint = weak && j === 2 ? "#79de6b" : col;
+        box(s, (top + z) / 2, 0.07, 2.75, top - z, 0.2, "#514840");
+        pipe(at(s, z, 1.05), at(s, top, 1.05), 1.72, tint);
+        for (let h = z + 20; h < top - 4; h += 53)
+          box(s, h, 1.13, 2.5, 1.35, 2.1, metal);
+      }
+    // A socket symbol alone does not prove a junction box high on this wall.
+    for (const s of offsets) {
+      if (o[11] === 6) {
+        // This is a location reference, not a chase or an embedded box in shear concrete.
+        box(s, z, 0.55, 7.2, 7.2, 0.65, "#67736e");
+        box(s, z, 1.0, 4.5, 0.9, 0.2, "#daebbb");
+      } else {
+        disc(s, z, 0, 7.4, 2.5, weak ? "#356063" : "#815546");
+        disc(s, z, 2.5, 5.8, 0.25, "#24282b");
+      }
     }
-    if (!weak) {
-      disc(0, 220, 0, 8.6, 2.55, dark);
-      disc(0, 220, 2.52, 7.1, 0.45, col);
-      disc(0, 220, 2.95, 5.7, 0.4, metal);
-    }
+    mask = 4;
     const w = weak ? offsets.length * 7.5 : 8.8;
     box(0, z, 1.25, w + 0.6, 9.3, 2.5, dark);
     box(0, z, 2.85, w, 8.8, 1.5, ivory);
@@ -240,81 +277,116 @@ export async function mount(scene: T.Scene, signal: AbortSignal) {
       for (const s of [-1, 1]) disc(s, z, 4.18, 0.68, 0.25, dark);
     }
   }
-  for (const [u, i, x, y, X, Y, n, m] of data.runs) {
-    o = data.objects.find(
-      (v) => v[0] === u && v[1] === i && v[3] === x && v[4] === y,
-    )!;
-    pipe(
-      V(x + 1.2 * n, y + 1.2 * m, 220),
-      V(X + 1.2 * n, Y + 1.2 * m, 220),
-      1.72,
-      color(u, i),
-    );
-  }
+  // The old horizontal 220 cm runs were nearest-neighbour guesses, not CAD routes.
   const meshes: T.InstancedMesh[] = [];
-  for (const [g, parts] of groups) {
-    const inst = new T.InstancedMesh(
-      g,
-      g === luminous ? glow : solid,
-      parts.length,
-    );
-    parts.forEach((p, i) => {
-      inst.setMatrixAt(i, p.matrix);
-      inst.setColorAt(i, p.c);
-    });
-    inst.userData.parts = parts;
-    inst.computeBoundingSphere();
-    root.add(inst);
-    meshes.push(inst);
+  for (const [phaseMask, batch] of groups)
+    for (const [g, parts] of batch) {
+      const inst = new T.InstancedMesh(
+        g,
+        g === luminous ? glow : solid,
+        parts.length,
+      );
+      parts.forEach((p, i) => {
+        inst.setMatrixAt(i, p.matrix);
+        inst.setColorAt(i, p.c);
+      });
+      inst.userData.parts = parts;
+      inst.userData.mask = phaseMask;
+      inst.visible = !!(phaseMask & 2) && !(phaseMask & 8);
+      inst.computeBoundingSphere();
+      root.add(inst);
+      meshes.push(inst);
+    }
+  // Only the 2D plan carries circuit edges. The 3D layer marks associated endpoints,
+  // with normal depth testing: walls stop the highlight just as they stop sight.
+  const ringGeometry = new T.TorusGeometry(1, 0.075, 8, 40);
+  const ringMaterial = new T.MeshBasicMaterial({ color: 0xffffff });
+  const marker = new T.Mesh(ringGeometry, ringMaterial);
+  trace.add(marker);
+  marker.visible = false;
+  const faded = new T.Color("#434846"),
+    mixed = new T.Color();
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let remaining = 0,
+    radius = 12,
+    activePhase: Phase = "rough";
+  const off = new T.Matrix4().makeScale(0, 0, 0);
+  function describe(o: Device) {
+    const loc = conflict(o, rooms[o[8] - 1]?.label ?? "");
+    if (loc) return descr(o) + " · Montaj değil / tefriş teyidi";
+    if (!o[6] && !o[7] && activePhase !== "finish")
+      return "Tavan çıkışı · Pafta " + o[2];
+    if (o[11] === 6) return descr(o) + " · Perde yüzü / detay teyidi";
+    if (
+      activePhase === "rough" &&
+      (o[6] || o[7]) &&
+      !["panel", "dtk", "shaft"].includes(o[2])
+    )
+      return descr(o) + " · Sıva öncesi kasa";
+    return descr(o);
   }
-  const lineMaterial = new T.MeshBasicMaterial({
-    depthTest: false,
-    depthWrite: false,
-    transparent: true,
-    opacity: 0.73,
-  });
-  let path: T.InstancedMesh | undefined;
-  function show(u: number, i: number) {
-    if (path) {
-      trace.remove(path);
-      path.dispose();
-      path = undefined;
+  function show(
+    u: number,
+    i: number,
+    phase: Phase = "rough",
+    selected?: Device,
+  ) {
+    activePhase = phase;
+    const flag = phase === "slab" ? 1 : phase === "rough" ? 2 : 4;
+    for (const mesh of meshes) {
+      mesh.visible =
+        !!(mesh.userData.mask & flag) &&
+        (!(mesh.userData.mask & 8) || i === 11);
+      if (!mesh.visible) continue;
+      (mesh.userData.parts as Part[]).forEach((p, idx) => {
+        const v = p.o,
+          belongs =
+            v[0] === u && (v[1] === i || (v[2] === "panel" && i !== 11));
+        if (mesh.userData.mask & 8)
+          mesh.setMatrixAt(idx, v[0] === u ? p.matrix : off);
+        mesh.setColorAt(
+          idx,
+          !i || belongs ? p.c : mixed.copy(p.c).lerp(faded, 0.76),
+        );
+      });
+      if (mesh.userData.mask & 8) mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
-    if (!i) return;
-    const spans: T.Vector3[][] = [];
-    const height = 237;
-    const connect = (a: T.Vector3, b: T.Vector3) => {
-      if (a.distanceTo(b) > 0.1) spans.push([a, b]);
-    };
-    for (const [v, l, x, y, X, Y] of data.paths)
-      if (u === v && l === i) connect(V(x, y, height), V(X, Y, height));
-    for (const [v, l, k, x, y, z, n, m, , X, Y] of data.objects) {
-      if (u !== v || !(l === i || (k === "panel" && i !== 11))) continue;
-      connect(V(x + n, y + m, z), V(x + n, y + m, height));
-      connect(V(x + n, y + m, height), V(X, Y, height));
+    marker.visible = !!(
+      selected &&
+      (flag !== 1 || (!selected[6] && !selected[7]))
+    );
+    remaining = motion.matches ? 0 : 0.5;
+    if (selected && marker.visible) {
+      const [, , k, x, y, z, n, m] = selected;
+      const pending = !!conflict(selected, rooms[selected[8] - 1]?.label ?? "");
+      radius = k === "panel" || k === "dtk" ? 28 : pending ? 10 : 12;
+      marker.position.set(
+        x + n * 12,
+        y + m * 12,
+        z + (pending ? 14 : 0) - (n || m ? 0 : 4),
+      );
+      marker.quaternion.setFromUnitVectors(
+        V(0, 0, 1),
+        n || m ? V(n, m, 0) : V(0, 0, -1),
+      );
+      marker.scale.setScalar(radius);
+      ringMaterial.color.set(color(u, i));
     }
-    const mat = lineMaterial;
-    mat.color.set(color(u, i));
-    path = new T.InstancedMesh(round, mat, spans.length);
-    spans.forEach(([a, b], idx) => {
-      const v = b.clone().sub(a);
-      temp.position.copy(a).lerp(b, 0.5);
-      temp.quaternion.setFromUnitVectors(up, v.clone().normalize());
-      temp.scale.set(2.3, v.length(), 2.3);
-      temp.updateMatrix();
-      path!.setMatrixAt(idx, temp.matrix);
-    });
-    path.renderOrder = 10;
-    trace.add(path);
+  }
+  function animate(dt: number) {
+    if (!marker.visible || remaining <= 0) return false;
+    remaining = motion.matches ? 0 : Math.max(0, remaining - dt);
+    marker.scale.setScalar(radius * (1 + 0.65 * (remaining / 0.5) ** 2));
+    return true;
   }
   signal.addEventListener(
     "abort",
     () => {
       scene.remove(root, trace);
       for (const mesh of meshes) mesh.dispose();
-      for (const g of groups.keys()) g.dispose();
-      path?.dispose();
-      lineMaterial.dispose();
+      for (const g of [round, cube, pin, luminous, ringGeometry]) g.dispose();
+      ringMaterial.dispose();
       solid.dispose();
       glow.dispose();
     },
@@ -323,9 +395,14 @@ export async function mount(scene: T.Scene, signal: AbortSignal) {
   return {
     data,
     show,
+    animate,
+    describe,
     pick(ray: T.Raycaster, max: number) {
       ray.far = Math.min(15, max + 0.006);
-      const hit = ray.intersectObjects(meshes, false)[0];
+      const hit = ray.intersectObjects(
+        meshes.filter((m) => m.visible),
+        false,
+      )[0];
       ray.far = Infinity;
       return hit
         ? (hit.object.userData.parts[hit.instanceId!].o as Device)

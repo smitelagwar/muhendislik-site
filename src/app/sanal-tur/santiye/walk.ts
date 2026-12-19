@@ -1,5 +1,6 @@
 import * as T from "three/src/Three.js";
 import { fragment, skyFragment, vertex } from "./surfaces";
+import { conflict } from "../elektrik/evidence";
 import type { Room } from "../tour";
 
 import beamBounds from "./beams.json";
@@ -120,7 +121,7 @@ export async function startWalk(
   scene.add(building, sky);
   const equipment = electric
     ? await import("../elektrik/system").then((m) =>
-        m.mount(scene, signal).then((app) => ({ ...app, descr: m.descr })),
+        m.mount(scene, signal, rooms),
       )
     : undefined;
   const ray = new T.Raycaster(),
@@ -144,6 +145,16 @@ export async function startWalk(
     lastPick = 0;
   const keys = new Set<string>(),
     opts = { signal };
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let aim:
+    | {
+        fromYaw: number;
+        fromPitch: number;
+        yaw: number;
+        pitch: number;
+        t: number;
+      }
+    | undefined;
   function reset() {
     keys.clear();
     jx = jy = 0;
@@ -169,6 +180,7 @@ export async function startWalk(
   const at = (xx: number, yy: number) =>
     grid[Math.round(yy * 25) * 1190 + Math.round(xx * 25)] ?? 0;
   function move(dx: number, dy: number) {
+    aim = undefined;
     const count = Math.ceil(Math.hypot(dx, dy) / 0.021);
     for (let i = 0; i < count; i++) {
       if (at(x + dx / count, y) >= 128) x += dx / count;
@@ -207,6 +219,7 @@ export async function startWalk(
   );
   window.addEventListener("keyup", (e) => keys.delete(e.code), opts);
   function turn(dx: number, dy: number) {
+    aim = undefined;
     yaw += dx;
     pitch = T.MathUtils.clamp(pitch + dy, -1.42, 1.42);
     dirty = true;
@@ -325,6 +338,15 @@ export async function startWalk(
         (f * Math.cos(yaw) - s * Math.sin(yaw)) * step,
       );
     }
+    if (aim) {
+      aim.t = motion.matches ? 1 : Math.min(1, aim.t + dt / 0.36);
+      const ease = 1 - (1 - aim.t) ** 3;
+      yaw = aim.fromYaw + (aim.yaw - aim.fromYaw) * ease;
+      pitch = aim.fromPitch + (aim.pitch - aim.fromPitch) * ease;
+      if (aim.t >= 1) aim = undefined;
+      dirty = true;
+    }
+    if (equipment?.animate(dt)) dirty = true;
     if (!dirty) return;
     camera.position.set(x, y, 1.64);
     camera.lookAt(x + Math.sin(yaw), y + Math.cos(yaw), 1.64 + Math.tan(pitch));
@@ -339,7 +361,7 @@ export async function startWalk(
       const point = equipment?.pick(ray, hit?.distance ?? Infinity);
       const label =
         point && equipment
-          ? equipment.descr(point)
+          ? equipment.describe(point)
           : hit?.face
             ? identify(geo.getAttribute("kind").getX(hit.face.a), hit.point)
             : "";
@@ -368,16 +390,23 @@ export async function startWalk(
   tick(performance.now());
   return {
     layout: equipment?.data,
-    show(u: number, i: number) {
-      equipment?.show(u, i);
+    show(
+      u: number,
+      i: number,
+      phase?: import("../elektrik/evidence").Phase,
+      selected?: import("../elektrik/system").Device,
+    ) {
+      equipment?.show(u, i, phase, selected);
       dirty = true;
     },
     focus(o: import("../elektrik/system").Device) {
       const [, , kind, X, Y, Z, n, m, id] = o;
       const r = rooms[id - 1];
       if (!r) return;
-      const tx = X / 100,
-        ty = Y / 100;
+      const pending = !!conflict(o, r.label);
+      const tx = (X + (pending ? 5 * n : 0)) / 100,
+        ty = (Y + (pending ? 5 * m : 0)) / 100,
+        tz = (Z + (pending ? 14 : 0)) / 100;
       let best = Infinity;
       for (let a = 0; a < 32; a++)
         for (let d = 0.6; d < 2.8; d += 0.12) {
@@ -394,7 +423,7 @@ export async function startWalk(
             Math.hypot(xx - r.x, yy - r.y) * 0.06;
           if (score >= best) continue;
           const from = new T.Vector3(xx, yy, 1.64);
-          const delta = new T.Vector3(tx, ty, Z / 100).sub(from);
+          const delta = new T.Vector3(tx, ty, tz).sub(from);
           const check = new T.Raycaster(
             from,
             delta.clone().normalize(),
@@ -413,12 +442,28 @@ export async function startWalk(
       reset();
       room = r;
       onRoom(r);
-      yaw = Math.atan2(tx - x, ty - y);
-      pitch = Math.atan2(Z / 100 - 1.64, Math.hypot(tx - x, ty - y));
+      // Warp position only to the existing visibility-tested stand point. Do
+      // not interpolate positions through doors/walls. Settle the last degrees
+      // optically at that same point; keyboard, touch or mouse cancels it.
+      const endYaw = Math.atan2(tx - x, ty - y);
+      const endPitch = Math.atan2(tz - 1.64, Math.hypot(tx - x, ty - y));
+      const deltaYaw = Math.atan2(
+        Math.sin(yaw - endYaw),
+        Math.cos(yaw - endYaw),
+      );
+      const fromYaw = endYaw + T.MathUtils.clamp(deltaYaw, -0.21, 0.21);
+      const fromPitch =
+        endPitch + T.MathUtils.clamp(pitch - endPitch, -0.1, 0.1);
+      aim = motion.matches
+        ? undefined
+        : { fromYaw, fromPitch, yaw: endYaw, pitch: endPitch, t: 0 };
+      yaw = aim ? fromYaw : endYaw;
+      pitch = aim ? fromPitch : endPitch;
       dirty = true;
       lastPick = 0;
     },
     go(r: Room) {
+      aim = undefined;
       reset();
       room = r;
       x = r.x;
