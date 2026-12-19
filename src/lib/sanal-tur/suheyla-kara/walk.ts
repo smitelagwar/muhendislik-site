@@ -2,14 +2,21 @@ import * as ThreeRuntime from "three";
 import type * as FullThree from "three/src/Three.js";
 import type { Material, Object3D } from "three/src/Three.js";
 import {
-  ASSETS_BY_MODE, assetUrl, walker, walkStep,
-  type Asset, type Manifest, type Mode, type Point2, type Room,
+  ASSETS_BY_MODE, inPolygon, walker, walkStep,
+  type Asset, type ElectricalDevice, type Manifest, type Mode, type Obstacle, type Phase, type Point2, type Point3, type Room,
 } from "./manifest";
 
 const {
-  ACESFilmicToneMapping, AmbientLight, Box3, Color, DirectionalLight, HemisphereLight,
-  LoadingManager, Mesh, PerspectiveCamera, PMREMGenerator, Scene, SRGBColorSpace, Texture, Vector3, WebGLRenderer,
+  ACESFilmicToneMapping, AmbientLight, Box3, BufferGeometry, Color, DirectionalLight, EquirectangularReflectionMapping, HemisphereLight, LineBasicMaterial, LineLoop,
+  InstancedMesh, LoadingManager, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, Plane, PointLight, PMREMGenerator, PlaneGeometry, Quaternion, Raycaster, RingGeometry, Scene, ShaderMaterial, SpotLight, SRGBColorSpace, Texture, Vector2, Vector3, WebGLRenderer,
 } = ThreeRuntime as unknown as typeof FullThree;
+
+import { createControls, type KaraAction } from "./input";
+import { readBytes } from "./details";
+import { loadLayout, mayPlace, offsetFootprint, saveLayout, type EditPose, type EditSelection } from "./edit";
+import type { MeshStandardMaterial } from "three/src/Three.js";
+
+export type SceneInspection = { id: string; label: string; layer: string; material: string; section?: string };
 
 interface KaraGltfLoader {
   setMeshoptDecoder(decoder: unknown): KaraGltfLoader;
@@ -28,18 +35,24 @@ const MeshoptDecoder: unknown = require("three/addons/libs/meshopt_decoder.modul
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 type Quality = "otomatik" | "akici" | "detayli";
-type Facing = { x: number; z: number; yaw: number };
+type Facing = { x: number; z: number; yaw: number; pitch: number };
 type Events = {
   progress: (n: number) => void;
   frame: (facing: Facing) => void;
   failure: (message: string) => void;
+  locked: (on: boolean) => void;
+  lockUnavailable: () => void;
+  measured: (fps: number | null) => void;
+  inspection: (value: SceneInspection | null) => void;
+  selection: (value: EditSelection | null, tip?: string) => void;
+  action: (key: KaraAction) => void;
+  hint: (reason: string) => void;
 };
 
 const EYE = 1.64;
 const TAU = Math.PI * 2;
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 const wrapAngle = (n: number) => Math.atan2(Math.sin(n), Math.cos(n));
-const hash = /^[0-9a-f]{64}$/;
 
 function disposeTree(root: Object3D) {
   const materials = new Set<Material>();
@@ -54,35 +67,6 @@ function disposeTree(root: Object3D) {
     m.dispose();
   }
   for (const t of textures) t.dispose();
-}
-
-async function modelBytes(asset: Asset, signal: AbortSignal, progress: (loaded: number) => void) {
-  const response = await fetch(assetUrl(asset), { signal, credentials: "same-origin", redirect: "error" });
-  if (!response.ok || !response.body) throw Error("Sahne dosyası yüklenemedi.");
-  const buffer = new Uint8Array(asset.bytes);
-  const reader = response.body.getReader();
-  let offset = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (offset + value.byteLength > buffer.length) throw Error("Sahne dosyası beklenenden büyük.");
-      buffer.set(value, offset);
-      offset += value.byteLength;
-      progress(offset);
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-    reader.releaseLock();
-  }
-  signal.throwIfAborted();
-  if (offset !== buffer.length || !hash.test(asset.sha256) || !globalThis.crypto?.subtle) {
-    throw Error("Sahne dosyasının bütünlüğü doğrulanamadı.");
-  }
-  const digest = await crypto.subtle.digest("SHA-256", buffer);
-  const actual = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-  if (actual !== asset.sha256) throw Error("Sahne dosyasının bütünlüğü doğrulanamadı.");
-  return buffer.buffer;
 }
 
 export async function createWalk(
@@ -103,19 +87,34 @@ export async function createWalk(
     throw Error("Sahne haricî kaynaktan veri yükleyemez.");
   });
   const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
-  const assetNames = ASSETS_BY_MODE[mode];
-  const total = assetNames.reduce((sum, name) => sum + manifest.assets[name].bytes, 0);
+  const pendingSectors = new Map<string,Promise<void>>();
+  const loadedSectors = new Set<string>();
+  const initialAssets: {name:string;asset:Asset}[] = ASSETS_BY_MODE[mode].flatMap((name) => {
+    const asset = manifest.assets[name]; return asset ? [{name,asset}] : [];
+  });
+  const initialSector = mode === "normal" ? manifest.furnitureSectors?.[initial.unit] : undefined;
+  if (initialSector) initialAssets.push({name:"sector-"+initial.unit,asset:initialSector});
+  const total = initialAssets.reduce((sum, item) => sum + item.asset.bytes, 0);
   const loaded = new Map<string, number>();
   const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = altMode ? 1.03 : 1.07;
+  renderer.toneMappingExposure = altMode ? 1.17 : 1.07;
+  const phaseScenes = new Map<Phase,Object3D>();
+  const pendingLayers = new Map<Phase,Promise<Object3D>>();
+  const imageCache = new Map<string,Promise<InstanceType<typeof Texture>>>();
+  const imageBitmaps = new Set<ImageBitmap>();
+  let phase: Phase = "rough";
+  let phaseGeneration = 0;
   let environmentTarget: ReturnType<InstanceType<typeof PMREMGenerator>["fromScene"]> | undefined;
   let disposed = false;
   let frame = 0;
   let reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const canStand = walker(manifest.triangles, mode === "normal" ? manifest.obstacles : [], true);
+  let obstacles: Obstacle[] = mode === "normal" ? manifest.obstacles : [];
+  let canStand = walker(manifest.triangles, obstacles, true);
+  const bareStand = walker(manifest.triangles, [], true, 0);
+  const fences = manifest.doorFences ?? [];
   const opts = { signal };
   const resize = new ResizeObserver(() => reflow());
   const cleanup = () => {
@@ -125,12 +124,94 @@ export async function createWalk(
     resize.disconnect();
     disposeTree(scene);
     environmentTarget?.dispose();
+    for (const bmp of imageBitmaps) bmp.close();
     renderer.dispose();
   };
   signal.addEventListener("abort", cleanup, { once: true });
+  const primaryMaterials = new Map<Material, Map<string, MeshStandardMaterial>>();
+  const baked = new Set<MeshStandardMaterial>();
+  function uvTexture(file: string, linear = false) {
+    const existing=imageCache.get(file); if(existing) return existing;
+    const promise=(async()=>{
+      const buf=await readBytes(manifest.lightmaps![file],signal);
+      const bmp=await createImageBitmap(new Blob([buf],{type:"image/webp"}),{colorSpaceConversion:"none",premultiplyAlpha:"none"});
+      if(signal.aborted){bmp.close(); signal.throwIfAborted();}
+      imageBitmaps.add(bmp);
+      const tex=new Texture(bmp); if(!linear)tex.colorSpace=SRGBColorSpace;
+      tex.flipY=false;tex.channel=1;tex.needsUpdate=true;
+      signal.addEventListener("abort",()=>tex.dispose(),{once:true});
+      return tex;
+    })();
+    imageCache.set(file,promise);return promise;
+  }
+  async function applyBakes(root: Object3D) {
+    const meshes: {node:InstanceType<typeof Mesh>;file:string;aoFile?:string}[]=[];
+    root.traverse((node)=>{
+      const file=node.userData.karaLightmap;
+      if(!(node instanceof Mesh)||typeof file!=="string"||!manifest.lightmaps?.[file]||!node.geometry.getAttribute("uv1"))return;
+      const authored=typeof node.userData.karaAO==="string"?node.userData.karaAO:file.replace(/^sk-finish-/,"sk-ao-");
+      const aoFile=mode==="normal"&&/^sk-ao-/.test(authored)&&manifest.lightmaps?.[authored]?authored:undefined;
+      meshes.push({node,file,aoFile});
+    });
+    await Promise.all(meshes.map(async({node,file,aoFile})=>{
+      const [tex,ao]=await Promise.all([uvTexture(file),aoFile?uvTexture(aoFile,true):undefined]);
+      const bake=(material:Material)=>{
+        if(!(material as MeshStandardMaterial).isMeshStandardMaterial)return material;
+        const requestedMix=Math.max(.10,Math.min(1,Number(node.userData.karaBakeMix)||1));
+        const paint=mode==="normal"&&/kire[cç]|boya|tavan|al[cç][ıi]|paint/i.test(material.name);
+        const mix=paint?Math.min(.23,requestedMix):requestedMix;
+        const gain=Math.max(.65,Math.min(1.52,Number(node.userData.karaLightmapGain??node.userData.karaLightmapIntensity)||1.07));
+        const aoPower=clamp(Number(node.userData.karaAOStrength)||(paint ? .31 : .38),.24,.72);
+        const key=file+":"+(mix*gain).toFixed(2)+":"+String(aoFile??"")+":"+(ao?aoPower.toFixed(2):"");
+        let files=primaryMaterials.get(material);
+        if(!files){files=new Map();primaryMaterials.set(material,files);}
+        const existing=files.get(key);if(existing)return existing;
+        const clone=(material as MeshStandardMaterial).clone();
+        clone.lightMap=tex;
+        if(paint&&clone.normalMap)clone.normalScale.multiplyScalar(.44);
+        clone.lightMapIntensity=mix*gain;
+        clone.userData.karaDayLightmap=clone.lightMapIntensity;
+        const satinFloor=mode==="normal"&&/parke|oak floor/i.test(material.name);
+        if(ao||satinFloor){
+          // Baked visibility changes diffuse illumination, not roughness, specular or emission.
+          // Use the exact same authored UV1 and do not apply a second sRGB transfer.
+          clone.onBeforeCompile=(shader)=>{
+            if(satinFloor) shader.fragmentShader=shader.fragmentShader.replace("<roughnessmap_fragment>",
+              "<roughnessmap_fragment>\nroughnessFactor = max(roughnessFactor, 0.47);");
+            if(!ao)return;
+            shader.uniforms.karaVisibility={value:ao};shader.uniforms.karaVisibilityStrength={value:aoPower};
+            shader.fragmentShader="uniform sampler2D karaVisibility;\nuniform float karaVisibilityStrength;\n"+shader.fragmentShader;
+            shader.fragmentShader=shader.fragmentShader.replace(
+              "vec3 totalDiffuse = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;",
+              "vec3 totalDiffuse = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;\n"+
+              "float karaAO = texture2D(karaVisibility, vLightMapUv).r;\n"+
+              "totalDiffuse *= mix(1.0, clamp(karaAO, 0.16, 1.0), karaVisibilityStrength);"
+            );
+          };
+          clone.customProgramCacheKey=()=>"kara-shell-pbr-r3:"+(ao?"ao":"unbaked")+":"+(satinFloor?"satin":"base");
+        }
+        files.set(key,clone);baked.add(clone);return clone;
+      };
+      node.material=Array.isArray(node.material)?node.material.map(bake):bake(node.material);
+    }));
+  }
+  // Same-origin byte verification starts for the essential mode textures in parallel
+  // with GLB download/parse, rather than adding a second network round trip.
+  for(const file of Object.keys(manifest.lightmaps??{})){
+    const normal=file.startsWith("sk-finish-")||file.startsWith("sk-ao-");
+    if((mode==="normal"&&normal)||(mode!=="normal"&&file.startsWith("sk-site-"))){
+      void uvTexture(file,file.startsWith("sk-ao-")).catch(()=>{});
+    }
+  }
+  const earlyHorizon=manifest.horizon?readBytes(manifest.horizon,signal).catch(()=>null):null;
+  function inspectLayer(layer: Object3D) {
+    let meshes = 0;
+    layer.traverse((o) => { if (o instanceof Mesh && o.geometry.getAttribute("position")?.count > 2) meshes++; });
+    if (!meshes || new Box3().setFromObject(layer).isEmpty()) throw Error("Sahne katmanı boş.");
+  }
   try {
-    await Promise.all(assetNames.map(async (name) => {
-      const bytes = await modelBytes(manifest.assets[name], signal, (n) => {
+    await Promise.all(initialAssets.map(async ({name,asset}) => {
+      const bytes = await readBytes(asset, signal, (n) => {
         loaded.set(name, n);
         events.progress(Math.floor(94 * [...loaded.values()].reduce((a, b) => a + b, 0) / total));
       });
@@ -141,13 +222,17 @@ export async function createWalk(
         signal.throwIfAborted();
         return;
       }
-      let meshes = 0;
-      layer.traverse((o) => { if (o instanceof Mesh && o.geometry.getAttribute("position")?.count > 2) meshes++; });
-      if (!meshes || new Box3().setFromObject(layer).isEmpty()) {
+      try {
+        inspectLayer(layer);
+        await applyBakes(layer);
+        signal.throwIfAborted();
+        scene.add(layer);
+        if (name === "electrical") phaseScenes.set("rough",layer);
+        if (name.startsWith("sector-")) loadedSectors.add(name.slice(7));
+      } catch (e) {
         disposeTree(layer);
-        throw Error("Sahne katmanı boş.");
+        throw e;
       }
-      scene.add(layer);
     }));
   } catch (e) {
     cleanup();
@@ -155,51 +240,319 @@ export async function createWalk(
   }
   signal.throwIfAborted();
 
-  const ambient = new HemisphereLight("#d4e6fb", "#b0a396", altMode ? 2.3 : 1.14);
-  const sun = new DirectionalLight("#ffead4", altMode ? 1.6 : 2.2);
+  const hasBake = baked.size > 0;
+  const dayFill = hasBake ? (altMode ? 1.23 : .48) : altMode ? 2.3 : 1.14;
+  const daySun = hasBake ? (altMode ? 1.11 : .34) : altMode ? 1.6 : 2.2;
+  const ambient = new HemisphereLight("#d4e6fb", "#b0a396", dayFill);
+  const sun = new DirectionalLight("#ffead4", daySun);
   sun.position.set(-7, 8, 4);
   scene.add(ambient, sun);
   if (!altMode) {
     // Local neutral fill/reflections: no HDR fetch or changing the authored material color.
     const studio = new RoomEnvironment();
     const pmrem = new PMREMGenerator(renderer);
-    environmentTarget = pmrem.fromScene(studio, .05, .1, 100);
+    environmentTarget = pmrem.fromScene(studio, .035, .1, 100);
     studio.dispose();
     pmrem.dispose();
     scene.environment = environmentTarget.texture;
-    scene.environmentIntensity = .92;
-    const fill = new DirectionalLight("#e0e9ff", .47);
+    scene.environmentIntensity = hasBake ? .24 : .92;
+    const fill = new DirectionalLight("#e0e9ff", hasBake ? .12 : .47);
     fill.position.set(5, 4, -5);
-    scene.add(fill, new AmbientLight("#fff3e7", .28));
+    scene.add(fill, new AmbientLight("#fff3e7", hasBake ? .04 : .28));
   }
 
+  let horizon: InstanceType<typeof Texture> | undefined;
+  if (manifest.horizon) {
+    try {
+      const bytes = await earlyHorizon;
+      if(!bytes)throw Error("Çevre görüntüsü yüklenemedi.");
+      const bmp = await createImageBitmap(new Blob([bytes],{type:"image/webp"}),{imageOrientation:"flipY"});
+      if(signal.aborted) {bmp.close();signal.throwIfAborted();}
+      imageBitmaps.add(bmp);
+      horizon = new Texture(bmp);
+      horizon.mapping = EquirectangularReflectionMapping;
+      horizon.flipY = false; // ImageBitmap already flipped on decode; UV1 atlases never flip.
+      horizon.colorSpace = SRGBColorSpace;
+      horizon.needsUpdate = true;
+      scene.background = horizon;
+      scene.backgroundIntensity = .92;
+      signal.addEventListener("abort",() => horizon?.dispose(),{once:true});
+    } catch (e) {
+      if(signal.aborted) throw e;
+      // A separately verified horizon must not make the whole floor unusable.
+    }
+  }
+  const hallFills = mode==="normal" ? [
+    [16.9,2.51,-11.39],[21.4,2.51,-10.93],[25.4,2.51,-11.04],
+  ].map(([x,y,z])=>{const l=new PointLight("#fff1dc",0,4.0,2);l.position.set(x,y,z);scene.add(l);return l;}) : [];
+  let hallMix=0;
+  const windowLights=mode==="normal"?manifest.roomLighting:undefined;
+  const windowLight=windowLights&&Object.keys(windowLights).length?
+    new SpotLight("#e3edff",0,6.0,.84,.82,2):undefined;
+  let currentWindowRoom="", windowMix=0, windowEnergy=0;
+  if(windowLight) scene.add(windowLight,windowLight.target);
+  const skyDay = new Color(altMode ? "#b1b6b7" : "#bcc7cf"), skyNight = new Color("#1c273c");
   const eye = new PerspectiveCamera(63, 1, .035, 150);
   const euler = eye.rotation;
   euler.order = "YXZ";
   const aim = new Vector3();
   let feet: Point2 = [initial.spawn[0], initial.spawn[2]];
-  let groundY = initial.spawn[1], yaw = 0, pitch = 0, targetYaw = 0, targetPitch = 0;
+  let groundY = initial.spawn[1], floorY = initial.spawn[1], yaw = 0, pitch = 0, targetYaw = 0, targetPitch = 0;
   let speed = 1;
   let paused = false, invalidated = true;
   let quality: Quality = "otomatik", scale = 1, last = performance.now(), nextReport = 0;
   let slowFrames = 0, recoverFrames = 0;
-  let look: { id: number; x: number; y: number } | undefined;
-  let joystick: { id: number; x: number; y: number; dx: number; dy: number } | undefined;
-  const keys = new Set<string>();
-  const moveCodes = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
-  const pressed = (...codes: string[]) => codes.some((c) => keys.has(c));
-  const stop = () => {
-    keys.clear();
-    look = undefined;
-    joystick = undefined;
-    stick.style.setProperty("--x", "0px");
-    stick.style.setProperty("--y", "0px");
-  };
-
+  let sampleStart = 0, framesDrawn = 0, smoothed = 0, forceUntil = 0, measuring = false;
+  let night = false, dusk = 0, lastPick = 0, previousPick = "";
+  const ray = new Raycaster(), center = new Vector2();
+  const floorPlane = new Plane(new Vector3(0,1,0),0);
+  const scratch = new Vector3(), worldUp = new Vector3(0,1,0);
+  const ring = new Mesh(new RingGeometry(.095,.113,36),new MeshBasicMaterial({ color:"#ddff70", transparent:true, opacity:.87, depthTest:true, depthWrite:false }));
+  ring.visible = false;
+  scene.add(ring);
+  type Editable = { object: Object3D; obstacle: Obstacle; label: string; world: InstanceType<typeof Vector3>; quaternion: InstanceType<typeof Quaternion> };
+  const catalogue = new Map<string,Editable>();
+  const shadows = new Map<string,{mesh:InstanceType<typeof InstancedMesh>;slot:number}>();
+  const shadeMatrix = new Matrix4();
+  const shadeGeo = new PlaneGeometry();
+  const shadeMat = new ShaderMaterial({
+    transparent:true, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-1,
+    vertexShader:'varying vec2 q; void main(){q=(uv-.5)*2.;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}',
+    fragmentShader:'varying vec2 q; void main(){vec2 edge=max(abs(q)-vec2(.54),0.);float fade=1.-smoothstep(.02,.48,length(edge));gl_FragColor=vec4(.055,.039,.023,.28*fade);}',
+  });
+  const shadeOrientation = new Quaternion().setFromAxisAngle(new Vector3(1,0,0), -Math.PI/2);
+  signal.addEventListener("abort",()=>{shadeGeo.dispose();shadeMat.dispose();},{once:true});
+  const footprintPreview = new LineLoop(new BufferGeometry(),new LineBasicMaterial({ color:"#cfff70", transparent:true, opacity:.98 }));
+  footprintPreview.visible = false;
+  scene.add(footprintPreview);
+  signal.addEventListener("abort",() => { footprintPreview.geometry.dispose(); footprintPreview.material.dispose(); },{once:true});
+  let nextPreview = 0;
+  scene.updateMatrixWorld(true);
+  function registerItems(root: Object3D) {
+    const fresh: Editable[]=[];
+    if (mode === "normal") root.traverse((n) => {
+    if (n.userData.karaEditable !== true || typeof n.userData.karaItemId !== "string") return;
+    const item = manifest.obstacles.find((o) => o.id === n.userData.karaItemId);
+    if (item) {
+      const value={ object:n, obstacle:item, label: typeof n.userData.karaLabel === "string" ? n.userData.karaLabel : item.id,
+        world:n.getWorldPosition(new Vector3()), quaternion:n.quaternion.clone() };
+      catalogue.set(item.id,value); fresh.push(value);
+    }
+    });
+    if(fresh.length){
+      const stamps=new InstancedMesh(shadeGeo,shadeMat,fresh.length);stamps.raycast=()=>{};stamps.frustumCulled=false;
+      stamps.renderOrder=-1;scene.add(stamps);
+      fresh.forEach((item,slot)=>{shadows.set(item.obstacle.id,{mesh:stamps,slot});stamp(item);});
+      signal.addEventListener("abort",()=>stamps.dispose(),{once:true});
+    }
+  }
+  registerItems(scene);
+  const layout = new Map<string,EditPose>();
+  const saved = mode === "normal" ? loadLayout(manifest.revision) : [];
+  const parked = new Map(saved.map((p) => [p.id,p]));
+  const history: { id:string; before?: EditPose }[] = [];
+  let editOn = false, selected: string | undefined, holding = false, rotation = 0;
+  const floorOutline = (item: Editable, pose: EditPose) =>
+    offsetFootprint(item.obstacle.footprint,[item.world.x,item.world.z],pose);
+  function editedObstacles() {
+    obstacles = manifest.obstacles.map((obstacle) => {
+      const pose = layout.get(obstacle.id), item = catalogue.get(obstacle.id);
+      return pose && item ? {id:obstacle.id,footprint:floorOutline(item,pose)} : obstacle;
+    });
+    canStand = walker(manifest.triangles, obstacles, true);
+  }
+  function transform(item: Editable, next?: EditPose) {
+    const world = new Vector3(next?.x ?? item.world.x,item.world.y,next?.z ?? item.world.z);
+    item.object.position.copy(item.object.parent?.worldToLocal(world) ?? world);
+    item.object.quaternion.copy(item.quaternion);
+    if (next?.rotation) item.object.quaternion.premultiply(new Quaternion().setFromAxisAngle(worldUp,next.rotation));
+    item.object.updateMatrixWorld(true);
+    stamp(item,next);
+  }
+  function stamp(item: Editable, next?: EditPose) {
+    const info=shadows.get(item.obstacle.id);
+    if(!info)return;
+    const ox=item.obstacle.footprint.map(p=>p[0]),oz=item.obstacle.footprint.map(p=>p[1]);
+    const center=(Math.max(...ox)+Math.min(...ox))/2,depth=(Math.max(...oz)+Math.min(...oz))/2;
+    const dx=center-item.world.x,dz=depth-item.world.z, a=next?.rotation??0;
+    const point=new Vector3((next?.x??item.world.x)+dx*Math.cos(a)+dz*Math.sin(a),.018,
+      (next?.z??item.world.z)-dx*Math.sin(a)+dz*Math.cos(a));
+    const quat=new Quaternion().setFromAxisAngle(worldUp,a).multiply(shadeOrientation);
+    const scale=new Vector3(Math.max(...ox)-Math.min(...ox)+.15,Math.max(...oz)-Math.min(...oz)+.15,1);
+    info.mesh.setMatrixAt(info.slot,shadeMatrix.compose(point,quat,scale));
+    info.mesh.instanceMatrix.needsUpdate=true;
+  }
+  function updateLocal() {
+    editedObstacles(); saveLayout(manifest.revision,[...parked.values(),...layout.values()]);
+    invalidated = true; forceUntil = performance.now() + 400;
+  }
+  function saveEdit(pose: EditPose, record = true) {
+    const item = catalogue.get(pose.id);
+    if (!item) return false;
+    const outline = floorOutline(item,pose);
+    if (!mayPlace(pose.id,outline,bareStand,obstacles,fences)) return false;
+    const previous = layout.get(pose.id);
+    layout.set(pose.id,pose);
+    editedObstacles();
+    if (!canStand(feet)) {
+      if (previous) layout.set(pose.id,previous);
+      else layout.delete(pose.id);
+      editedObstacles(); return false;
+    }
+    if (record) history.push({id:pose.id,before:previous});
+    parked.delete(pose.id);
+    transform(item,pose);
+    updateLocal();
+    return true;
+  }
+  function ensureSector(unit: string): Promise<void> {
+    const spec = mode === "normal" ? manifest.furnitureSectors?.[unit] : undefined;
+    if (!spec || loadedSectors.has(unit)) return Promise.resolve();
+    const existing = pendingSectors.get(unit);
+    if (existing) return existing;
+    const task = (async () => {
+      const bytes = await readBytes(spec,signal);
+      const { scene: layer } = await loader.parseAsync(bytes,"");
+      try {
+        signal.throwIfAborted();
+        inspectLayer(layer);
+        scene.add(layer); scene.updateMatrixWorld(true); registerItems(layer);
+        loadedSectors.add(unit);
+        for (const item of parked.values()) if (catalogue.has(item.id) && !layout.has(item.id)) saveEdit(item,false);
+        invalidated = true; forceUntil = performance.now()+400;
+      } catch(e) {disposeTree(layer);throw e;}
+    })();
+    pendingSectors.set(unit,task);
+    void task.catch(()=>{}).finally(()=>pendingSectors.delete(unit));
+    return task;
+  }
+  const unitOutlines = manifest.rooms.flatMap((r) => (r.roomOutline??[]).map((a) => ({
+    unit:r.unit,room:r.id,outer:a.outer,holes:a.holes,
+    minX:Math.min(...a.outer.map((p)=>p[0])),maxX:Math.max(...a.outer.map((p)=>p[0])),
+    minZ:Math.min(...a.outer.map((p)=>p[1])),maxZ:Math.max(...a.outer.map((p)=>p[1])),
+  })));
+  const areaOf = ([x,z]: Point2) => unitOutlines.find((a)=>x>=a.minX&&x<=a.maxX&&z>=a.minZ&&z<=a.maxZ&&
+    inPolygon([x,z],a.outer)&&!a.holes.some((h)=>inPolygon([x,z],h)));
+  const sectorOf=(point:Point2)=>areaOf(point)?.unit;
+  let nextWarm = performance.now() + 2200, pendingHint = "", pendingAt = 0;
+  let lastWarmLocation: Point2 = [initial.spawn[0],initial.spawn[2]];
+  function prefetchNear(now: number) {
+    if (mode !== "normal" || paused || !manifest.furnitureSectors || now < nextWarm || pendingSectors.size ||
+        Math.hypot(feet[0] - lastWarmLocation[0],feet[1] - lastWarmLocation[1]) < 1.0) return;
+    nextWarm = now + 2700;
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?:string } }).connection;
+    if (connection?.saveData || connection?.effectiveType?.includes("2g")) return;
+    const scored = Object.keys(manifest.furnitureSectors).filter((u) => !loadedSectors.has(u)).map((unit) => ({
+      unit, distance: Math.min(...manifest.rooms.filter((r)=>r.unit===unit).map((r)=>Math.hypot(r.spawn[0]-feet[0],r.spawn[2]-feet[1]))),
+    })).sort((a,b)=>a.distance-b.distance);
+    const first = scored[0];
+    if (first && first.distance <= 9) {
+      lastWarmLocation = [...feet];
+      void ensureSector(first.unit).catch(()=>{});
+    }
+  }
+  function notifySelection(tip?: string) {
+    const item = selected ? catalogue.get(selected) : undefined;
+    events.selection(item && selected ? {id:selected,label:item.label,grabbing:holding} : null,tip);
+  }
+  function undo() {
+    const step = history.pop();
+    if (!step) { notifySelection("Geri alınacak hareket yok."); return false; }
+    const changed = layout.get(step.id), item = catalogue.get(step.id);
+    if (!item) return false;
+    if (step.before) layout.set(step.id,step.before); else layout.delete(step.id);
+    editedObstacles();
+    if (!canStand(feet)) {
+      if (changed) layout.set(step.id,changed); else layout.delete(step.id);
+      editedObstacles(); history.push(step); notifySelection("Önce eşyanın bırakılacağı yerden uzaklaş."); return false;
+    }
+    transform(item,step.before); updateLocal();
+    holding = false; notifySelection("Son hareket geri alındı."); return true;
+  }
+  function lookAt(point: Point3) {
+    aim.fromArray(point).sub(eye.position);
+    targetYaw = Math.atan2(-aim.x,-aim.z);
+    targetPitch = clamp(Math.atan2(aim.y,Math.hypot(aim.x,aim.z)), -1.36, 1.36);
+    invalidated = true;
+  }
+  function describe(pixel?: InstanceType<typeof Vector2>) {
+    ray.setFromCamera(pixel??center,eye);
+    const hits = ray.intersectObjects(scene.children,true);
+    for (const hit of hits) {
+      if (hit.distance > 7) break;
+      let node: Object3D | null = hit.object;
+      if (node === ring) continue;
+      let hidden = false;
+      for (let p: Object3D | null = node; p; p = p.parent) if (!p.visible) hidden = true;
+      if (hidden) continue;
+      while (node && node !== scene) {
+        const d = node.userData;
+        if (typeof d.karaLayer === "string" && ["beam","column","shear-wall","stair","slab","masonry"].includes(d.karaLayer)) {
+          const id = typeof d.karaId === "string" ? d.karaId : node.name.match(/^[KSP][0-9]{2,5}/)?.[0] ?? "";
+          const fallback: Record<string,string> = {beam:"Kiriş",column:"Kolon","shear-wall":"Perde",stair:"Merdiven",slab:"Döşeme",masonry:"Dolgu duvar"};
+          const label = typeof d.karaLabel === "string" ? d.karaLabel : fallback[d.karaLayer];
+          const section = typeof d.karaWidthM === "number" && typeof d.karaDepthM === "number" ?
+            Math.round(d.karaWidthM * 100) + " × " + Math.round(d.karaDepthM * 100) + " cm" : undefined;
+          return {id,label,layer:d.karaLayer,material:d.karaLayer==="masonry"?"Dolgu / kagir":"Betonarme",section};
+        }
+        node = node.parent;
+      }
+      // Do not read IDs through a visible foreground surface.
+      return null;
+    }
+    return null;
+  }
+  function editAction() {
+    ray.setFromCamera(center,eye);
+    if (holding && selected) {
+      floorPlane.constant = -groundY;
+      if (!ray.ray.intersectPlane(floorPlane,scratch) || scratch.distanceTo(eye.position) > 7) {
+        notifySelection("Nişangâhı yakındaki zemine yönelt."); return;
+      }
+      if (!saveEdit({id:selected,x:scratch.x,z:scratch.z,rotation})) {
+        notifySelection("Bırakılmadı: duvar, eşya veya kapı geçişiyle çakışıyor."); return;
+      }
+      holding = false; notifySelection("Yerleşim bu tarayıcıya kaydedildi."); return;
+    }
+    const first = ray.intersectObjects(scene.children,true).find((h) => h.distance <= 5.2 && h.object instanceof Mesh && h.object.visible && h.object !== ring);
+    let node = first?.object as Object3D | null | undefined;
+    while (node && !catalogue.has(node.userData.karaItemId)) node = node.parent;
+    if (!node) { notifySelection("Taşınabilir bir eşyaya bak."); return; }
+    selected = node.userData.karaItemId;
+    if (!selected) return;
+    rotation = layout.get(selected)?.rotation ?? 0;
+    holding = true; notifySelection("Zemine bak ve E ile bırak; R ile yerleşim açısını değiştir.");
+  }
+  function pickStructure(point?: InstanceType<typeof Vector2>) {
+    const result=describe(point);
+    previousPick=result?.id||result?.label||"";
+    events.inspection(result);
+    return result;
+  }
+  let lastHover=0;
+  canvas.addEventListener("pointermove",(e)=>{
+    if(mode!=="santiye"||paused||document.pointerLockElement===canvas||e.pointerType!=="mouse"||e.buttons)return;
+    const now=performance.now();if(now-lastHover<100)return;lastHover=now;
+    const b=canvas.getBoundingClientRect();
+    if(b.width&&b.height)pickStructure(new Vector2(2*(e.clientX-b.left)/b.width-1,1-2*(e.clientY-b.top)/b.height));
+  },opts);
+  const controls = createControls({ signal, canvas, stick, locked:events.locked, unavailable:events.lockUnavailable,
+    turn(dy,dp) { targetYaw = (targetYaw + dy) % TAU; targetPitch = clamp(targetPitch + dp,-1.36,1.36); },
+    action(key) {
+      if(key==="rotate"&&editOn&&holding){rotation=(rotation+Math.PI/6)%TAU;notifySelection("Yerleşim açısı 30° döndü.");return;}
+      if (key === "undo" && editOn) { undo(); return; }
+      if (key === "inspect" && editOn) { editAction(); return; }
+      if (key === "inspect" && mode === "santiye") { const item=pickStructure(); if(!item) events.hint("Nişangâhı yakındaki kiriş, perde veya duvara getir."); return; }
+      events.action(key);
+    },
+  });
   let qaFov: number | undefined;
+  let poseFov: number | undefined;
   let transition: { from: Point2; to: Point2; t: number; time: number } | undefined;
   function go(room: Room, animate = false) {
-    const next: Point2 = [room.spawn[0], room.spawn[2]];
+    const proposed = room.viewCamera?.position;
+    const exactCamera = proposed && canStand([proposed[0],proposed[2]]) && proposed[1] >= .95 && proposed[1] <= 2.2 ? proposed : undefined;
+    const next: Point2 = exactCamera ? [exactCamera[0],exactCamera[2]] : [room.spawn[0], room.spawn[2]];
     if (!canStand(next)) return false;
     const dx = next[0] - feet[0], dz = next[1] - feet[1];
     const distance = Math.hypot(dx, dz);
@@ -209,13 +562,16 @@ export async function createWalk(
         .every((a) => canStand([feet[0] + dx * a, feet[1] + dz * a]));
     transition = straight ? { from: feet, to: next, t: 0, time: .42 } : undefined;
     if (!transition) feet = next;
-    groundY = room.spawn[1];
-    aim.fromArray(room.lookAt).sub(eye.position.set(next[0], groundY + EYE, next[1]));
+    floorY = room.spawn[1];
+    groundY = exactCamera ? exactCamera[1] - EYE : floorY;
+    poseFov = room.viewCamera?.fov && room.viewCamera.fov >= 35 && room.viewCamera.fov <= 85 ? room.viewCamera.fov : undefined;
+    reflow();
+    aim.fromArray(room.viewCamera?.target ?? room.lookAt).sub(eye.position.set(next[0], groundY + EYE, next[1]));
     targetYaw = Math.atan2(-aim.x, -aim.z);
     targetPitch = Math.atan2(aim.y, Math.hypot(aim.x, aim.z));
     if (!transition) { yaw = targetYaw; pitch = targetPitch; }
     invalidated = true;
-    stop();
+    controls.reset();
     return true;
   }
 
@@ -227,7 +583,8 @@ export async function createWalk(
     renderer.setPixelRatio(clamp(Math.min(devicePixelRatio, maxDpr, Math.sqrt(pixelBudget / (w * h))) * scale, .62, 2));
     renderer.setSize(w, h, false);
     eye.aspect = w / h;
-    eye.fov = qaFov ?? (w < h ? 75 : 63);
+    eye.fov = qaFov ?? (w < h ? Math.max(66,poseFov??75) : poseFov ?? 63);
+    canvas.dataset.karaFov=String(eye.fov);
     eye.updateProjectionMatrix();
     invalidated = true;
   }
@@ -235,7 +592,9 @@ export async function createWalk(
   function view() {
     eye.position.set(feet[0], groundY + EYE, feet[1]);
     euler.set(pitch, yaw, 0);
+    if (ring.visible) ring.quaternion.copy(eye.quaternion);
     renderer.render(scene, eye);
+    framesDrawn++;
     invalidated = false;
   }
 
@@ -245,7 +604,7 @@ export async function createWalk(
     const uncapped = (now - last) / 1000;
     const dt = clamp(uncapped, 0, .055);
     last = now;
-    if (document.hidden) return;
+    if (document.hidden) { sampleStart = 0; framesDrawn = 0; measuring = false; smoothed = 0; return; }
     let moving = false;
     if (transition) {
       transition.t += dt / transition.time;
@@ -257,15 +616,22 @@ export async function createWalk(
       moving = true;
     }
     if (!paused && !transition) {
-      if (pressed("KeyQ", "KeyE")) targetYaw += (Number(pressed("KeyQ")) - Number(pressed("KeyE"))) * dt * 1.4;
-      const side = Number(pressed("KeyD", "ArrowRight")) - Number(pressed("KeyA", "ArrowLeft")) + (joystick?.dx ?? 0);
-      const ahead = Number(pressed("KeyW", "ArrowUp")) - Number(pressed("KeyS", "ArrowDown")) - (joystick?.dy ?? 0);
+      const {side,ahead,rotation:swing,sprint} = controls.move();
+      if (swing && (!editOn || !holding)) targetYaw += swing * dt * 1.4;
+      if (swing && editOn && holding) rotation = (rotation + swing * dt) % TAU;
       if (side || ahead) {
-        const distance = 1.60 * speed * dt / Math.max(1, Math.hypot(side, ahead));
+        const distance = 1.60 * speed * (sprint ? 1.55 : 1) * dt / Math.max(1, Math.hypot(side, ahead));
         const c = Math.cos(yaw), s = Math.sin(yaw);
         const next = walkStep(feet, (side * c - ahead * s) * distance, (-side * s - ahead * c) * distance, canStand);
-        moving = next[0] !== feet[0] || next[1] !== feet[1];
-        feet = next;
+        const unit = manifest.furnitureSectors ? sectorOf(next) : undefined;
+        if (mode === "normal" && unit && manifest.furnitureSectors?.[unit] && !loadedSectors.has(unit)) {
+          if (unit !== pendingHint) { pendingHint = unit; pendingAt = now; }
+          if (now > pendingAt + 480 && pendingAt !== Infinity) { events.hint("Bu dairenin mobilyaları yükleniyor…"); pendingAt = Infinity; }
+          if (!pendingSectors.has(unit)) void ensureSector(unit).catch(()=>events.hint("Daire dosyası yüklenemedi."));
+        } else {
+          pendingHint = ""; moving = next[0] !== feet[0] || next[1] !== feet[1]; feet = next;
+          if(moving)groundY+=(floorY-groundY)*Math.min(1,dt*4.0);
+        }
       }
     }
     const dy = wrapAngle(targetYaw - yaw), dp = targetPitch - pitch;
@@ -288,12 +654,87 @@ export async function createWalk(
         reflow();
       }
     }
-    if (invalidated || moving) {
+    if(hallFills.length||windowLight){
+      const area=areaOf(feet);
+      const wanted=area?.unit==="ortak"?1:0;
+      if(hallFills.length&&Math.abs(hallMix-wanted)>.015){
+        hallMix+=(wanted-hallMix)*Math.min(1,dt*6);
+        for(const local of hallFills)local.intensity=2.8*hallMix;
+        invalidated=true;
+      }
+      if(windowLight){
+        const room=area?.room??"";
+        const spec=windowLights?.[room];
+        if(room!==currentWindowRoom){
+          currentWindowRoom=room;
+          if(spec){
+            windowLight.position.fromArray(spec.origin);windowLight.target.position.fromArray(spec.target);
+            windowLight.target.updateMatrixWorld();
+            const spread=spec.widthM??1.6;
+            windowLight.angle=clamp(.66+spread*.09,.66,.99);
+            windowLight.distance=clamp(windowLight.position.distanceTo(windowLight.target.position)+2.3,3.7,8);
+            windowEnergy=clamp(4.0+spread*1.55,4.2,9.0);
+          }
+          invalidated=true;
+        }
+        const amount=spec?windowEnergy*(1-Number(night)*.9):0;
+        if(Math.abs(windowMix-amount)>.015){
+          windowMix+=(amount-windowMix)*Math.min(1,dt*(reduceMotion?100:7));
+          windowLight.intensity=windowMix;invalidated=true;
+        }
+      }
+    }
+    if (dusk !== Number(night)) {
+      dusk = clamp(dusk + dt * (night ? 2.3 : -2.3),0,1);
+      ambient.intensity = dayFill * (1 - dusk * .78);
+      sun.intensity = daySun * (1 - dusk * .91);
+      scene.environmentIntensity = (hasBake ? .24 : .92) * (1 - dusk * .62);
+      if (horizon) scene.backgroundIntensity = .92 * (1 - dusk * .83);
+      else (scene.background as InstanceType<typeof Color>).copy(skyDay).lerp(skyNight,dusk);
+      for (const m of baked) m.lightMapIntensity = Number(m.userData.karaDayLightmap) * (1 - dusk * .78);
+      invalidated = true;
+    }
+    if (ring.visible) { const pulsate = 1 + .19 * Math.sin(now / 155); ring.scale.setScalar(pulsate); invalidated = true; }
+    if (holding && selected && now >= nextPreview) {
+      nextPreview = now + 85;
+      const item = catalogue.get(selected);
+      ray.setFromCamera(center,eye);
+      floorPlane.constant = -groundY;
+      if (item && ray.ray.intersectPlane(floorPlane,scratch) && scratch.distanceTo(eye.position) <= 7) {
+        const outline = floorOutline(item,{id:selected,x:scratch.x,z:scratch.z,rotation});
+        footprintPreview.geometry.dispose();
+        footprintPreview.geometry = new BufferGeometry().setFromPoints(outline.map(([x,z])=>new Vector3(x,groundY+.025,z)));
+        footprintPreview.material.color.set(mayPlace(selected,outline,bareStand,obstacles,fences)?"#ddff70":"#ff7959");
+        footprintPreview.visible = true;
+        invalidated = true;
+      } else { footprintPreview.visible = false; invalidated = true; }
+    } else if (!holding && footprintPreview.visible) { footprintPreview.visible = false; invalidated = true; }
+    const realtime = moving || controls.captured();
+    if (!realtime && measuring) {
+      measuring = false; sampleStart = 0; framesDrawn = 0; smoothed = 0;
+      events.measured(null);
+    }
+    if (realtime && !measuring) { measuring = true; sampleStart = now; framesDrawn = 0; }
+    const activeRender = invalidated || realtime || now < forceUntil;
+    if (activeRender) {
       view();
       if (now >= nextReport) {
-        events.frame({ x: feet[0], z: feet[1], yaw });
-        nextReport = now + 120;
+        events.frame({ x: feet[0], z: feet[1], yaw, pitch });
+        nextReport = now + 105;
       }
+      if (measuring && now - sampleStart >= 370 && framesDrawn >= (smoothed ? 5 : 11)) {
+        const exact = framesDrawn * 1000 / (now - sampleStart);
+        smoothed = smoothed ? smoothed * .45 + exact * .55 : exact;
+        events.measured(Math.max(1,Math.round(smoothed)));
+        framesDrawn = 0; sampleStart = now;
+      }
+    } else { sampleStart = 0; framesDrawn = 0; }
+    prefetchNear(now);
+    if (mode === "santiye" && controls.captured() && now - lastPick >= 210) {
+      lastPick = now;
+      const value = describe();
+      const k = value?.id || value?.label || "";
+      if (k !== previousPick) { previousPick = k; events.inspection(value); }
     }
   }
 
@@ -301,70 +742,79 @@ export async function createWalk(
     e.preventDefault();
     events.failure("WebGL bağlantısı kesildi. Sahneyi yeniden açabilirsin.");
   }, opts);
-  window.addEventListener("blur", stop, opts);
-  document.addEventListener("visibilitychange", stop, opts);
   motion.addEventListener("change", (e) => { reduceMotion = e.matches; }, opts);
-  canvas.addEventListener("keydown", (e) => {
-    if (paused || !moveCodes.has(e.code) || e.ctrlKey || e.altKey || e.metaKey) return;
-    e.preventDefault();
-    keys.add(e.code);
-  }, opts);
-  window.addEventListener("keyup", (e) => { keys.delete(e.code); }, opts);
-  canvas.addEventListener("pointerdown", (e) => {
-    if (paused || look || e.button !== 0) return;
-    if (e.pointerType !== "touch") canvas.focus({ preventScroll: true });
-    canvas.setPointerCapture(e.pointerId);
-    look = { id: e.pointerId, x: e.clientX, y: e.clientY };
-  }, opts);
-  canvas.addEventListener("pointermove", (e) => {
-    if (paused || !look || e.pointerId !== look.id) return;
-    targetYaw = (targetYaw - (e.clientX - look.x) * .0035) % TAU;
-    targetPitch = clamp(targetPitch - (e.clientY - look.y) * .0040, -1.25, 1.25);
-    look.x = e.clientX;
-    look.y = e.clientY;
-  }, opts);
-  const stopLook = (e: PointerEvent) => { if (look?.id === e.pointerId) look = undefined; };
-  canvas.addEventListener("pointerup", stopLook, opts);
-  canvas.addEventListener("pointercancel", stopLook, opts);
-  canvas.addEventListener("lostpointercapture", stopLook, opts);
-  canvas.addEventListener("blur", stop, opts);
-
-  stick.addEventListener("pointerdown", (e) => {
-    if (paused || joystick || e.button !== 0) return;
-    e.preventDefault();
-    stick.setPointerCapture(e.pointerId);
-    const r = stick.getBoundingClientRect();
-    joystick = { id: e.pointerId, x: r.left + r.width / 2, y: r.top + r.height / 2, dx: 0, dy: 0 };
-  }, opts);
-  stick.addEventListener("pointermove", (e) => {
-    if (paused || !joystick || joystick.id !== e.pointerId) return;
-    const dx = e.clientX - joystick.x, dy = e.clientY - joystick.y;
-    const range = Math.max(31, Math.hypot(dx, dy));
-    joystick.dx = dx / range;
-    joystick.dy = dy / range;
-    stick.style.setProperty("--x", (joystick.dx * 27) + "px");
-    stick.style.setProperty("--y", (joystick.dy * 27) + "px");
-  }, opts);
-  const stopStick = (e: PointerEvent) => {
-    if (joystick?.id !== e.pointerId) return;
-    joystick = undefined;
-    stick.style.setProperty("--x", "0px");
-    stick.style.setProperty("--y", "0px");
-  };
-  stick.addEventListener("pointerup", stopStick, opts);
-  stick.addEventListener("pointercancel", stopStick, opts);
-  stick.addEventListener("lostpointercapture", stopStick, opts);
+  if (mode === "normal") for (const item of parked.values()) if (catalogue.has(item.id)) saveEdit(item,false);
 
   if (!go(initial)) throw Error("Oda yürüyüş alanına bağlanamadı.");
   resize.observe(canvas);
   reflow();
+  forceUntil = performance.now() + 850;
   view();
-  events.frame({ x: feet[0], z: feet[1], yaw });
+  events.frame({ x: feet[0], z: feet[1], yaw, pitch });
   events.progress(100);
   frame = requestAnimationFrame(tick);
   return {
     go,
-    pause(next: boolean) { paused = next; if (paused) stop(); },
+    ensureSector,
+    capture: controls.enter,
+    release: controls.release,
+    inspectStructure: () => mode==="santiye" ? pickStructure() : null,
+    pause(next: boolean) { paused = next; controls.pause(paused); },
+    toggleNight() { night = !night; invalidated = true; return night; },
+    setEditing(next: boolean) { editOn = next && mode === "normal"; holding = false; selected = undefined; notifySelection(); },
+    editAction,
+    editableItems() { return [...catalogue.values()].map((o) => ({id:o.obstacle.id,label:o.label})).sort((a,b)=>a.label.localeCompare(b.label,"tr")); },
+    takeItem(id: string) {
+      if(!editOn||!catalogue.has(id))return false;
+      selected=id;rotation=layout.get(id)?.rotation??0;holding=true;
+      notifySelection("Kılavuzu uygun zemine getir ve E ile bırak.");return true;
+    },
+    rotateItem() { if (holding) { rotation = (rotation + Math.PI / 6) % TAU; notifySelection("Yerleşim açısı 30° döndü."); } },
+    undo,
+    exportLayout() { return { project:manifest.projectId,revision:manifest.revision,items:[...parked.values(),...layout.values()] }; },
+    focusDevice(device: ElectricalDevice, authored?: {camera:Point3;target:Point3;kind:"device"|"room-only"}) {
+      if (!device.render3D || authored?.kind === "room-only" || (device.phases && !device.phases.includes(phase))) {
+        ring.visible = false; invalidated = true; return false;
+      }
+      if (authored && canStand([authored.camera[0],authored.camera[2]]) && authored.camera[1] >= .95 && authored.camera[1] <= 2.2) {
+        feet = [authored.camera[0],authored.camera[2]];
+        groundY = authored.camera[1] - EYE;
+        eye.position.set(...authored.camera);
+      }
+      lookAt(authored?.target ?? device.position);
+      ring.position.fromArray(device.position);
+      ring.visible = true;
+      return true;
+    },
+    async setPhase(next: Phase) {
+      const sequence = ++phaseGeneration;
+      if (mode !== "elektrik") return false;
+      if (!phaseScenes.has(next)) {
+        if (next === "rough") return false;
+        const spec = manifest.phaseLayers?.[next];
+        if (!spec) return false;
+        let pending = pendingLayers.get(next);
+        if (!pending) {
+          pending = (async () => {
+            const bytes = await readBytes(spec,signal);
+            const item = (await loader.parseAsync(bytes,"")).scene;
+            try { signal.throwIfAborted(); inspectLayer(item); }
+            catch (e) { disposeTree(item); throw e; }
+            item.visible = false; scene.add(item); phaseScenes.set(next,item);
+            return item;
+          })();
+          pendingLayers.set(next,pending);
+          void pending.catch(() => pendingLayers.delete(next));
+        }
+        await pending;
+      }
+      if (signal.aborted || sequence !== phaseGeneration) return false;
+      for (const [ph,node] of phaseScenes) node.visible = next === ph;
+      phase = next;
+      ring.visible = false;
+      invalidated = true; forceUntil = performance.now() + 550;
+      return true;
+    },
     setSpeed(next: number) { speed = clamp(next, .65, 1.65); },
     setQuality(next: Quality) { if (quality === next) return; quality = next; scale = 1; reflow(); },
     setMasonry(show: boolean) {
@@ -381,7 +831,7 @@ export async function createWalk(
     },
     qaView(from: [number, number, number], target: [number, number, number], fov: number) {
       if (process.env.NODE_ENV !== "development") return;
-      stop();
+      controls.reset();
       transition = undefined;
       feet = [from[0], from[2]];
       groundY = from[1] - EYE;

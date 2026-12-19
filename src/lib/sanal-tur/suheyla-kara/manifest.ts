@@ -10,14 +10,18 @@ export type Point3 = [number, number, number];
 export type Triangle = [Point2, Point2, Point2];
 export type SourceStatus = "paftadan" | "temsili" | "teyit-bekliyor";
 export type Category = "kuvvetli" | "zayif" | "aydinlatma";
+export const PHASES = ["slab", "rough", "finish"] as const;
+export type Phase = (typeof PHASES)[number];
+export type Shot = { id: string; label: string; roomId?: string; image: Asset };
+export type RoomLight = { origin: Point3; target: Point3; widthM?: number };
 export type RoomOutline = { outer: Point2[]; holes: Point2[][] };
-export type Room = { id: string; unit: string; label: string; spawn: Point3; lookAt: Point3; roomOutline?: RoomOutline[]; access?: "walk" | "viewpoint-only" };
+export type Room = { id: string; unit: string; label: string; spawn: Point3; lookAt: Point3; roomOutline?: RoomOutline[]; viewCamera?: {position: Point3; target: Point3; fov?: number}; access?: "walk" | "viewpoint-only" };
 export type Obstacle = { id: string; footprint: Point2[] };
 export type Asset = { file: string; sha256: string; bytes: number };
 export type ElectricalDevice = {
   id: string; label: string; category: Category; sourceStatus: SourceStatus;
   position: Point3; planPosition: Point3; roomId?: string; render3D: boolean;
-  heightNote?: string; notes?: string[];
+  heightNote?: string; notes?: string[]; phases?: Phase[];
 };
 export type ElectricalRoute = {
   id: string; category: Category; sourceStatus: "temsili" | "teyit-bekliyor"; points: Point2[];
@@ -33,8 +37,16 @@ export type Manifest = {
   rooms: Room[];
   triangles: Triangle[];
   navClearanceM: number;
+  doorFences?: Obstacle[];
+  lightmaps?: Record<string, Asset>;
+  roomLighting?: Record<string, RoomLight>;
+  horizon?: Asset;
+  phaseLayers?: Record<"slab" | "finish", Asset>;
+  electricalDetails?: Asset;
+  shots?: Shot[];
   obstacles: Obstacle[];
-  assets: Record<AssetId, Asset>;
+  assets: Record<Exclude<AssetId, "furniture">, Asset> & Partial<Record<"furniture", Asset>>;
+  furnitureSectors?: Record<string, Asset>;
   electrical: { devices: ElectricalDevice[]; routes: ElectricalRoute[] };
 };
 export const ASSETS_BY_MODE: Record<Mode, readonly AssetId[]> = {
@@ -67,6 +79,7 @@ const list = (v: unknown, min: number, max: number): v is unknown[] =>
   Array.isArray(v) && v.length >= min && v.length <= max;
 const unique = (values: string[]) => values.length === new Set(values).size;
 const category = (v: unknown) => v === "kuvvetli" || v === "zayif" || v === "aydinlatma";
+export const isPhase = (v: unknown): v is Phase => v === "slab" || v === "rough" || v === "finish";
 const source = (v: unknown) => v === "paftadan" || v === "temsili" || v === "teyit-bekliyor";
 const validAsset = (v: unknown, name: string, ext: string, max: number): v is Asset =>
   obj(v) && sha(v.sha256) && v.file === name + "-" + v.sha256.slice(0, 16) + "." + ext &&
@@ -101,8 +114,16 @@ export function parseManifest(input: unknown): Manifest {
       input.coordinates !== "gltf-x-y-z-m" || !id(input.entryRoom)) throw Error("Proje kimliği doğrulanamadı.");
   if (!validAsset(input.cover, "cover", "webp", 1_000_000)) throw Error("Kapak eksik.");
   const assets = input.assets;
-  if (!obj(assets) || Object.keys(assets).length !== REQUIRED_ASSETS.length ||
-      !REQUIRED_ASSETS.every((name) => validAsset(assets[name], name, "glb", 20_000_000))) throw Error("Sahne modelleri eksik veya geçersiz.");
+  if (!obj(assets) || Object.keys(assets).some((a) => !REQUIRED_ASSETS.includes(a as AssetId)) ||
+      !REQUIRED_ASSETS.filter((a) => a !== "furniture").every((name) => validAsset(assets[name], name, "glb", 11_500_000)) ||
+      (assets.furniture !== undefined && !validAsset(assets.furniture,"furniture","glb",6_500_000))) {
+    throw Error("Sahne modelleri eksik veya geçersiz.");
+  }
+  if (input.furnitureSectors === undefined && !assets.furniture) throw Error("Mobilya katmanı eksik.");
+  if (input.furnitureSectors !== undefined && (!obj(input.furnitureSectors) ||
+      Object.keys(input.furnitureSectors).length < 1 || Object.keys(input.furnitureSectors).length > 12 ||
+      !Object.entries(input.furnitureSectors).every(([unit,file]) => /^(d[0-9]{1,3}|ortak)$/.test(unit) &&
+        validAsset(file,"furniture-"+unit,"glb",5_900_000)))) throw Error("Daire mobilya bölgeleri geçersiz.");
 
   const { rooms, triangles, obstacles, electrical } = input;
   if (!list(rooms, 5, 144) || !rooms.every((r) =>
@@ -113,6 +134,7 @@ export function parseManifest(input: unknown): Manifest {
   const safeRooms = rooms as Room[];
   for (const room of safeRooms) {
     if (room.access !== undefined && room.access !== "walk" && room.access !== "viewpoint-only") throw Error("Oda erişimi geçersiz.");
+    if (room.viewCamera && (!p3(room.viewCamera.position) || !p3(room.viewCamera.target))) throw Error("Oda bakış açısı geçersiz.");
     if (room.roomOutline === undefined) continue;
     if (!list(room.roomOutline, 1, 24) || !room.roomOutline.every((p) => obj(p) &&
       list(p.outer, 3, 200) && p.outer.every(p2) && list(p.holes, 0, 40) &&
@@ -128,6 +150,34 @@ export function parseManifest(input: unknown): Manifest {
     obj(o) && id(o.id) && list(o.footprint, 3, 32) && o.footprint.every(p2) &&
     polygonArea(o.footprint) > 1e-5)) throw Error("Mobilya çarpışma verileri eksik.");
   const safeObstacles = obstacles as Obstacle[];
+  if (input.doorFences !== undefined && (!list(input.doorFences, 1, 1100) || !input.doorFences.every((o) =>
+    obj(o) && id(o.id) && list(o.footprint, 3, 160) && o.footprint.every(p2) && polygonArea(o.footprint) > 1e-5))) {
+    throw Error("Kapı geçiş koruması geçersiz.");
+  }
+  if (input.lightmaps !== undefined && (!obj(input.lightmaps) || Object.keys(input.lightmaps).length > 16 ||
+      !Object.entries(input.lightmaps).every(([name, a]) => /^sk-(finish|site|ao)-[a-z0-9-]+\.webp$/.test(name) &&
+        validAsset(a, name.slice(0, -5), "webp", 5_500_000)))) throw Error("Işık atlası geçersiz.");
+  if (input.roomLighting !== undefined && (!obj(input.roomLighting) || Object.keys(input.roomLighting).length > 67 ||
+      !Object.entries(input.roomLighting).every(([roomId, light]) => {
+        if (!ids.includes(roomId) || !obj(light) || !p3(light.origin) || !p3(light.target) ||
+            light.origin[1] < .4 || light.origin[1] > 3.5 || light.target[1] < .1 || light.target[1] > 3.0) return false;
+        const off = Math.hypot(light.origin[0]-light.target[0], light.origin[2]-light.target[2]);
+        if (off < .3 || off > 12 || (light.widthM !== undefined && (typeof light.widthM !== "number" ||
+            !Number.isFinite(light.widthM) || light.widthM < .3 || light.widthM > 5))) return false;
+        const aim: Point2 = [light.target[0], light.target[2]];
+        return Boolean(safeRooms.find((r)=>r.id===roomId)?.roomOutline?.some((a) =>
+          inPolygon(aim,a.outer) && !a.holes.some((h)=>inPolygon(aim,h))));
+      }))) throw Error("Oda gün ışığı verisi geçersiz.");
+  if (input.horizon !== undefined && !validAsset(input.horizon,"kara-outdoor","webp",1_000_000)) throw Error("Çevre görünümü geçersiz.");
+  if (input.phaseLayers !== undefined && (!obj(input.phaseLayers) ||
+      !validAsset(input.phaseLayers.slab, "electrical-slab", "glb", 8_300_000) ||
+      !validAsset(input.phaseLayers.finish, "electrical-finish", "glb", 8_300_000))) throw Error("Elektrik evresi eksik.");
+  if (input.electricalDetails !== undefined && !validAsset(input.electricalDetails, "electrical-inspect", "json", 750_000)) {
+    throw Error("Elektrik inceleme paketi geçersiz.");
+  }
+  if (input.shots !== undefined && (!list(input.shots, 1, 30) || !input.shots.every((shot) =>
+    obj(shot) && id(shot.id) && label(shot.label) && validAsset(shot.image, "gallery-" + shot.id, "webp", 800_000) &&
+    (shot.roomId === undefined || (id(shot.roomId) && ids.includes(shot.roomId)))))) throw Error("Galeri paketi geçersiz.");
   if (!unique(safeObstacles.map((o) => o.id))) throw Error("Mobilya kimlikleri çakışıyor.");
   const canStand = walker(safeTriangles, safeObstacles, true);
   const blocked = safeRooms.filter((r) => !canStand([r.spawn[0], r.spawn[2]]));
@@ -137,6 +187,7 @@ export function parseManifest(input: unknown): Manifest {
   }
   if (!electrical.devices.every((d) => obj(d) && id(d.id) && label(d.label) && category(d.category) &&
       source(d.sourceStatus) && p3(d.position) && p3(d.planPosition) && typeof d.render3D === "boolean" &&
+      (d.phases === undefined || (list(d.phases, 0, 3) && d.phases.every(isPhase))) &&
       (d.heightNote === undefined || (typeof d.heightNote === "string" && d.heightNote.length <= 240)) &&
       (d.notes === undefined || (list(d.notes, 0, 20) && d.notes.every((n) => typeof n === "string" && n.length <= 300))) && (d.roomId === undefined || (id(d.roomId) && ids.includes(d.roomId))))) {
     throw Error("Bilinmeyen elektrik elemanı.");

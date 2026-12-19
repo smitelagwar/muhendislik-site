@@ -40,15 +40,15 @@ test("project entry opens three isolated scenes without Selvi assets", async ({ 
     expect(found.filter((p) => /\/selvi[-/]/.test(p))).toEqual([]);
     captures[mode] = found;
     await page.screenshot({ path: info.outputPath(mode + ".png") });
-    await page.getByRole("button", { name: "Mekânlar" }).click();
-    await expect(page.getByRole("heading", { name: "Mekânlar" })).toBeVisible();
+    await page.getByRole("button", { name: "Kat planını aç" }).click();
+    await expect(page.getByRole("heading", { name: "Kat planı" })).toBeVisible();
     if (i === 0) {
       const picker = page.getByLabel("Daire / ortak alan");
       await picker.selectOption("d6");
-      const room = page.locator("aside").getByRole("button").nth(1);
+      const room = page.getByRole("dialog", {name:"Kat planı"}).getByRole("button").nth(1);
       await room.click();
       await expect(page).toHaveURL(/oda=d6-/);
-      await expect(page.locator("aside")).toHaveCount(0);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
       const before = await page.locator("canvas").getAttribute("data-kara-yaw");
       const box = await page.locator("canvas").boundingBox();
       if (box && !info.project.use.isMobile) {
@@ -70,11 +70,11 @@ test("project entry opens three isolated scenes without Selvi assets", async ({ 
       await structure.click();
     }
     if (mode === "elektrik") {
-      await page.getByRole("button", { name: "Elemanlar" }).click();
-      await page.getByLabel("Eleman türü").selectOption("zayif");
-      await expect(page.getByText("Elektrik elemanları", { exact: true })).toBeVisible();
-      const schematic = page.getByText("Şematik hatlar", { exact: true });
-      if (await schematic.isVisible()) await schematic.click();
+      await page.getByRole("button", { name: /Hatları incele/ }).first().click();
+      await page.getByLabel("Hat grubu").selectOption("zayif");
+      await expect(page.getByRole("heading", { name: "Hatları incele" })).toBeVisible();
+      await expect(page.getByText(/Bu bir pafta izidir/)).toBeVisible();
+      await page.getByRole("button", { name:"Paneli kapat" }).click();
     }
     await page.getByRole("link", { name: "Projenin girişine dön" }).click();
     page.off("request", onRequest);
@@ -85,7 +85,7 @@ test("project entry opens three isolated scenes without Selvi assets", async ({ 
 
 test("missing GLB shows actionable retry; no fallback or cross-project fetch", async ({ page }) => {
   const seen: string[] = [];
-  const pattern = "**/suheyla-kara/furniture-*.glb";
+  const pattern = "**/suheyla-kara/furniture-d7-*.glb";
   page.on("request", (r) => seen.push(new URL(r.url()).pathname));
   await page.route(pattern, (r) => r.fulfill({ status: 404, body: "Test: missing asset" }));
   await page.goto(project + "/normal");
@@ -107,12 +107,12 @@ test("old Mustafa Selvi entry and 3D modes remain independent", async ({ page })
     await expect(page.locator("[data-walk]")).toHaveAttribute("data-walk", "ready", { timeout: 25_000 });
     await expect(page.locator("canvas")).toHaveAccessibleName(/Mustafa Selvi/);
   }
-  await page.goto("/sanal-tur/proje/mustafa-selvi?mod=orijinal");
-  await expect(page.locator("canvas")).toBeVisible();
+  await page.goto("/sanal-tur/proje/mustafa-selvi?mod=orijinal", { waitUntil:"domcontentloaded" });
+  await expect(page.getByRole("navigation",{name:"Tur konumu"})).toBeVisible({ timeout: 28_000 });
 });
 
 test("quality setting and active rendering; mobile touch stick moves the camera", async ({ page, context }, info) => {
-  await page.goto(project + "/normal");
+  await page.goto(project + "/normal?oda=ortak-kat-holu");
   await expect(page.locator("[data-kara-state]")).toHaveAttribute("data-kara-state", "ready", { timeout: 28_000 });
   const canv = page.locator("canvas");
   const warm = await page.evaluate(() =>

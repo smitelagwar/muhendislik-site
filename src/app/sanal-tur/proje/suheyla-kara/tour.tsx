@@ -3,307 +3,344 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  ArrowLeft, Box, ChevronDown, CircleHelp, Compass, Gauge, HardHat,
-  LoaderCircle, Map as MapIcon, RotateCcw, X, Zap,
+  ArrowLeft, Box, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Crosshair, Download,
+  Gauge, HardHat, Images, LoaderCircle, Map as MapIcon, Maximize, Moon, Pencil, RotateCcw, Sun, Undo2, X, Zap,
 } from "lucide-react";
 import {
   MODES, assetUrl, inPolygon, routeFor, titleByMode, unitName,
-  type Category, type ElectricalDevice, type Manifest, type Mode, type Room,
+  type ElectricalDevice, type Manifest, type Mode, type Phase, type Room,
 } from "@/lib/sanal-tur/suheyla-kara/manifest";
-import type { Walking } from "@/lib/sanal-tur/suheyla-kara/walk";
+import { readBytes, verifyDetails, type ElectricalDetails } from "@/lib/sanal-tur/suheyla-kara/details";
+import type { EditSelection } from "@/lib/sanal-tur/suheyla-kara/edit";
+import type { KaraAction } from "@/lib/sanal-tur/suheyla-kara/input";
+import type { SceneInspection, Walking } from "@/lib/sanal-tur/suheyla-kara/walk";
+import { KaraMap, type MapMarker } from "./plan";
+import { ElectricalPanel, PhaseBar } from "./electrical";
 import styles from "./kara.module.css";
 
-type Status = { type: "loading"; percent: number } | { type: "ready" } | { type: "error"; message: string };
-type Panel = "map" | "settings" | "electric" | null;
+type Status = { type:"loading"; percent:number } | { type:"ready" } | { type:"error"; message:string };
+type Panel = "map" | "settings" | "electric" | "help" | "gallery" | null;
 type Quality = "otomatik" | "akici" | "detayli";
-type Marker = { x: number; z: number; yaw: number };
+const icons = { normal:Box, santiye:HardHat, elektrik:Zap };
+const modeLabel = { normal:"İç mekân turu", santiye:"Şantiye turu", elektrik:"Elektrik turu" };
+const panelTitle = { map:"Kat planı", settings:"Tur ayarları", electric:"Hatları incele", help:"Tur kontrolleri", gallery:"Render galerisi" };
 
-const icons = { normal: Box, santiye: HardHat, elektrik: Zap };
-const categories = ["kuvvetli", "zayif", "aydinlatma"] as const;
-const color: Record<Category, string> = { kuvvetli: "#f59e62", zayif: "#75cef0", aydinlatma: "#f3d16b" };
-const categoryNames: Record<Category, string> = {
-  kuvvetli: "Kuvvetli akım", zayif: "Zayıf akım", aydinlatma: "Aydınlatma",
-};
-const sourceNames = { paftadan: "Paftada gösterilen", temsili: "Temsili", "teyit-bekliyor": "Teyit bekliyor" };
+export function Tour({ mode, manifest, initial }: { mode:Mode; manifest:Manifest; initial:Room }) {
+  const canvas=useRef<HTMLCanvasElement>(null), stick=useRef<HTMLDivElement>(null);
+  const stage=useRef<HTMLElement>(null), close=useRef<HTMLButtonElement>(null);
+  const trigger=useRef<HTMLElement|null>(null), walk=useRef<Walking|null>(null), chosen=useRef(initial);
+  const actionRef=useRef<(a:KaraAction)=>void>(()=>{}), chooseSeq=useRef(0);
+  const [status,setStatus]=useState<Status>({type:"loading",percent:0});
+  const [retry,setRetry]=useState(0), [room,setRoom]=useState(initial);
+  const [marker,setMarker]=useState<MapMarker|null>(null), [panel,setPanel]=useState<Panel>(null);
+  const [locked,setLocked]=useState(false), [fps,setFps]=useState<number|null>(null);
+  const [night,setNight]=useState(false), [speed,setSpeed]=useState(1), [quality,setQuality]=useState<Quality>("otomatik");
+  const [unit,setUnit]=useState(initial.unit), [phase,setPhase]=useState<Phase>("rough"), [phasePending,setPhasePending]=useState<Phase|null>(null);
+  const [details,setDetails]=useState<ElectricalDetails|null>(null), [detailError,setDetailError]=useState(false), [detailRetry,setDetailRetry]=useState(0);
+  const [masonry,setMasonry]=useState(true), [hit,setHit]=useState<SceneInspection|null>(null), [editing,setEditing]=useState(false);
+  const [edit,setEdit]=useState<EditSelection|null>(null), [notice,setNotice]=useState("");
+  const [items,setItems]=useState<{id:string;label:string}[]>([]);
+  const [gallery,setGallery]=useState(0);
 
-export function Tour({ mode, manifest, initial }: { mode: Mode; manifest: Manifest; initial: Room }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const stick = useRef<HTMLDivElement>(null);
-  const walk = useRef<Walking | null>(null);
-  const chosen = useRef(initial);
-  const openButton = useRef<HTMLButtonElement | null>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
-  const [room, setRoom] = useState(initial);
-  const [retry, setRetry] = useState(0);
-  const [panel, setPanel] = useState<Panel>(null);
-  const [marker, setMarker] = useState<Marker | null>(null);
-  const [status, setStatus] = useState<Status>({ type: "loading", percent: 0 });
-  const [speed, setSpeed] = useState(1);
-  const [quality, setQuality] = useState<Quality>("otomatik");
-  const [category, setCategory] = useState<Category | "all">("all");
-  const [schematic, setSchematic] = useState(false);
-  const [hint, setHint] = useState(true);
-  const [masonry, setMasonry] = useState(true);
-  const [unit, setUnit] = useState(initial.unit);
-  const [selection, setSelection] = useState<string>();
-
-  useEffect(() => {
-    const abort = new AbortController();
-    let lastProgress = -1;
-    function failure(message: string) {
-      if (abort.signal.aborted) return;
-      setStatus({ type: "error", message });
-      abort.abort();
-    }
-    void import("@/lib/sanal-tur/suheyla-kara/walk")
-      .then(async ({ createWalk }) => {
-        if (abort.signal.aborted) return;
-        const engine = await createWalk(
-          canvas.current!, stick.current!, manifest, mode, chosen.current, abort.signal,
-          {
-            progress(percent) {
-              if (!abort.signal.aborted && percent !== lastProgress) {
-                lastProgress = percent;
-                setStatus({ type: "loading", percent });
-              }
-            },
-            frame: setMarker,
-            failure,
-          },
-        );
-        if (abort.signal.aborted) return;
-        walk.current = engine;
-        if (process.env.NODE_ENV === "development") {
-          const w = window as Window & { __karaQaView?: Walking["qaView"] };
-          w.__karaQaView = engine.qaView;
-          abort.signal.addEventListener("abort", () => { delete w.__karaQaView; }, { once: true });
-        }
-        setStatus({ type: "ready" });
-      })
-      .catch((error: unknown) => failure(
-        error instanceof Error && !/webgl|context|renderer/i.test(error.message)
-          ? "Bu turun sahne verileri yüklenemedi."
-          : "Bu tarayıcıda 3B sahne başlatılamadı.",
-      ));
-    return () => {
-      abort.abort();
-      walk.current = null;
+  useEffect(()=>{
+    const abort=new AbortController();
+    let last=-1;
+    const failure=(message:string)=>{
+      if(abort.signal.aborted)return;
+      setStatus({type:"error",message}); abort.abort();
     };
-  }, [manifest, mode, retry]);
+    void import("@/lib/sanal-tur/suheyla-kara/walk").then(async({createWalk})=>{
+      if(abort.signal.aborted)return;
+      const engine=await createWalk(canvas.current!,stick.current!,manifest,mode,chosen.current,abort.signal,{
+        progress(p){if(!abort.signal.aborted&&last!==p){last=p;setStatus({type:"loading",percent:p});}},
+        frame:setMarker,
+        failure,
+        locked:setLocked,
+        lockUnavailable:()=>setNotice("İmleç kilidi açılamadı. Sürükleyerek keşfedebilirsin."),
+        measured:setFps,
+        inspection:setHit,
+        selection(item,reason){setEdit(item);if(reason)setNotice(reason);},
+        action(a){actionRef.current(a);},
+        hint:setNotice,
+      });
+      if(abort.signal.aborted)return;
+      walk.current=engine;
+      if(process.env.NODE_ENV==="development"){
+        const w=window as Window & { __karaQaView?: Walking["qaView"] };
+        w.__karaQaView=engine.qaView;
+        abort.signal.addEventListener("abort",()=>{delete w.__karaQaView;},{once:true});
+      }
+      setStatus({type:"ready"});
+    }).catch((e:unknown)=>{
+      if(process.env.NODE_ENV==="development") console.error(e);
+      failure(e instanceof Error&&!/webgl|renderer/i.test(e.message)?"Bu turun sahne verileri yüklenemedi.":"Bu tarayıcıda 3B sahne başlatılamadı.");
+    });
+    return ()=>{abort.abort();walk.current=null;};
+  },[manifest,mode,retry]);
 
-  useEffect(() => {
-    if (status.type !== "ready") return;
-    walk.current?.pause(panel !== null);
+  useEffect(()=>{
+    if(status.type!=="ready")return;
+    walk.current?.pause(panel!==null);
     walk.current?.setSpeed(speed);
     walk.current?.setQuality(quality);
     walk.current?.setMasonry(masonry);
-  }, [panel, speed, quality, masonry, status]);
+  },[panel,speed,quality,masonry,status]);
 
-  useEffect(() => {
-    if (panel) closeButton.current?.focus();
-    const close = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && panel) {
-        setPanel(null);
-        openButton.current?.focus();
-      }
+  useEffect(()=>{
+    if(panel)close.current?.focus();
+    const escape=(e:KeyboardEvent)=>{
+      if(e.key==="Escape"&&panel){setPanel(null);trigger.current?.focus({preventScroll:true});}
     };
-    document.addEventListener("keydown", close);
-    return () => document.removeEventListener("keydown", close);
-  }, [panel]);
+    window.addEventListener("keydown",escape);
+    return ()=>window.removeEventListener("keydown",escape);
+  },[panel]);
 
-  useEffect(() => {
-    if (status.type !== "ready") return;
-    const t = setTimeout(() => setHint(false), 9_000);
-    return () => clearTimeout(t);
-  }, [status.type]);
+  useEffect(()=>{
+    if(!notice)return;
+    const t=setTimeout(()=>setNotice(""),4300);
+    return ()=>clearTimeout(t);
+  },[notice]);
 
-  const unitRooms = manifest.rooms.filter((r) => r.unit === unit);
-  const units = [...new Set(manifest.rooms.map((r) => r.unit))];
-  const ordered = [...units].sort((a, b) => a === "ortak" ? -1 : b === "ortak" ? 1 : a.localeCompare(b, "tr", { numeric: true }));
-  const devices = manifest.electrical.devices.filter((d) => category === "all" || d.category === category);
-  const roomDevices = devices.filter((d) => d.roomId === room.id);
-  const list = roomDevices.length ? roomDevices : devices;
-  const selected = devices.find((d) => d.id === selection);
-  const localRoom = useMemo(() => {
-    if (!marker) return null;
-    const p: [number, number] = [marker.x, marker.z];
-    return manifest.rooms.find((r) => r.roomOutline?.some(
-      (area) => inPolygon(p, area.outer) && !area.holes.some((h) => inPolygon(p, h)),
-    )) ?? null;
-  }, [marker, manifest.rooms]);
+  useEffect(()=>{
+    if(panel!=="electric"||details||!manifest.electricalDetails)return;
+    const abort=new AbortController();
+    void readBytes(manifest.electricalDetails,abort.signal).then((bytes)=>{
+      const value=verifyDetails(JSON.parse(new TextDecoder().decode(bytes)),manifest.electrical.devices);
+      if(!abort.signal.aborted){setDetails(value);setDetailError(false);}
+    }).catch(()=>{if(!abort.signal.aborted)setDetailError(true);});
+    return ()=>abort.abort();
+  },[details,detailRetry,manifest.electrical.devices,manifest.electricalDetails,panel]);
 
-  function choose(r: Room) {
-    if (!walk.current?.go(r, true)) return;
-    chosen.current = r;
-    setRoom(r);
-    setUnit(r.unit);
-    setPanel(null);
-    window.history.replaceState(null, "", routeFor(mode, r.id));
-    canvas.current?.focus({ preventScroll: true });
-  }
-  function showPanel(next: Panel, trigger: HTMLButtonElement) {
-    openButton.current = trigger;
-    setPanel((prev) => prev === next ? null : next);
-  }
-  function closePanel() {
-    setPanel(null);
-    openButton.current?.focus();
-  }
-  function lookAtDevice(d: ElectricalDevice) {
-    setSelection(d.id);
-    if (!d.render3D) return;
-    if (d.roomId && d.roomId !== room.id) {
-      const match = manifest.rooms.find((r) => r.id === d.roomId);
-      if (match) choose(match);
+  const activeRoom=useMemo(()=>{
+    if(!marker)return room;
+    const p:[number,number]=[marker.x,marker.z];
+    return manifest.rooms.find((r)=>r.roomOutline?.some((a)=>inPolygon(p,a.outer)&&!a.holes.some((h)=>inPolygon(p,h))))??room;
+  },[marker,room,manifest.rooms]);
+  const units=[...new Set(manifest.rooms.map((r)=>r.unit))].sort((a,b)=>a==="ortak"?-1:b==="ortak"?1:a.localeCompare(b,"tr",{numeric:true}));
+  const shots=manifest.shots??[{id:"cover",label:"Proje renderı",image:manifest.cover}];
+  const shownShot=shots[gallery%shots.length];
+  const activeIndex=manifest.rooms.findIndex((r)=>r.id===activeRoom.id);
+  const facing=marker?((Math.round(-marker.yaw*180/Math.PI)%360+360)%360)+"°":"";
+  async function choose(r:Room,animate=true){
+    const engine=walk.current, seq=++chooseSeq.current;
+    if(!engine)return false;
+    if(mode==="normal"&&manifest.furnitureSectors?.[r.unit]&&r.unit!==activeRoom.unit){
+      setNotice(unitName(r.unit)+" sahnesi hazırlanıyor…");
     }
-    setPanel(null);
-    walk.current?.inspect(d.position);
-    canvas.current?.focus({ preventScroll: true });
+    try{await engine.ensureSector(r.unit);}
+    catch{if(chooseSeq.current===seq)setNotice("Bu dairenin 3B paketi yüklenemedi.");return false;}
+    if(chooseSeq.current!==seq||!engine.go(r,animate))return false;
+    chosen.current=r;setRoom(r);setUnit(r.unit);setPanel(null);
+    if(editing)setItems(engine.editableItems());
+    window.history.replaceState(null,"",routeFor(mode,r.id));
+    canvas.current?.focus({preventScroll:true});
+    return true;
   }
+  function step(offset:number){
+    choose(manifest.rooms[(activeIndex+offset+manifest.rooms.length)%manifest.rooms.length]);
+  }
+  function open(p:Panel, from?:HTMLElement){
+    if(from)trigger.current=from;
+    if(p==="map")setUnit(activeRoom.unit);
+    if(p==="electric"&&!details&&!manifest.electricalDetails)setDetailError(true);
+    walk.current?.release();
+    setPanel(p);
+  }
+  function dismiss(){setPanel(null);trigger.current?.focus({preventScroll:true});}
+  function editMode(){
+    if(mode!=="normal"||!walk.current)return;
+    if(!manifest.doorFences?.length){
+      setNotice("Taşınabilir eşya paketi bu sürümde yok.");return;
+    }
+    const next=!editing;setEditing(next);walk.current.setEditing(next);
+    if(next)setItems(walk.current.editableItems());
+    if(next){canvas.current?.focus({preventScroll:true});setNotice("Nişangâhla eşyayı seç; E al/bırak, R döndür, Ctrl+Z geri al.");}
+  }
+  useEffect(()=>{
+    actionRef.current=(a)=>{
+      if(a==="editor")editMode();
+      if(a==="electric"&&mode==="elektrik")open("electric");
+      if(a==="help")open("help");
+      if(a==="reset")choose(initial,false);
+      if(a==="inspect"&&mode==="elektrik")open("electric");
+    };
+  });
+  async function choosePhase(p:Phase){
+    if(p===phase||!walk.current)return;
+    setPhasePending(p);
+    try{
+      if(await walk.current.setPhase(p))setPhase(p);
+      else if(!manifest.phaseLayers)setNotice("Bu evrenin doğrulanmış 3B paketi yok.");
+    }catch{setNotice("Bu evre yüklenemedi. Önceki evre açık kaldı.");}
+    finally{setPhasePending((pending)=>pending===p?null:pending);}
+  }
+  async function focusPoint(device:ElectricalDevice){
+    const info=details?.devices[device.id]?.focus;
+    const target=manifest.rooms.find((r)=>r.id===(device.roomId??info?.roomId));
+    if(target)await choose(target,false);
+    const marked=walk.current?.focusDevice(device,info);
+    if(marked||target)setPanel(null);
+    if(!marked)setNotice("Bu elemanın 3B konumu doğrulanmış değil; pafta kaydı korunur.");
+  }
+  function changeLight(){
+    setNight(walk.current?.toggleNight()??false);
+  }
+  function fullScreen(){
+    if(document.fullscreenElement){document.exitFullscreen().catch(()=>{});return;}
+    if(stage.current?.requestFullscreen)void stage.current.requestFullscreen().catch(()=>setNotice("Tam ekran açılamadı."));
+  }
+  function exportLocal(){
+    const content=walk.current?.exportLayout();if(!content)return;
+    const url=URL.createObjectURL(new Blob([JSON.stringify(content,null,2)],{type:"application/json"}));
+    const l=document.createElement("a");l.href=url;l.download="suheyla-kara-yerlesim.json";l.click();
+    setTimeout(()=>URL.revokeObjectURL(url),700);
+  }
+  const ready=status.type==="ready";
 
-  return (
-    <main className={styles.stage} data-kara-state={status.type} data-kara-mode={mode} data-kara-revision={manifest.revision}>
-      <canvas key={retry} ref={canvas} className={styles.canvas} tabIndex={0} data-kara-x={marker?.x.toFixed(4)} data-kara-z={marker?.z.toFixed(4)} data-kara-yaw={marker?.yaw.toFixed(4)} aria-label={titleByMode[mode] + " sanal turu. Fareyle bak, W A S D veya yön tuşlarıyla yürü."} />
-      <div className={styles.edgeShade} aria-hidden="true" />
-      <header className={styles.header}>
-        <Link href={routeFor()} prefetch={false} className={styles.back} aria-label="Projenin girişine dön"><ArrowLeft size={18} /></Link>
-        <div className={styles.projectIdentity}><span>Süheyla Kara</span><small>2. Kat / Tipik Kat</small></div>
-        <nav className={styles.modeBar} aria-label="Tur modu">
-          {MODES.map((m) => {
-            const Icon = icons[m];
-            return <Link prefetch={false} key={m} href={routeFor(m, room.id)} aria-current={m === mode ? "page" : undefined}>
-              <Icon size={15} /><span>{titleByMode[m]}</span>
-            </Link>;
-          })}
-        </nav>
-      </header>
+  return <main ref={stage} className={styles.stage} data-kara-state={status.type} data-kara-mode={mode} data-kara-revision={manifest.revision}
+    data-kara-lock={String(locked)} data-kara-edit={String(editing)}>
+    <canvas key={retry} ref={canvas} className={styles.canvas} tabIndex={0}
+      data-kara-x={marker?.x.toFixed(4)} data-kara-z={marker?.z.toFixed(4)} data-kara-yaw={marker?.yaw.toFixed(4)} data-kara-pitch={marker?.pitch.toFixed(4)}
+      aria-label={modeLabel[mode]+". F ile imleci kilitle, W A S D ile yürü."}/>
+    <div className={styles.edgeShade} aria-hidden="true"/>
+    <header className={styles.fpsHeader}>
+      <Link href={routeFor()} prefetch={false} className={styles.circle} aria-label="Projenin girişine dön"><ArrowLeft size={20}/></Link>
+      <div className={styles.identity}><small>Süheyla Kara · 2. Kat</small><h1>{modeLabel[mode]}</h1></div>
+      <nav className={styles.switch} aria-label="Tur modu">
+        {MODES.map((m)=>{const Icon=icons[m];return <Link key={m} href={routeFor(m,activeRoom.id)} prefetch={false}
+          aria-current={m===mode?"page":undefined}><Icon size={15}/><span>{titleByMode[m]}</span></Link>;})}
+      </nav>
+      <div className={styles.actions}>
+        {mode==="normal"&&<>
+          <button className={styles.circle} type="button" aria-label={night?"Gündüz":"Akşam"} onClick={changeLight} disabled={!ready}>{night?<Sun size={18}/>:<Moon size={17}/>}</button>
+          <button className={styles.circle} type="button" aria-label="Render galerisi" onClick={(e)=>open("gallery",e.currentTarget)}><Images size={17}/></button>
+        </>}
+        <button className={styles.circle} type="button" aria-label="Tur kontrolleri" onClick={(e)=>open("help",e.currentTarget)}><CircleHelp size={18}/></button>
+        <button className={[styles.circle,styles.wideOnly].join(" ")} type="button" aria-label="Tam ekran" onClick={fullScreen}><Maximize size={16}/></button>
+      </div>
+    </header>
 
-      {status.type !== "ready" && (
-        <section className={styles.loading} aria-live="polite" role={status.type === "error" ? "alert" : "status"}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className={styles.loadImage} src={assetUrl(manifest.cover)} alt="" />
-          <div className={styles.loadCard}>
-            <p className={styles.overline}>Süheyla Kara · 2. Kat</p>
-            {status.type === "loading" ? <>
-              <p className={styles.loadTitle}><LoaderCircle className={styles.spinner} size={20} /> {titleByMode[mode]} hazırlanıyor</p>
-              <progress value={status.percent} max={100} aria-label="Sahne yükleme durumu" />
-            </> : <>
-              <p className={styles.loadTitle}>{status.message}</p>
-              <button type="button" onClick={() => {
-                setStatus({ type: "loading", percent: 0 });
-                setRetry((r) => r + 1);
-              }} className={styles.control}><RotateCcw size={17} /> Yeniden dene</button>
-            </>}
-          </div>
-        </section>
-      )}
-
-      <div ref={stick} data-kara-stick className={styles.stick} aria-hidden="true" hidden={status.type !== "ready" || panel !== null}><span /></div>
-      {status.type === "ready" && <>
-        <div className={styles.tools}>
-          {mode === "santiye" && <button type="button" className={styles.control} aria-pressed={!masonry}
-            onClick={() => setMasonry((shown) => !shown)}><HardHat size={18} /><span>Yalnız taşıyıcılar</span></button>}
-          {mode === "elektrik" && <button type="button" className={styles.control} aria-expanded={panel === "electric"}
-            onClick={(e) => showPanel("electric", e.currentTarget)}><Zap size={18} /> <span>Elemanlar</span></button>}
-          <button type="button" className={styles.control} aria-expanded={panel === "map"} onClick={(e) => showPanel("map", e.currentTarget)}>
-            <MapIcon size={18} /><span>Mekânlar</span>
+    {!ready&&<section className={styles.loading} aria-live="polite" role={status.type==="error"?"alert":"status"}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className={styles.loadImage} src={assetUrl(manifest.cover)} alt=""/>
+      <div className={styles.loadCard}>
+        <p className={styles.overline}>Süheyla Kara · 2. Kat</p>
+        {status.type==="loading"?<>
+          <p className={styles.loadTitle}><LoaderCircle className={styles.spinner} size={20}/> {modeLabel[mode]} hazırlanıyor</p>
+          <progress value={status.percent} max={100} aria-label="Sahne yükleme durumu"/>
+        </>:<>
+          <p className={styles.loadTitle}>{status.message}</p>
+          <button type="button" className={styles.pill} onClick={()=>{setFps(null);setStatus({type:"loading",percent:0});setRetry((r)=>r+1);}}>
+            <RotateCcw size={16}/> Yeniden dene
           </button>
-          <button type="button" className={styles.control} aria-expanded={panel === "settings"}
-            title="Tur ayarları" aria-label="Tur ayarları" onClick={(e) => showPanel("settings", e.currentTarget)}><Gauge size={18} /></button>
+          <button type="button" className={styles.pill} onClick={()=>window.location.reload()}>
+            Sayfayı yenile
+          </button>
+        </>}
+      </div>
+    </section>}
+    <div ref={stick} className={styles.floatingStick} data-kara-stick aria-hidden="true" hidden={!ready||panel!==null}><span/></div>
+
+    {ready&&<>
+      <div className={styles.performance}><span data-kara-fps={fps??undefined}><b>{fps??"–"}</b> FPS</span>
+        <button type="button" aria-label="Tur ayarları" title="Tur ayarları" onClick={(e)=>open("settings",e.currentTarget)}><Gauge size={16}/></button>
+      </div>
+      {!panel&&<span className={styles.reticle} aria-hidden="true"/>}
+      {mode==="elektrik"&&<section className={styles.electricTools} aria-label="Elektrik turu araçları">
+        <button type="button" className={styles.pill} onClick={(e)=>open("electric",e.currentTarget)}><Zap size={16}/> Hatları incele <kbd>L</kbd></button>
+        <PhaseBar phase={phase} loading={phasePending} details={details} choose={(p)=>void choosePhase(p)}/>
+      </section>}
+      {mode==="santiye"&&<div className={styles.siteTool}>
+        <button type="button" className={styles.pill} aria-pressed={!masonry} onClick={()=>setMasonry((x)=>!x)}><HardHat size={16}/> Yalnız taşıyıcılar</button>
+        <button type="button" className={styles.pill} onClick={()=>{if(!walk.current?.inspectStructure())setNotice("Nişangâhı yakındaki kiriş, kolon, perde veya duvara getir.");}}><Crosshair size={15}/> İncele <kbd>E</kbd></button>
+      </div>}
+      {hit&&!panel&&mode==="santiye"&&<aside className={styles.inspectTag} role="status" data-structure-id={hit.id||undefined} data-structure-layer={hit.layer}><Crosshair size={15}/>
+        <div><strong>{hit.label}{hit.id&&!hit.label.includes(hit.id)?" · "+hit.id:""}</strong>
+        <small>{hit.material}{hit.section?" · Pafta kesiti: "+hit.section:""}</small></div>
+      </aside>}
+      <div className={styles.roomHud} data-kara-room={activeRoom.id}>
+        <button type="button" className={styles.hudPlan} aria-label="Kat planını aç" onClick={(e)=>open("map",e.currentTarget)}>
+          <KaraMap manifest={manifest} marker={marker} room={activeRoom} mini/>
+        </button>
+        <div className={styles.hudRoom}>
+          <small title="Kat planına göre yön">{unitName(activeRoom.unit)}{facing&&" · "+facing}</small>
+          <label><strong>{activeRoom.label}</strong><ChevronDown size={13}/>
+            <select value={activeRoom.id} aria-label="Oda" onChange={(e)=>{
+              const r=manifest.rooms.find((a)=>a.id===e.target.value);if(r)choose(r);
+            }}>
+              {units.map((u)=><optgroup key={u} label={unitName(u)}>{manifest.rooms.filter((r)=>r.unit===u).map((r)=>
+                <option key={r.id} value={r.id}>{r.label}{r.access==="viewpoint-only"?" · Bakış noktası":""}</option>)}</optgroup>)}
+            </select>
+          </label>
         </div>
-        {mode === "santiye" && !masonry && panel === null && <p className={styles.electricalNote}>Dolgu duvarları gizlendi. Yürüyüş sınırları gerçek kattaki konumlarını korur.</p>}
-        <p className={styles.location}><Compass size={14} /> {localRoom ? <>{unitName(localRoom.unit)} <span> / </span> {localRoom.label}{localRoom.access === "viewpoint-only" && " · Bakış noktası"}</> : <>Başlangıç <span> / </span> {room.label}</>}</p>
-        {hint && panel === null && <p className={styles.hint}><CircleHelp size={15} /><span className={styles.desktopHelp}>Fareyle bak · W A S D ile yürü</span><span className={styles.touchHelp}>Sürükleyerek bak · Soldaki kol ile yürü</span></p>}
-        {mode === "elektrik" && panel === null && selected && (
-          <p className={styles.electricalNote}>{selected.label}</p>
-        )}
-      </>}
+        <div className={styles.roomArrows}><button type="button" onClick={()=>step(-1)} aria-label="Önceki oda"><ChevronLeft size={16}/></button>
+          <button type="button" onClick={()=>step(1)} aria-label="Sonraki oda"><ChevronRight size={16}/></button></div>
+      </div>
+      <div className={styles.walkHud}>
+        <button type="button" className={[styles.pill,styles.desktopOnly].join(" ")} aria-label="FPS yürüyüşü" aria-pressed={locked}
+          onClick={()=>locked?walk.current?.release():walk.current?.capture()}>
+          <Crosshair size={17}/>{locked?"İmleci bırak":"FPS yürüyüşü"}<kbd>{locked?"Esc":"F"}</kbd>
+        </button>
+        <button type="button" className={styles.circle} title="Başlangıç konumu" aria-label="Başlangıç konumu" onClick={()=>choose(initial,false)}><RotateCcw size={16}/></button>
+        {mode==="normal"&&<button type="button" className={styles.pill} aria-pressed={editing} onClick={editMode}><Pencil size={15}/> <span>Düzenle</span><kbd>M</kbd></button>}
+      </div>
+      {!panel&&notice&&<p className={styles.notice} role="status">{notice}</p>}
+      {editing&&!panel&&<div className={styles.editor}>
+        <div><small>Bu tarayıcıdaki düzen</small><strong>{edit?.label??"Taşınabilir bir eşyaya bak"}</strong>
+          {items.length>0&&<select className={styles.itemSelect} aria-label="Eşya seç" value={edit?.id??""} onChange={(e)=>{
+            if(e.target.value){walk.current?.takeItem(e.target.value);canvas.current?.focus({preventScroll:true});}
+          }}>
+            <option value="">Listeden eşya seç</option>
+            {items.map((item)=><option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>}</div>
+        <button className={styles.pill} type="button" onClick={()=>walk.current?.editAction()} aria-label={edit?.grabbing?"Eşyayı bırak":"Eşyayı al"}>
+          <Crosshair size={16}/>{edit?.grabbing?"Bırak":"Al"}<kbd>E</kbd>
+        </button>
+        <button type="button" className={styles.circle} onClick={()=>walk.current?.rotateItem()} aria-label="Eşyayı döndür" disabled={!edit?.grabbing}><RotateCcw size={16}/></button>
+        <button type="button" className={styles.circle} onClick={()=>walk.current?.undo()} aria-label="Son hareketi geri al"><Undo2 size={16}/></button>
+        <button type="button" className={styles.circle} onClick={exportLocal} aria-label="Düzeni indir"><Download size={16}/></button>
+      </div>}
+    </>}
 
-      {status.type === "ready" && panel && (
-        <aside className={styles.panel} aria-label={panel === "map" ? "Mekân seçimi" : panel === "electric" ? "Elektrik katmanları" : "Tur ayarları"}>
-          <div className={styles.panelHead}>
-            <h2>{panel === "map" ? "Mekânlar" : panel === "electric" ? "Elektrik elemanları" : "Tur ayarları"}</h2>
-            <button type="button" ref={closeButton} className={styles.close} onClick={closePanel} aria-label="Paneli kapat"><X size={18} /></button>
-          </div>
-          {panel === "map" && <>
-            <Map manifest={manifest} marker={marker} mode={mode} devices={devices} schematic={schematic} category={category} room={room} />
-            <label className={styles.field}>
-              <span>Daire / ortak alan</span>
-              <span className={styles.selectWrap}><select value={unit} onChange={(e) => setUnit(e.target.value)}>
-                {ordered.map((u) => <option key={u} value={u}>{unitName(u)}</option>)}</select><ChevronDown size={15} /></span>
-            </label>
-            <div className={styles.roomGrid}>{unitRooms.map((r) => (
-              <button type="button" aria-pressed={r.id === room.id} key={r.id} onClick={() => choose(r)}>{r.label}{r.access === "viewpoint-only" && <small className={styles.accessNote}>Bakış noktası</small>}</button>
-            ))}</div>
-            <p className={styles.helpNote}>Bu harita yürünebilen alanları gösterir; resmî kat planı değildir. Bakış noktaları için geçiş kapısı varsayılmadı.</p>
-          </>}
-          {panel === "settings" && <>
-            <label className={styles.field}><span>Görüntü kalitesi</span>
-              <span className={styles.selectWrap}><select value={quality} onChange={(e) => setQuality(e.target.value as Quality)}>
-                <option value="otomatik">Otomatik</option><option value="akici">Akıcı</option><option value="detayli">Detaylı</option>
-              </select><ChevronDown size={15} /></span>
-            </label>
-            <label htmlFor="kara-pace" className={styles.field}><span>Yürüme hızı <output htmlFor="kara-pace" aria-hidden="true">{speed.toLocaleString("tr-TR")}×</output></span>
-              <input id="kara-pace" type="range" min=".65" max="1.65" step=".05" value={speed} onChange={(e) => setSpeed(Number(e.target.value))} />
-            </label>
-            <p className={styles.helpNote}>Otomatik kalite, hareket sırasında görüntü çözünürlüğünü cihazın hızına göre ayarlar.</p>
-            <button type="button" className={styles.control} onClick={() => choose(initial)}><RotateCcw size={15} /> İlk konuma dön</button>
-          </>}
-          {panel === "electric" && <>
-            <p className={styles.helpNote}>Paftadaki semboller kaynak kabul edilir. Gösterilen yükseklik ve tesisat güzergâhları uygulama talimatı değildir.</p>
-            <label className={styles.field}><span>Eleman türü</span>
-              <span className={styles.selectWrap}><select value={category} onChange={(e) => setCategory(e.target.value as Category | "all")}>
-                <option value="all">Tümü</option>{categories.map((c) => <option key={c} value={c}>{categoryNames[c]}</option>)}
-              </select><ChevronDown size={15} /></span>
-            </label>
-            {manifest.electrical.routes.length > 0 && (
-              <label className={styles.toggle}><input type="checkbox" checked={schematic} onChange={(e) => setSchematic(e.target.checked)} /> Şematik hatlar</label>
-            )}
-            <Map manifest={manifest} marker={marker} mode={mode} devices={devices} schematic={schematic} category={category} room={room} />
-            {selected && !selected.render3D && <p className={styles.helpNote} role="status"><strong>{selected.label}: 3B görünümde gösterilmiyor.</strong> {selected.notes?.slice(0, 2).join(" ")}</p>}
-            <div className={styles.deviceList}>
-              {list.map((d) => <button key={d.id} type="button" onClick={() => lookAtDevice(d)}>
-                <span aria-hidden="true" className={styles.dot} style={{ background: color[d.category] }} />
-                <span>{d.label}<small>{sourceNames[d.sourceStatus]}{!d.render3D && " · Yalnız haritada"}</small></span><Compass size={15} />
-              </button>)}
-              {list.length === 0 && <p className={styles.helpNote}>Bu filtreye uygun eleman yok.</p>}
-            </div>
-          </>}
-        </aside>
-      )}
-    </main>
-  );
-}
-
-function Map({ manifest, marker, mode, devices, schematic, category, room }: {
-  manifest: Manifest; marker: Marker | null; mode: Mode;
-  devices: ElectricalDevice[]; schematic: boolean; category: Category | "all"; room: Room;
-}) {
-  const { viewBox, surface } = useMemo(() => {
-    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
-    const paths = manifest.triangles.map((t) => {
-      for (const [x, z] of t) {
-        minX = Math.min(x, minX); minZ = Math.min(z, minZ);
-        maxX = Math.max(x, maxX); maxZ = Math.max(z, maxZ);
-      }
-      return "M" + t.map(([x, z]) => x.toFixed(3) + "," + z.toFixed(3)).join("L") + "Z";
-    });
-    return { viewBox: [minX - .8, minZ - .8, maxX - minX + 1.6, maxZ - minZ + 1.6].join(" "), surface: paths.join("") };
-  }, [manifest.triangles]);
-  return (
-    <svg className={styles.map} viewBox={viewBox} role="img" aria-label={mode === "elektrik" ? "Elektrik elemanları dolaşım haritası" : "Kat dolaşım haritası"}>
-      <path d={surface} fill="#a6b0b4" fillRule="nonzero" />
-      {room.roomOutline?.map((r, i) => <path key={i}
-        d={[r.outer, ...r.holes].map((a) => "M" + a.map(([x, z]) => x.toFixed(3) + "," + z.toFixed(3)).join("L") + "Z").join("")}
-        fill="#d3e3cb2e" fillRule="evenodd" stroke="#d3e3cb" strokeWidth=".06" />)}
-      {mode === "normal" && manifest.obstacles.map((o) => <polygon key={o.id} points={o.footprint.map(([x, z]) => x + "," + z).join(" ")} fill="#68757a" />)}
-      {mode === "elektrik" && schematic && manifest.electrical.routes.filter((r) => category === "all" || r.category === category).map((r) => (
-        <polyline key={r.id} points={r.points.map(([x, z]) => x + "," + z).join(" ")} stroke={color[r.category]} strokeWidth=".10" strokeDasharray=".24 .18" fill="none" />
-      ))}
-      {mode === "elektrik" && devices.map((d) => <circle key={d.id} cx={d.planPosition[0]} cy={d.planPosition[2]} r=".13" fill={color[d.category]} />)}
-      <g transform={"translate(" + (marker?.x ?? room.spawn[0]) + " " + (marker?.z ?? room.spawn[2]) + ") rotate(" + (-(marker?.yaw ?? 0) * 180 / Math.PI) + ")"}>
-        <path d="M-.24,.16 L0,-.37 L.24,.16 Z" fill="#f6f5ed" stroke="#263e82" strokeWidth=".09" />
-      </g>
-    </svg>
-  );
+    {panel&&<div className={styles.dialogBackdrop} onClick={(e)=>{if(e.target===e.currentTarget)dismiss();}}>
+      <section role="dialog" aria-modal="true" aria-label={panelTitle[panel]} className={[styles.dialog,panel==="electric"?styles.modalWide:""].join(" ")}>
+        <header className={styles.dialogHead}><div><small>Süheyla Kara · 2. Kat</small><h2>{panelTitle[panel]}</h2></div>
+          <button type="button" className={styles.circle} ref={close} onClick={dismiss} aria-label="Paneli kapat"><X size={19}/></button></header>
+        {panel==="map"&&<>
+          <KaraMap manifest={manifest} room={activeRoom} marker={marker}/>
+          <label className={styles.field}><span>Daire / ortak alan</span><select value={unit} onChange={(e)=>setUnit(e.target.value)}>
+            {units.map((u)=><option key={u} value={u}>{unitName(u)}</option>)}</select></label>
+          <div className={styles.roomGrid}>{manifest.rooms.filter((r)=>r.unit===unit).map((r)=><button type="button"
+            key={r.id} onClick={()=>choose(r)} aria-pressed={r.id===activeRoom.id}>{r.label}
+            {r.access==="viewpoint-only"&&<small>Bakış noktası</small>}</button>)}</div>
+          <p className={styles.helpNote}>Kaynakta geçişi doğrulanmayan balkonlar ayrı bakış noktasıdır.</p>
+        </>}
+        {panel==="settings"&&<>
+          <label className={styles.field}><span>Görüntü kalitesi</span><select value={quality} onChange={(e)=>setQuality(e.target.value as Quality)}>
+            <option value="otomatik">Otomatik</option><option value="akici">Akıcı</option><option value="detayli">Detaylı</option>
+          </select></label>
+          <label htmlFor="kara-pace" className={styles.field}><span>Yürüme hızı <output aria-hidden="true">{speed.toLocaleString("tr-TR")}×</output></span>
+            <input id="kara-pace" type="range" min=".65" max="1.65" step=".05" value={speed} onChange={(e)=>setSpeed(Number(e.target.value))}/></label>
+          <p className={styles.helpNote}>FPS, sahne çizimlerinin geçen süreye oranıdır. Kamera duruyorsa son etkin ölçüm kalır.</p>
+        </>}
+        {panel==="help"&&<dl className={styles.helpTable}>
+          <dt>Gezin</dt><dd>W A S D veya yön tuşları. Shift ile hızlan. Sol dokunmatik alan yürütür, sağ taraf bakışı çevirir.</dd>
+          <dt>FPS bakışı</dt><dd>F veya sahneye tıkla. Esc ile imleci bırak. İmleç kilidi desteklenmiyorsa sürükleyerek bak.</dd>
+          {mode==="santiye"&&<><dt>Yapıyı incele</dt><dd>Nişangâhı taşıyıcıya getir. E ile kimliği ve paftada doğrulanan kesiti gör.</dd></>}
+          {mode==="elektrik"&&<><dt>Hatları incele</dt><dd>L ile daire, pano, linye ve sorti seç. Şematik iz ile 3B eğitim görünümü birbirinden ayrıdır.</dd></>}
+          {mode==="normal"&&<><dt>Kişisel düzen</dt><dd>M ile düzenle. E al/bırak, R döndür, Ctrl+Z geri al. Yalnız bu tarayıcıda saklanır.</dd></>}
+        </dl>}
+        {panel==="gallery"&&<div className={styles.gallery}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={assetUrl(shownShot.image)} alt={shownShot.label}/>
+          <div><button type="button" className={styles.circle} aria-label="Önceki render" onClick={()=>setGallery((g)=>(g-1+shots.length)%shots.length)}><ChevronLeft size={18}/></button>
+            <span>{shownShot.label} · {1+(gallery%shots.length)}/{shots.length}</span>
+            <button type="button" className={styles.circle} aria-label="Sonraki render" onClick={()=>setGallery((g)=>(g+1)%shots.length)}><ChevronRight size={18}/></button></div>
+          {shownShot.roomId&&<button className={styles.pill} type="button" onClick={()=>{const to=manifest.rooms.find(r=>r.id===shownShot.roomId);if(to)choose(to);}}>Mekâna git</button>}
+        </div>}
+        {panel==="electric"&&<ElectricalPanel manifest={manifest} room={activeRoom} marker={marker} details={details} phase={phase}
+          loadingPhase={phasePending} setPhase={(p)=>void choosePhase(p)} focus={focusPoint} loadError={detailError} retry={()=>{setDetailError(false);setDetailRetry((x)=>x+1);}}/>}
+      </section>
+    </div>}
+  </main>;
 }

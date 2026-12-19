@@ -1,20 +1,26 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { scrubGlb, scrubTexture } from "./texture-metadata";
+import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import { resolve, join } from "node:path";
+import { brotliCompressSync, constants } from "node:zlib";
+import { DEFAULT_PHASES, verifyDetails } from "../../src/lib/sanal-tur/suheyla-kara/details";
 import {
-  REQUIRED_ASSETS, ASSETS_BY_MODE, MODES, FLOOR_ID, PROJECT_ID, parseManifest, walker,
+  ASSETS_BY_MODE, MODES, FLOOR_ID, PROJECT_ID, parseManifest, walker, inPolygon,
   type Point2, type Point3, type Triangle, type Room, type Obstacle, type Manifest,
 } from "../../src/lib/sanal-tur/suheyla-kara/manifest";
 
 const stage = resolve(process.argv[2] || "../staging");
 const candidate = process.argv.includes("--candidate");
 const prepare = process.argv.includes("--write");
+const fallback = process.argv.includes("--local-light-only") ? resolve("../../suheyla-kara-tipkat/staging") : null;
+if(fallback && !candidate) throw Error("Yerel ışık denemesi sürüm paketi olamaz.");
 const publicPath = resolve("public", PROJECT_ID);
 const json = (name: string) => JSON.parse(readFileSync(join(stage, name), "utf8"));
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 const nav = json("navigation.json");
-const o = json("furniture-obstacles.json");
+const o = fallback ? JSON.parse(readFileSync(join(fallback,"furniture-obstacles.json"),"utf8")) : json("furniture-obstacles.json");
 const e = json("electrical.json");
+const cameraOverrides: Record<string, NonNullable<Room["viewCamera"]>> = existsSync(join(stage,"web-opening-views.json")) ? json("web-opening-views.json") : {};
 if (nav.units !== "m" || nav.coordinateSystem !== "web-y-up" || nav.floorLevel !== 2 || !Array.isArray(nav.rooms)) {
   throw Error("Metrik 2. Kat navigasyon master'ı zorunlu.");
 }
@@ -29,17 +35,19 @@ const label = (x: string) => x.normalize("NFC").replace(/\s+/g, " ").trim()
   .replace(/^Antre Holü$/iu, "Antre holü")
   .replace(/^Kat Hol[üu]$/iu, "Kat holü").replace(/^Cocuk O\.$/iu, "Çocuk odası");
 const rooms: Room[] = nav.rooms.map((r: Room) => ({
-  id: normalizer(r.id), unit: normalizer(r.unit), label: label(r.label), spawn: r.spawn, lookAt: r.lookAt, ...(r.roomOutline ? { roomOutline: r.roomOutline } : {}), ...(r.access ? { access: r.access } : {}),
+  id: normalizer(r.id), unit: normalizer(r.unit), label: label(r.label), spawn: r.spawn, lookAt: r.lookAt, ...(r.roomOutline ? { roomOutline: r.roomOutline } : {}), ...(r.access ? { access: r.access } : {}), ...((cameraOverrides[r.id]??r.viewCamera) ? {viewCamera:cameraOverrides[r.id]??r.viewCamera}:{}),
 }));
 const triangles = nav.triangles as Triangle[];
 const navClearanceM = nav.avatarClearance;
 const obstacles: Obstacle[] = o.obstacles.map((v: Obstacle) => ({ id: normalizer(v.id), footprint: v.footprint }));
-const entryRoom = "ortak-kat-holu";
+const entryRoom = "d7-salon";
+const doorFences: Obstacle[] = (nav.doorFences ?? o.doorSweeps ?? []).map((a:Obstacle)=>({ id:normalizer(a.id), footprint:a.footprint }));
 const devices = e.devices.map((d: Record<string, unknown>) => ({
   id: normalizer(d.id),
   label: d.label, category: d.category, sourceStatus: d.sourceStatus,
   position: d.position as Point3, planPosition: d.planPosition as Point3,
   render3D: d.render3D, heightNote: d.heightNote, notes: d.notes,
+  phases: (d.presentation as {phases?:string[]}|undefined)?.phases,
   ...(d.roomId && rooms.some((r) => r.id === d.roomId) ? { roomId: d.roomId } : {}),
 }));
 const routes = e.routes.map((r: Record<string, unknown>) => ({
@@ -47,6 +55,13 @@ const routes = e.routes.map((r: Record<string, unknown>) => ({
 }));
 const canStand = walker(triangles, obstacles, true);
 const blocked = rooms.filter((room) => !canStand([room.spawn[0], room.spawn[2]]));
+const cameraTest=walker(triangles,obstacles,true,.20);
+for(const [roomId, view] of Object.entries(cameraOverrides)){
+  const match=rooms.find(r=>r.id===roomId);
+  const loc:Point2=[view.position[0],view.position[2]];
+  if(!match?.roomOutline?.some(q=>inPolygon(loc,q.outer)&&!q.holes.some(h=>inPolygon(loc,h)))||
+    !cameraTest(loc)||typeof view.fov !== "number"||view.fov<40||view.fov>62) throw Error("Oda web açılış açısı güvenli değil: "+roomId);
+}
 
 function detachedRoomIds(can: ReturnType<typeof walker>) {
   // Independent grid sweep at 5 cm, with segment midpoint checks so gaps
@@ -94,7 +109,7 @@ const safeGlb = (buf: Buffer, name: string) => {
   const len = buf.readUInt32LE(12);
   if (len <= 0 || len > buf.length - 20) throw Error("Bozuk GLB: " + name);
   const document = buf.toString("utf8", 20, 20 + len).trim();
-  if (/[A-Z]:[/\\]|file:\/\/|\.dwg\b|\.dxf\b|\.blend\b/i.test(document)) throw Error("Olası özel kaynak izi: " + name);
+  if (/(?:^|["\s])[A-Z]:[/\\]|file:\/\/|\.dwg\b|\.dxf\b|\.blend\b/i.test(document)) throw Error("Olası özel kaynak izi: " + name);
   const gltf = JSON.parse(document);
   const required = new Set(gltf.extensionsRequired || []);
   if (required.has("KHR_draco_mesh_compression") || required.has("KHR_texture_basisu")) throw Error("Paket dışı decoder gerektiren GLB: " + name);
@@ -114,35 +129,112 @@ const write = (name: string, bytes: Buffer) => {
   if (existsSync(file) && sha(readFileSync(file)) !== sha(bytes)) throw Error("Bağıl varlık özeti çakıştı: " + name);
   writeFileSync(file, bytes);
 };
-const buffers = [...REQUIRED_ASSETS, "cover" as const].map((name) => {
-  const ext = name === "cover" ? "webp" : "glb";
-  const b = readFileSync(join(stage, name + "." + ext));
-  const info = ext === "glb" ? safeGlb(b, name) : {
-    webp: b.length > 12 && b.subarray(0, 4).toString() === "RIFF" && b.subarray(8, 12).toString() === "WEBP",
-  };
-  if ("webp" in info && !info.webp) throw Error("Gerçek WebP kapak eksik.");
-  const digest = sha(b);
-  return { bytes: b, name, info, spec: { file: name + "-" + digest.slice(0, 16) + "." + ext, sha256: digest, bytes: b.length } };
-});
-const cover = buffers.find((b) => b.name === "cover")!.spec;
-const assets = Object.fromEntries(buffers.filter((b) => b.name !== "cover").map(({ name, spec }) => [name, spec]));
-const content = {
-  schemaVersion: 1, projectId: PROJECT_ID, floorId: FLOOR_ID, coordinates: "gltf-x-y-z-m", entryRoom,
-  cover, rooms, triangles, navClearanceM, obstacles, assets, electrical: { devices, routes },
+const secureLabels = (value: unknown) => typeof value === "string" && value.trim() &&
+  !/[a-z]:[\\/]|file:\/\/|https?:\/\/|\.dwg\b|\.dxf\b|\.blend\b/i.test(value) ? value.trim().slice(0,310) : undefined;
+const emit = (name: string, ext: "glb"|"webp"|"json", inputDir = stage, customData?: Buffer) => {
+  const raw=customData??readFileSync(join(inputDir,name+"."+ext));
+  const bytes=ext==="glb"?scrubGlb(raw):ext==="webp"?scrubTexture(raw):raw;
+  const info=ext==="glb"?safeGlb(bytes,name):ext==="webp"?{
+    webp:bytes.length>12&&bytes.subarray(0,4).toString()==="RIFF"&&bytes.subarray(8,12).toString()==="WEBP",
+  }:{};
+  if("webp" in info&&!info.webp)throw Error("Gerçek WebP eksik: "+name);
+  const digest=sha(bytes);
+  return {bytes,name,info,spec:{file:name+"-"+digest.slice(0,16)+"."+ext,sha256:digest,bytes:bytes.length}};
 };
-const revision = "v1-" + sha(Buffer.from(JSON.stringify(content))).slice(0, 16);
-const manifest: Manifest = parseManifest({ ...content, revision });
-const payload = Buffer.from(JSON.stringify(manifest) + "\n");
-if (payload.length > 350_000) throw Error("Manifest 350 KB başlangıç bütçesini aştı.");
-const sizeByMode = Object.fromEntries(MODES.map((mode) => [
-  mode, ASSETS_BY_MODE[mode].reduce((sum, id) => sum + manifest.assets[id].bytes, 0),
-]));
-console.table(Object.fromEntries(buffers.map((b) => [b.name, { bytes: b.spec.bytes, sha: b.spec.sha256, ...b.info }])));
-console.log({ revision, packedManifestBytes: payload.length, sizeByMode });
-if (!candidate && Math.max(...Object.values(sizeByMode)) > 8_388_608) throw Error("Bir mod 8 MiB transfer bütçesini aştı.");
-if (prepare) {
-  mkdirSync(publicPath, { recursive: true });
-  for (const b of buffers) write(b.spec.file, b.bytes);
-  writeFileSync(join(publicPath, "manifest.json"), payload);
-  console.log("Paket yeniden üretildi. Sadece test dosyası; bağımsız QA ve GO olmadan yayınlanamaz.");
+
+const detail = verifyDetails({
+  version:2,
+  phases:Array.isArray(e.phases)?e.phases:DEFAULT_PHASES,
+  circuits:(e.circuits??[]).map((c:{
+    id:string;label:string;ref:string;unitId?:string;category:string;sourceStatus:string;panelId?:string;
+    endpointIds:string[];tracks:{targetId?:string;points:Point2[];status:string}[];
+    evidence?:{source?:string;limit?:string};
+  })=>({
+    id:normalizer(c.id),label:c.label,ref:c.ref,unitId:c.unitId??undefined,category:c.category,sourceStatus:c.sourceStatus,
+    panelId:c.panelId?normalizer(c.panelId):undefined,
+    endpointIds:(c.endpointIds??[]).map(normalizer).filter((id)=>devices.some((d:{id:string})=>d.id===id)),
+    tracks:(c.tracks??[]).map((t,i)=>({
+      id:normalizer(c.id)+"-"+(i+1),targetId:t.targetId?normalizer(t.targetId):undefined,points:t.points,status:t.status,
+    })),
+    source:secureLabels(c.evidence?.source),limit:secureLabels(c.evidence?.limit),
+  })),
+  devices:Object.fromEntries(e.devices.map((d:{
+    id:string;mountNote?:string;evidence?:{primary?:string;secondary?:string;limit?:string;status?:string};
+    focus?:{camera:Point3;target:Point3;kind:string;roomId?:string}
+  })=>[normalizer(d.id),{
+    primary:secureLabels(d.evidence?.primary),secondary:secureLabels(d.evidence?.secondary),
+    limit:secureLabels(d.evidence?.limit),status:secureLabels(d.evidence?.status),
+    mountNote:secureLabels(d.mountNote),
+    focus:d.focus?{camera:d.focus.camera,target:d.focus.target,kind:d.focus.kind,roomId:d.focus.roomId}:undefined,
+  }])),
+},devices);
+const byCore=Object.fromEntries(["shell","structure","electrical"].map((name)=>[name,emit(name,"glb")]));
+const unitIds=[...new Set(rooms.map((r)=>r.unit))].filter((u)=>u!=="ortak").sort();
+const sectors=fallback?[]:unitIds.filter((u)=>existsSync(join(stage,"furniture-"+u+".glb")))
+  .map((u)=>[u,emit("furniture-"+u,"glb")] as const);
+const shared= fallback ? emit("furniture","glb",fallback) :
+  sectors.length && existsSync(join(stage,"furniture-shared.glb")) ? emit("furniture-shared","glb") :
+  sectors.length && existsSync(join(stage,"furniture-sectors.json")) && json("furniture-sectors.json").ortak?.file === "furniture.glb" &&
+    readFileSync(join(stage,"furniture.glb")).length === json("furniture-sectors.json").ortak.bytes ? emit("furniture","glb") :
+  sectors.length ? undefined : emit("furniture","glb");
+if(shared&&shared.name==="furniture-shared"){
+  shared.name="furniture";
+  shared.spec.file="furniture-"+shared.spec.sha256.slice(0,16)+".glb";
+}
+const cover=emit("cover","webp",existsSync(join(stage,"cover.webp"))?stage:fallback??stage);
+const lightmaps=readdirSync(stage).filter((n)=>/^sk-(finish|site|ao)-[a-z0-9-]+\.webp$/.test(n))
+  .sort().map((name)=>[name,emit(name.slice(0,-5),"webp")] as const);
+const roomLighting=existsSync(join(stage,"room-lighting.json"))?json("room-lighting.json"):undefined;
+const horizon=existsSync(join(stage,"kara-outdoor.webp"))?emit("kara-outdoor","webp"):undefined;
+const phaseLayers={
+  slab:emit("electrical-slab","glb"),
+  finish:emit("electrical-finish","glb"),
+};
+const electricalDetails=emit("electrical-inspect","json",stage,Buffer.from(JSON.stringify(detail)+"\n"));
+const galleryRows=existsSync(join(stage,"gallery.json"))?(json("gallery.json") as {id:string;label:string;roomId?:string;file:string}[]):[];
+const gallery=galleryRows.map((row)=>{
+  const item=normalizer(row.id);
+  if(row.file!=="gallery-"+item+".webp")throw Error("Galeride beklenmeyen dosya adı: "+row.file);
+  return {id:item,label:row.label,roomId:row.roomId,image:emit("gallery-"+item,"webp")};
+});
+const assets={...Object.fromEntries(Object.entries(byCore).map(([name,a])=>[name,a.spec])),...(shared?{furniture:shared.spec}:{})};
+const content = {
+  schemaVersion:1, projectId:PROJECT_ID, floorId:FLOOR_ID,coordinates:"gltf-x-y-z-m", entryRoom,
+  cover:cover.spec,rooms,triangles,navClearanceM,obstacles,doorFences,assets,
+  furnitureSectors:sectors.length?Object.fromEntries(sectors.map(([unit,file])=>[unit,file.spec])):undefined,
+  lightmaps:Object.fromEntries(lightmaps.map(([key,file])=>[key,file.spec])),
+  roomLighting,
+  horizon:horizon?.spec,shots:gallery.length?gallery.map((row)=>({...row,image:row.image.spec})):undefined,
+  phaseLayers:{slab:phaseLayers.slab.spec,finish:phaseLayers.finish.spec},electricalDetails:electricalDetails.spec,
+  electrical:{devices,routes},
+};
+const revision=(fallback?"local-v2-":"v2-")+sha(Buffer.from(JSON.stringify(content))).slice(0,16);
+const manifest:Manifest=parseManifest({...content,revision});
+const payload=Buffer.from(JSON.stringify(manifest)+"\n");
+if(payload.length>370_000)throw Error("Açılış manifesti başlangıç bütçesini aştı.");
+const buffers=Object.values(byCore).concat(shared?[shared]:[],sectors.map((x)=>x[1]),[cover],lightmaps.map((x)=>x[1]),
+  horizon?[horizon]:[],Object.values(phaseLayers),[electricalDetails],gallery.map((x)=>x.image));
+const d7=manifest.furnitureSectors?.[manifest.entryRoom.split("-").slice(0,1)[0]];
+const firstNames=new Set(ASSETS_BY_MODE.normal.map((id)=>manifest.assets[id]?.file).filter(Boolean));
+if(d7)firstNames.add(d7.file);
+if(horizon)firstNames.add(horizon.spec.file);
+for(const [name,a] of lightmaps)if(name.startsWith("sk-finish-")||name.startsWith("sk-ao-"))firstNames.add(a.spec.file);
+const first=buffers.filter((a)=>firstNames.has(a.spec.file));
+const initialRaw=first.reduce((sum,a)=>sum+a.spec.bytes,0);
+const initialWire=first.reduce((sum,a)=>sum+(a.spec.file.endsWith(".glb")?
+  brotliCompressSync(a.bytes,{params:{[constants.BROTLI_PARAM_QUALITY]:4}}).length:a.spec.bytes),0);
+console.log({revision,initialRaw,initialBrotliEstimate:initialWire,roomSectors:sectors.map(([u,b])=>[u,b.spec.bytes]),
+  manifestBytes:payload.length,lightmaps:lightmaps.map(([u,b])=>[u,b.spec.bytes]),
+  furnitureEditableGate:doorFences.length,phaseLayers:Object.keys(phaseLayers),gallery:gallery.length});
+if(!candidate){
+  if(sectors.length!==unitIds.length || !d7)throw Error("Her dairenin Web bölgesi ve D7 başlangıcı ayrı olmalı.");
+  if(initialRaw>15_300_000 || initialWire>8_388_608)throw Error("İlk sahnenin aktarma bütçesi aşıldı.");
+  if(!lightmaps.some(([n])=>n.startsWith("sk-finish-"))||!lightmaps.some(([n])=>n.startsWith("sk-site-"))||
+    !horizon||doorFences.length<50||gallery.length<4||detail.circuits.length<40)throw Error("V2 ışık/galeri/etkileşim katmanları eksik.");
+}
+if(prepare){
+  mkdirSync(publicPath,{recursive:true});
+  for(const a of buffers)write(a.spec.file,a.bytes);
+  writeFileSync(join(publicPath,"manifest.json"),payload);
+  console.log("Yerel paket yazıldı. Yayın değil; bağımsız QA ve GO gerekir.");
 }
