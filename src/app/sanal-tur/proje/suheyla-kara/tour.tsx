@@ -146,6 +146,7 @@ export function Tour({ mode, manifest, initial }: { mode:Mode; manifest:Manifest
     if(from)trigger.current=from;
     if(p==="map")setUnit(activeRoom.unit);
     if(p==="electric"&&!details&&!manifest.electricalDetails)setDetailError(true);
+    walk.current?.pause(true); // Publish the final walk position in the same render as the panel.
     walk.current?.release();
     setPanel(p);
   }
@@ -345,6 +346,7 @@ export function Tour({ mode, manifest, initial }: { mode:Mode; manifest:Manifest
           <div className={styles.roomGrid}>{manifest.rooms.filter((r)=>r.unit===unit).map((r)=><button type="button"
             key={r.id} onClick={()=>choose(r)} aria-pressed={r.id===activeRoom.id}>{r.label}
             {access(r)==="viewpoint-only"&&<small>Bakış noktası</small>}</button>)}</div>
+          {unit==="d7"&&<p className={styles.helpNote}><strong>D7 mutfak:</strong> Evye ve bulaşık makinesi mimari tefrişe göre gösterildi. Sıhhi tesisat paftasında evye yaklaşık 27 cm, bulaşık makinesi 21 cm farklı işaretli; uygulama yeri teyit gerektirir.</p>}
           <p className={styles.helpNote}>Kaynakta geçişi doğrulanmayan balkonlar ayrı bakış noktasıdır.</p>
         </>}
         {panel==="settings"&&<>

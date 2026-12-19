@@ -128,7 +128,7 @@ export function parseManifest(input: unknown): Manifest {
   if (input.furnitureSectors !== undefined && (!obj(input.furnitureSectors) ||
       Object.keys(input.furnitureSectors).length < 1 || Object.keys(input.furnitureSectors).length > 12 ||
       !Object.entries(input.furnitureSectors).every(([unit,file]) => /^(d[0-9]{1,3}|ortak)$/.test(unit) &&
-        validAsset(file,"furniture-"+unit,"glb",5_900_000)))) throw Error("Daire mobilya bölgeleri geçersiz.");
+        validAsset(file,"furniture-"+unit,"glb",String(input.revision).startsWith("v5-") ? 8_300_000 : 5_900_000)))) throw Error("Daire mobilya bölgeleri geçersiz.");
 
   const { rooms, triangles, obstacles, electrical } = input;
   if (!list(rooms, 5, 144) || !rooms.every((r) =>

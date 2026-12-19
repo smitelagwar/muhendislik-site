@@ -102,8 +102,55 @@ export async function createWalk(
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = altMode ? 1.17 : 1.07;
+  // V5 room optics: one cached, room-limited shadow pass. Touch/low quality use baked shading.
+  const desktopOptics = mode==="normal" && !window.matchMedia("(pointer: coarse)").matches
+    && renderer.capabilities.maxTextureSize >= 4096;
+  renderer.shadowMap.enabled = desktopOptics;
+  renderer.shadowMap.autoUpdate = false;
+  function prepareOptics(root:Object3D, furnishing:boolean) {
+    if(mode!=="normal")return;
+    root.traverse((n)=>{
+      if(!(n instanceof Mesh))return;
+      const ms=(Array.isArray(n.material)?n.material:[n.material]) as MeshStandardMaterial[];
+      const solid=ms.every(m=>!m.transparent || m.opacity>.86);
+      n.receiveShadow=solid;
+      // Glass, artwork papers, artificial silhouettes and floor shadow decals do not occlude the room.
+      n.castShadow=solid && (furnishing || n.userData.karaLayer==="beam" || n.userData.karaLayer==="column");
+      for(const m of ms){
+        if (!m.isMeshStandardMaterial)continue;
+        for(const t of [m.map,m.normalMap,m.roughnessMap]) if(t)t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+        if(m.name.startsWith("Cam ") && !m.userData.karaFresnel) {
+          m.userData.karaFresnel=true; m.depthWrite=false; m.envMapIntensity=1.32;
+          m.onBeforeCompile=shader=>{
+            shader.fragmentShader=shader.fragmentShader.replace("#include <opaque_fragment>",
+              "float skEdge=1.0-clamp(dot(normalize(normal),normalize(vViewPosition)),0.0,1.0);\n"+
+              "diffuseColor.a=clamp(diffuseColor.a+0.32*pow(skEdge,3.0),0.0,0.48);\n#include <opaque_fragment>");
+          };m.customProgramCacheKey=()=>"kara-v5-dielectric-glass";
+        }
+      }
+    });
+    renderer.shadowMap.needsUpdate=true;
+  }
   const phaseScenes = new Map<Phase,Object3D>();
   const pendingLayers = new Map<Phase,Promise<Object3D>>();
+  let rawBackdrop:Object3D|undefined, finishedBackdrop:Object3D|undefined, backdropPromise:Promise<Object3D>|undefined;
+  // Only the bare shell is shared. The electrical tour never loads furniture sectors, and rough/slab never request finish textures.
+  function ensureFinishedBackdrop(){
+    if(finishedBackdrop)return Promise.resolve(finishedBackdrop);
+    if(backdropPromise)return backdropPromise;
+    const task=(async()=>{
+      const bytes=await readBytes(manifest.assets.shell,signal);
+      signal.throwIfAborted();const item=(await loader.parseAsync(bytes,"")).scene;
+      try {
+        signal.throwIfAborted();inspectLayer(item);await applyBakes(item,true);signal.throwIfAborted();
+        if(disposed)throw Error("Tur kapandı.");
+        item.visible=false;scene.add(item);finishedBackdrop=item;return item;
+      }catch(e){disposeTree(item);throw e;}
+    })();
+    backdropPromise=task;
+    void task.catch(()=>{if(backdropPromise===task)backdropPromise=undefined;});
+    return task;
+  }
   const imageCache = new Map<string,Promise<InstanceType<typeof Texture>>>();
   const imageBitmaps = new Set<ImageBitmap>();
   let phase: Phase = "rough";
@@ -151,13 +198,13 @@ export async function createWalk(
     })();
     imageCache.set(file,promise);return promise;
   }
-  async function applyBakes(root: Object3D) {
+  async function applyBakes(root: Object3D, finished = mode==="normal") {
     const meshes: {node:InstanceType<typeof Mesh>;file:string;aoFile?:string}[]=[];
     root.traverse((node)=>{
       const file=node.userData.karaLightmap;
       if(!(node instanceof Mesh)||typeof file!=="string"||!manifest.lightmaps?.[file]||!node.geometry.getAttribute("uv1"))return;
       const authored=typeof node.userData.karaAO==="string"?node.userData.karaAO:file.replace(/^sk-finish-/,"sk-ao-");
-      const aoFile=mode==="normal"&&/^sk-ao-/.test(authored)&&manifest.lightmaps?.[authored]?authored:undefined;
+      const aoFile=finished&&/^sk-ao-/.test(authored)&&manifest.lightmaps?.[authored]?authored:undefined;
       meshes.push({node,file,aoFile});
     });
     await Promise.all(meshes.map(async({node,file,aoFile})=>{
@@ -165,8 +212,10 @@ export async function createWalk(
       const bake=(material:Material)=>{
         if(!(material as MeshStandardMaterial).isMeshStandardMaterial)return material;
         const requestedMix=Math.max(.10,Math.min(1,Number(node.userData.karaBakeMix)||1));
-        const paint=mode==="normal"&&/kire[cç]|boya|tavan|al[cç][ıi]|paint/i.test(material.name);
-        const mix=paint?Math.min(.23,requestedMix):requestedMix;
+        const paint=finished&&/kire[cç]|boya|tavan|al[cç][ıi]|paint/i.test(material.name);
+        const cleanTile=finished&&/fayans|seramik|taş karo/i.test(material.name);
+        // Original low-sample GI has plausible large corner shading but visible low-frequency blotches on ceramic.
+        const mix=paint?Math.min(.19,requestedMix):cleanTile?Math.min(.29,requestedMix):requestedMix;
         const gain=Math.max(.65,Math.min(1.52,Number(node.userData.karaLightmapGain??node.userData.karaLightmapIntensity)||1.07));
         const aoPower=clamp(Number(node.userData.karaAOStrength)||(paint ? .31 : .38),.24,.72);
         const key=file+":"+(mix*gain).toFixed(2)+":"+String(aoFile??"")+":"+(ao?aoPower.toFixed(2):"");
@@ -178,7 +227,7 @@ export async function createWalk(
         if(paint&&clone.normalMap)clone.normalScale.multiplyScalar(.44);
         clone.lightMapIntensity=mix*gain;
         clone.userData.karaDayLightmap=clone.lightMapIntensity;
-        const satinFloor=mode==="normal"&&/parke|oak floor/i.test(material.name);
+        const satinFloor=finished&&/parke|oak floor/i.test(material.name);
         if(ao||satinFloor){
           // Baked visibility changes diffuse illumination, not roughness, specular or emission.
           // Use the exact same authored UV1 and do not apply a second sRGB transfer.
@@ -232,9 +281,11 @@ export async function createWalk(
       try {
         inspectLayer(layer);
         await applyBakes(layer);
+        prepareOptics(layer,name==="furniture"||name.startsWith("sector-"));
         signal.throwIfAborted();
         scene.add(layer);
         if(name==="furniture"||name.startsWith("sector-"))furnishingRoots.add(layer);
+        if (name === "structure"&&mode==="elektrik"){rawBackdrop=layer;canvas.dataset.karaElectricBackdrop="raw";}
         if (name === "electrical") phaseScenes.set("rough",layer);
         if (name.startsWith("sector-")) loadedSectors.add(name.slice(7));
       } catch (e) {
@@ -250,7 +301,7 @@ export async function createWalk(
 
   const hasBake = baked.size > 0;
   const dayFill = hasBake ? (altMode ? 1.23 : .48) : altMode ? 2.3 : 1.14;
-  const daySun = hasBake ? (altMode ? 1.11 : .34) : altMode ? 1.6 : 2.2;
+  const daySun = hasBake ? (altMode ? 1.11 : .27) : altMode ? 1.6 : 2.2;
   const ambient = new HemisphereLight("#d4e6fb", "#b0a396", dayFill);
   const sun = new DirectionalLight("#ffead4", daySun);
   sun.position.set(-7, 8, 4);
@@ -263,7 +314,7 @@ export async function createWalk(
     studio.dispose();
     pmrem.dispose();
     scene.environment = environmentTarget.texture;
-    scene.environmentIntensity = hasBake ? .24 : .92;
+    scene.environmentIntensity = hasBake ? .34 : .92;
     const fill = new DirectionalLight("#e0e9ff", hasBake ? .12 : .47);
     fill.position.set(5, 4, -5);
     scene.add(fill, new AmbientLight("#fff3e7", hasBake ? .04 : .28));
@@ -283,7 +334,7 @@ export async function createWalk(
       horizon.colorSpace = SRGBColorSpace;
       horizon.needsUpdate = true;
       scene.background = horizon;
-      scene.backgroundIntensity = .92;
+      scene.backgroundIntensity = mode==="normal"?1.07:.92;
       signal.addEventListener("abort",() => horizon?.dispose(),{once:true});
     } catch (e) {
       if(signal.aborted) throw e;
@@ -295,8 +346,20 @@ export async function createWalk(
   ].map(([x,y,z])=>{const l=new PointLight("#fff1dc",0,4.0,2);l.position.set(x,y,z);scene.add(l);return l;}) : [];
   let hallMix=0;
   const windowLights=mode==="normal"?manifest.roomLighting:undefined;
-  const windowLight=windowLights&&Object.keys(windowLights).length?
-    new SpotLight("#e3edff",0,6.0,.84,.82,2):undefined;
+  const nightFixtures=new Map<string,ElectricalDevice[]>();
+  if(mode==="normal")for(const d of manifest.electrical?.devices??[]){
+    if(!d.render3D || !d.roomId || !d.label.startsWith("Aydınlatma çıkışı") || !d.phases?.includes("finish"))continue;
+    const v=nightFixtures.get(d.roomId)??[];v.push(d);nightFixtures.set(d.roomId,v);
+  }
+  const windowLight=mode==="normal"&&(Object.keys(windowLights??{}).length||nightFixtures.size)?
+    new SpotLight("#e9efff",0,7,1.00,.92,2):undefined;
+  if(windowLight){
+    windowLight.castShadow=desktopOptics;
+    windowLight.shadow.mapSize.set(1024,1024);
+    windowLight.shadow.radius=2.3;windowLight.shadow.bias=-.00028;windowLight.shadow.normalBias=.017;
+    windowLight.shadow.camera.near=.09; windowLight.shadow.camera.far=10;
+    signal.addEventListener("abort",()=>windowLight.shadow.dispose(),{once:true});
+  }
   let currentWindowRoom="", windowMix=0, windowEnergy=0;
   if(windowLight) scene.add(windowLight,windowLight.target);
   const skyDay = new Color(altMode ? "#b1b6b7" : "#bcc7cf"), skyNight = new Color("#1c273c");
@@ -324,9 +387,9 @@ export async function createWalk(
   const shadeMatrix = new Matrix4();
   const shadeGeo = new PlaneGeometry();
   const shadeMat = new ShaderMaterial({
-    transparent:true, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-1,
+    uniforms:{karaStampGain:{value:desktopOptics?.075:.21}}, transparent:true, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-1,
     vertexShader:'varying vec2 q; void main(){q=(uv-.5)*2.;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}',
-    fragmentShader:'varying vec2 q; void main(){vec2 edge=max(abs(q)-vec2(.54),0.);float fade=1.-smoothstep(.02,.48,length(edge));gl_FragColor=vec4(.055,.039,.023,.28*fade);}',
+    fragmentShader:'uniform float karaStampGain; varying vec2 q; void main(){vec2 edge=max(abs(q)-vec2(.54),0.);float fade=1.-smoothstep(.02,.48,length(edge));gl_FragColor=vec4(.055,.039,.023,karaStampGain*fade);}',
   });
   const shadeOrientation = new Quaternion().setFromAxisAngle(new Vector3(1,0,0), -Math.PI/2);
   signal.addEventListener("abort",()=>{shadeGeo.dispose();shadeMat.dispose();},{once:true});
@@ -378,7 +441,7 @@ export async function createWalk(
     item.object.quaternion.copy(item.quaternion);
     if (next?.rotation) item.object.quaternion.premultiply(new Quaternion().setFromAxisAngle(worldUp,next.rotation));
     item.object.updateMatrixWorld(true);
-    stamp(item,next);
+    stamp(item,next);renderer.shadowMap.needsUpdate=true;
   }
   function avatarIsOnBalcony(){
     return doorwayRoom?.roomOutline?.some(a=>inPolygon(feet,a.outer)&&!a.holes.some(h=>inPolygon(feet,h)))??false;
@@ -449,7 +512,7 @@ export async function createWalk(
       try {
         signal.throwIfAborted();
         inspectLayer(layer);
-        scene.add(layer); furnishingRoots.add(layer); layer.visible=furnishingShown; scene.updateMatrixWorld(true); registerItems(layer);
+        prepareOptics(layer,true); scene.add(layer); furnishingRoots.add(layer); layer.visible=furnishingShown; scene.updateMatrixWorld(true); registerItems(layer);
         loadedSectors.add(unit);
         for (const item of parked.values()) if (catalogue.has(item.id) && !layout.has(item.id)) saveEdit(item,false);
         invalidated = true; forceUntil = performance.now()+400;
@@ -632,6 +695,8 @@ export async function createWalk(
         .every((a) => canStand([feet[0] + dx * a, feet[1] + dz * a]));
     transition = straight ? { from: feet, to: next, t: 0, time: .42 } : undefined;
     if (!transition) feet = next;
+    // Arrival at a chosen room or camera is not a walk toward a neighboring unit.
+    lastWarmLocation = [...next]; nextWarm = performance.now()+2700;
     floorY = room.spawn[1];
     groundY = exactCamera ? exactCamera[1] - EYE : floorY;
     poseFov = room.viewCamera?.fov && room.viewCamera.fov >= 35 && room.viewCamera.fov <= 85 ? room.viewCamera.fov : undefined;
@@ -652,6 +717,12 @@ export async function createWalk(
     if (!w || !h || disposed) return;
     const pixelBudget = quality === "akici" ? 1_200_000 : quality === "detayli" ? 3_250_000 : 2_050_000;
     const maxDpr = quality === "akici" ? 1.1 : quality === "detayli" ? 2 : 1.6;
+    const shadowsOn=desktopOptics && quality!=="akici" && scale>=.76;
+    if(renderer.shadowMap.enabled!==shadowsOn){
+      renderer.shadowMap.enabled=shadowsOn;renderer.shadowMap.needsUpdate=true;
+    }
+    shadeMat.uniforms.karaStampGain.value=shadowsOn?.075:.21;
+    canvas.dataset.karaShadows=shadowsOn?"cached":"baked";
     renderer.setPixelRatio(clamp(Math.min(devicePixelRatio, maxDpr, Math.sqrt(pixelBudget / (w * h))) * scale, .62, 2));
     renderer.setSize(w, h, false);
     eye.aspect = w / h;
@@ -678,7 +749,7 @@ export async function createWalk(
     last = now;
     if (document.hidden) { sampleStart = 0; framesDrawn = 0; measuring = false; smoothed = 0; return; }
     let moving = false;
-    if (transition) {
+    if (transition && !paused) {
       transition.t += dt / transition.time;
       const progress = Math.min(1, transition.t);
       const smooth = progress * progress * (3 - 2 * progress);
@@ -736,20 +807,36 @@ export async function createWalk(
       }
       if(windowLight){
         const room=area?.room??"";
-        const spec=windowLights?.[room];
-        if(room!==currentWindowRoom){
-          currentWindowRoom=room;
-          if(spec){
+        const spec=windowLights?.[room], electrical=nightFixtures.get(room);
+        const windowMode=Boolean(spec)&&!night;
+        // Fixed fixture selection by camera distance, with a stable tie-break; no placeholder lights for unknown endpoints.
+        const fixture=windowMode?undefined:electrical?.reduce((a,b)=>{
+          const da=(a.position[0]-feet[0])**2+(a.position[2]-feet[1])**2;
+          const db=(b.position[0]-feet[0])**2+(b.position[2]-feet[1])**2;
+          return db+.02<da?b:a;
+        });
+        const key=room+":"+(windowMode?"day":(fixture?.id??"bounce"))+":"+String(night);
+        if(key!==currentWindowRoom){
+          currentWindowRoom=key;windowEnergy=0;
+          if(windowMode&&spec){
+            windowLight.color.set("#e9efff");
             windowLight.position.fromArray(spec.origin);windowLight.target.position.fromArray(spec.target);
-            windowLight.target.updateMatrixWorld();
             const spread=spec.widthM??1.6;
-            windowLight.angle=clamp(.66+spread*.09,.66,.99);
-            windowLight.distance=clamp(windowLight.position.distanceTo(windowLight.target.position)+2.3,3.7,8);
-            windowEnergy=clamp(4.0+spread*1.55,4.2,9.0);
+            windowLight.angle=clamp(1.01+spread*.095,1.04,1.19);windowLight.penumbra=.94;
+            windowLight.distance=clamp(windowLight.position.distanceTo(windowLight.target.position)+3.6,5.2,9);
+            windowEnergy=clamp(10+spread*6.9,14,25);
+          }else if(fixture){
+            const p=fixture.position;windowLight.color.set(night?"#ffdfa9":"#fff0d7");
+            // Source coordinates are authentic; emitter setback and illustrative intensity are rendering choices, not lux.
+            windowLight.position.set(p[0],p[1]-.24,p[2]);windowLight.target.position.set(p[0],.35,p[2]);
+            windowLight.angle=1.18;windowLight.penumbra=.86;windowLight.distance=6.6;
+            windowEnergy=night?16.5:11.5;
           }
+          windowLight.target.updateMatrixWorld();renderer.shadowMap.needsUpdate=true;
+          canvas.dataset.karaRoomOptics=windowMode?"window":fixture?"fixture":"ambient";
           invalidated=true;
         }
-        const amount=spec?windowEnergy*(1-Number(night)*.9):0;
+        const amount=windowEnergy;
         if(Math.abs(windowMix-amount)>.015){
           windowMix+=(amount-windowMix)*Math.min(1,dt*(reduceMotion?100:7));
           windowLight.intensity=windowMix;invalidated=true;
@@ -760,8 +847,8 @@ export async function createWalk(
       dusk = clamp(dusk + dt * (night ? 2.3 : -2.3),0,1);
       ambient.intensity = dayFill * (1 - dusk * .78);
       sun.intensity = daySun * (1 - dusk * .91);
-      scene.environmentIntensity = (hasBake ? .24 : .92) * (1 - dusk * .62);
-      if (horizon) scene.backgroundIntensity = .92 * (1 - dusk * .83);
+      scene.environmentIntensity = (hasBake ? .34 : .92) * (1 - dusk * .62);
+      if (horizon) scene.backgroundIntensity = 1.07 * (1 - dusk * .91);
       else (scene.background as InstanceType<typeof Color>).copy(skyDay).lerp(skyNight,dusk);
       for (const m of baked) m.lightMapIntensity = Number(m.userData.karaDayLightmap) * (1 - dusk * .78);
       invalidated = true;
@@ -831,7 +918,7 @@ export async function createWalk(
     setLayoutVariant,
     setFurnishingVisible(show:boolean) {
       if(mode!=="normal"||editOn)return false;
-      furnishingShown=show;for(const node of furnishingRoots)node.visible=show;
+      renderer.shadowMap.needsUpdate=true;furnishingShown=show;for(const node of furnishingRoots)node.visible=show;
       canvas.dataset.karaFurnishing=String(show);invalidated=true;forceUntil=performance.now()+400;return true;
     },
     capture: controls.enter,
@@ -844,7 +931,10 @@ export async function createWalk(
       return go({...room,viewCamera:{position:w.position,target,fov:w.fov}},false);
     },
     inspectStructure: () => mode==="santiye" || mode==="normal" && manifest.structuralWitnesses ? pickStructure() : null,
-    pause(next: boolean) { paused = next; controls.pause(paused); },
+    pause(next: boolean) {
+      paused = next; controls.pause(paused);
+      if (next) events.frame({x:feet[0],z:feet[1],yaw,pitch});
+    },
     toggleNight() { night = !night; invalidated = true; return night; },
     setEditing(next: boolean) { editOn = next && mode === "normal"; holding = false; selected = undefined; notifySelection(); },
     editAction,
@@ -891,9 +981,22 @@ export async function createWalk(
           pendingLayers.set(next,pending);
           void pending.catch(() => pendingLayers.delete(next));
         }
-        await pending;
-      }
+        await Promise.all(next==="finish"?[pending,ensureFinishedBackdrop()]:[pending]);
+      }else if(next==="finish")await ensureFinishedBackdrop();
       if (signal.aborted || sequence !== phaseGeneration) return false;
+      if(rawBackdrop)rawBackdrop.visible=next!=="finish";
+      if(finishedBackdrop)finishedBackdrop.visible=next==="finish";
+      canvas.dataset.karaElectricBackdrop=next==="finish"?"finished":"raw";
+      // Match fitted-switch finish with the same baked plaster/ceramic scene, not an unfinished brick backplate.
+      if(next==="finish"&&!environmentTarget){
+        const studio=new RoomEnvironment(),p=new PMREMGenerator(renderer);
+        try{environmentTarget=p.fromScene(studio,.035,.1,100);}finally{studio.dispose();p.dispose();}
+      }
+      if(environmentTarget)scene.environment=next==="finish"?environmentTarget.texture:null;
+      scene.environmentIntensity=next==="finish"?.52:.24;
+      ambient.intensity=(next==="finish"?.79:dayFill)*(1-dusk*.78);
+      sun.intensity=(next==="finish"?.47:daySun)*(1-dusk*.91);
+      renderer.toneMappingExposure=next==="finish"?1.08:1.17;
       for (const [ph,node] of phaseScenes) node.visible = next === ph;
       phase = next;
       ring.visible = false;
