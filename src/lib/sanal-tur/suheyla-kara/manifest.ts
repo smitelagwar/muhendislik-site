@@ -166,7 +166,7 @@ export function parseManifest(input: unknown): Manifest {
     const v=input.furnitureVariant;
     if(!obj(v)||v.roomId!=="d7-balkon"||v.avatarRadiusM!==.19||typeof v.defaultLabel!=="string"||
       typeof v.alternateLabel!=="string"||v.defaultLabel.length>160||v.alternateLabel.length>160||
-      safeRooms.find(r=>r.id===v.roomId)?.access!=="viewpoint-only"||
+      safeRooms.find(r=>r.id===v.roomId)?.access!=="walk"||
       !list(v.changes,2,2)||!v.changes.every((d)=>{
         if(!obj(d)||!id(d.id)||!p3(d.offset)||d.offset[1]!==0||Math.hypot(d.offset[0],d.offset[2])<.1||
           Math.hypot(d.offset[0],d.offset[2])>.55||!list(d.footprint,3,32)||!d.footprint.every(p2))return false;
@@ -207,7 +207,7 @@ export function parseManifest(input: unknown): Manifest {
     obj(shot)&&id(shot.id)&&label(shot.label)&&validAsset(shot.image,"structural-"+shot.id,"webp",800_000)&&
     id(shot.roomId)&&ids.includes(shot.roomId))))throw Error("Taşıyıcı yakın bakışları geçersiz.");
   if (!unique(safeObstacles.map((o) => o.id))) throw Error("Mobilya kimlikleri çakışıyor.");
-  const canStand = walker(safeTriangles, safeObstacles, true, (input.furnitureVariant as FurnitureVariant|undefined)?.avatarRadiusM);
+  const canStand = architectureWalker(safeTriangles);
   const blocked = safeRooms.filter((r) => !canStand([r.spawn[0], r.spawn[2]]));
   if (blocked.length) throw Error("Oda başlangıcı yürünebilir alan dışında: " + blocked.map((r) => r.id).join(", "));
   if (!obj(electrical) || !list(electrical.devices, 1, 2500) || !list(electrical.routes, 0, 1000)) {
@@ -245,6 +245,13 @@ function buckets<T>(list: T[], points: (item: T) => Point2[]) {
     }
   }
   return ([x, z]: Point2) => cells.get(key(Math.floor(x / size), Math.floor(z / size))) ?? [];
+}
+
+/** The CAD nav mesh is already inset for a person. Furniture footprints belong to
+ * placement, never to walking (including after moving, hiding or restoring furniture). */
+export function architectureWalker(triangles: Triangle[]) {
+  const nearby = buckets(triangles, t => t);
+  return (point: Point2) => nearby(point).some(t => inTriangle(point,t));
 }
 
 export function walker(triangles: Triangle[], obstacles: Obstacle[], alreadyCleared = false, radius = AVATAR_RADIUS_M) {

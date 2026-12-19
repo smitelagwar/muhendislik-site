@@ -2,7 +2,7 @@ import * as ThreeRuntime from "three";
 import type * as FullThree from "three/src/Three.js";
 import type { Material, Object3D } from "three/src/Three.js";
 import {
-  ASSETS_BY_MODE, inPolygon, walker, walkStep,
+  ASSETS_BY_MODE, inPolygon, architectureWalker, walkStep,
   type Asset, type ElectricalDevice, type Manifest, type Mode, type Obstacle, type Phase, type Point2, type Point3, type Room,
 } from "./manifest";
 
@@ -161,13 +161,11 @@ export async function createWalk(
   let reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const proposal=mode==="normal"?manifest.furnitureVariant:undefined;
-  const doorwayRoom=proposal&&manifest.rooms.find(r=>r.id===proposal.roomId);
   const proposedObstacles=new Map(proposal?.changes.map(s=>[s.id,s.footprint])??[]);
   let proposalActive=false, viewpointLock=false;
-  const avatarRadius=proposal?.avatarRadiusM;
   let obstacles: Obstacle[] = mode === "normal" ? manifest.obstacles : [];
-  let canStand = walker(manifest.triangles, obstacles, true, avatarRadius);
-  const bareStand = walker(manifest.triangles, [], true, 0);
+  const canStand = architectureWalker(manifest.triangles);
+  const bareStand = canStand;
   const fences = manifest.doorFences ?? [];
   const opts = { signal };
   const resize = new ResizeObserver(() => reflow());
@@ -433,7 +431,6 @@ export async function createWalk(
       const proposed=proposalActive?proposedObstacles.get(obstacle.id):undefined;
       return proposed?{id:obstacle.id,footprint:proposed}:obstacle;
     });
-    canStand = walker(manifest.triangles, obstacles, true, avatarRadius);
   }
   function transform(item: Editable, next?: EditPose) {
     const world = new Vector3(next?.x ?? item.world.x,item.world.y,next?.z ?? item.world.z);
@@ -443,24 +440,16 @@ export async function createWalk(
     item.object.updateMatrixWorld(true);
     stamp(item,next);renderer.shadowMap.needsUpdate=true;
   }
-  function avatarIsOnBalcony(){
-    return doorwayRoom?.roomOutline?.some(a=>inPolygon(feet,a.outer)&&!a.holes.some(h=>inPolygon(feet,h)))??false;
-  }
   function setLayoutVariant(enabled:boolean){
     if(!proposal||editOn||enabled===proposalActive)return false;
     if(proposal.changes.some(v=>!catalogue.has(v.id)||layout.has(v.id)||parked.has(v.id))) {
       events.hint("Öneri bu iki berjerin kişisel düzenini geçersiz kılmaz. Önce kaynak konumunu geri getir.");return false;
     }
-    if(!enabled&&avatarIsOnBalcony()){events.hint("Pafta düzenine dönmeden önce salona geri geç.");return false;}
     proposalActive=enabled;editedObstacles();
-    if(!canStand(feet)){
-      proposalActive=!enabled;editedObstacles();events.hint("Önce eşyaların değişeceği bölümden uzaklaş.");return false;
-    }
     for(const v of proposal.changes){
       const item=catalogue.get(v.id)!;
       transform(item,enabled?{id:v.id,x:item.world.x+v.offset[0],z:item.world.z+v.offset[2],rotation:0}:undefined);
     }
-    if(enabled&&avatarIsOnBalcony())viewpointLock=false;
     canvas.dataset.karaViewOnly=String(viewpointLock);
     invalidated=true;forceUntil=performance.now()+550;
     return true;
@@ -490,11 +479,6 @@ export async function createWalk(
     const previous = layout.get(pose.id);
     layout.set(pose.id,pose);
     editedObstacles();
-    if (!canStand(feet)) {
-      if (previous) layout.set(pose.id,previous);
-      else layout.delete(pose.id);
-      editedObstacles(); return false;
-    }
     if(record){history.push([{id:pose.id,before:previous,after:pose}]);future.length=0;}
     parked.delete(pose.id);
     transform(item,pose);
@@ -551,17 +535,26 @@ export async function createWalk(
     const item = selected ? catalogue.get(selected) : undefined;
     events.selection(item && selected ? {id:selected,label:item.label,grabbing:holding} : null,tip);
   }
+  function cancelHeld(clearSelection=true){
+    const item=selected&&catalogue.get(selected);
+    if(holding&&item)transform(item,layout.get(item.obstacle.id));
+    holding=false;heldReach=undefined;footprintPreview.visible=false;
+    if(clearSelection)selected=undefined;
+    invalidated=true;
+  }
+  function rotateHeld(direction:number){
+    if(!holding)return;
+    rotation=(Math.round(rotation/(Math.PI/2))+direction)*Math.PI/2 % TAU;
+    nextPreview=0;
+    notifySelection(direction<0?"Eşya sağa 90° döndü.":"Eşya sola 90° döndü.");
+  }
   function applyEditHistory(batch:EditChange[],reverse:boolean) {
-    const oldLayout=new Map(layout),oldParked=new Map(parked);
+    cancelHeld(false);
     for(const {id,before,after} of batch){
       const next=reverse?before:after;layout.delete(id);parked.delete(id);
       if(next)(catalogue.has(id)?layout:parked).set(id,next);
     }
     editedObstacles();
-    if(!canStand(feet)){
-      layout.clear();parked.clear();for(const [id,p] of oldLayout)layout.set(id,p);for(const [id,p] of oldParked)parked.set(id,p);
-      editedObstacles();notifySelection("Önce eşyaların geri döneceği alandan uzaklaş.");return false;
-    }
     for(const {id} of batch){const item=catalogue.get(id);if(item)transform(item,layout.get(id));}
     holding=false;updateLocal();return true;
   }
@@ -636,7 +629,7 @@ export async function createWalk(
     ray.setFromCamera(center,eye);
     if (holding && selected) {
       floorPlane.constant = -groundY;
-      if (!ray.ray.intersectPlane(floorPlane,scratch) || scratch.distanceTo(eye.position) > 7) {
+      if (!placementPoint()) {
         notifySelection("Nişangâhı yakındaki zemine yönelt."); return;
       }
       if (!saveEdit({id:selected,x:scratch.x,z:scratch.z,rotation})) {
@@ -651,7 +644,7 @@ export async function createWalk(
     selected = node.userData.karaItemId;
     if (!selected) return;
     rotation = layout.get(selected)?.rotation ?? 0;
-    holding = true; notifySelection("Zemine bak ve E ile bırak; R ile yerleşim açısını değiştir.");
+    holding = true; startReach(); notifySelection("Zemine bak ve E ile bırak; R ile yerleşim açısını değiştir.");
   }
   function pickStructure(point?: InstanceType<typeof Vector2>) {
     const result=describe(point);
@@ -666,10 +659,46 @@ export async function createWalk(
     const b=canvas.getBoundingClientRect();
     if(b.width&&b.height)pickStructure(new Vector2(2*(e.clientX-b.left)/b.width-1,1-2*(e.clientY-b.top)/b.height));
   },opts);
+  let clickTarget:Point2|undefined, pendingWheel=0, heldReach:number|undefined;
+  function placementPoint() {
+    ray.setFromCamera(center,eye);
+    floorPlane.constant = -groundY;
+    if(heldReach!==undefined){
+      const d=ray.ray.direction, planar=Math.hypot(d.x,d.z);
+      if(planar<.001)return false;
+      scratch.set(feet[0]+heldReach*d.x/planar,groundY,feet[1]+heldReach*d.z/planar);
+    }else if(!ray.ray.intersectPlane(floorPlane,scratch)||scratch.distanceTo(eye.position)>7)return false;
+    // A valid footprint on the far side of a wall is not a reachable drop.
+    const dx=scratch.x-feet[0],dz=scratch.z-feet[1],steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.035));
+    for(let i=1;i<=steps;i++)if(!canStand([feet[0]+dx*i/steps,feet[1]+dz*i/steps]))return false;
+    return true;
+  }
+  function startReach(){heldReach=undefined;}
   const controls = createControls({ signal, canvas, stick, editing:()=>editOn, locked:events.locked, unavailable:events.lockUnavailable,
+    interrupt(){clickTarget=undefined;pendingWheel=0;},
+    wheel(step){
+      clickTarget=undefined;
+      if(holding&&editOn){
+        if(heldReach===undefined){
+          heldReach=placementPoint()?Math.hypot(scratch.x-feet[0],scratch.z-feet[1]):1.6;
+        }
+        heldReach=clamp(heldReach+step*.23,.35,7);
+        nextPreview=0;invalidated=true;return;
+      }
+      if(!viewpointLock) pendingWheel=clamp(pendingWheel+step*.23,-1.15,1.15);
+    },
+    travel(x,y){
+      if(viewpointLock||holding||editOn||paused)return;
+      const box=canvas.getBoundingClientRect();
+      if(!box.width||!box.height)return;
+      ray.setFromCamera(new Vector2(2*(x-box.left)/box.width-1,1-2*(y-box.top)/box.height),eye);
+      const d=ray.ray.direction,reach=d.y<-.25?Math.min(5,EYE/-d.y):1.1;
+      clickTarget=[feet[0]+d.x*reach,feet[1]+d.z*reach];pendingWheel=0;
+    },
     turn(dy,dp) { targetYaw = (targetYaw + dy) % TAU; targetPitch = clamp(targetPitch + dp,-1.36,1.36); },
     action(key) {
-      if(key==="rotate"&&editOn&&holding){rotation=(rotation+Math.PI/6)%TAU;notifySelection("Yerleşim açısı 30° döndü.");return;}
+      if(editOn&&(key==="rotate"||key==="rotateBack")){rotateHeld(key==="rotate"?-1:1);return;}
+      if(editOn&&key==="cancelEdit"){cancelHeld();notifySelection("Seçim iptal edildi; kayıtlı yerleşim değişmedi.");return;}
       if (key === "undo" && editOn) { undo(); return; }
       if (key === "redo" && editOn) { redo(); return; }
       if (key === "inspect" && editOn) { editAction(); return; }
@@ -685,7 +714,8 @@ export async function createWalk(
     const exactCamera = proposed && canStand([proposed[0],proposed[2]]) && proposed[1] >= .95 && proposed[1] <= 2.2 ? proposed : undefined;
     const next: Point2 = exactCamera ? [exactCamera[0],exactCamera[2]] : [room.spawn[0], room.spawn[2]];
     if (!canStand(next)) return false;
-    viewpointLock=mode==="normal"&&room.access==="viewpoint-only"&&!(proposalActive&&room.id===proposal?.roomId);
+    if(holding){cancelHeld();notifySelection();}
+    viewpointLock=room.access==="viewpoint-only";
     canvas.dataset.karaViewOnly=String(viewpointLock);
     const dx = next[0] - feet[0], dz = next[1] - feet[1];
     const distance = Math.hypot(dx, dz);
@@ -759,13 +789,24 @@ export async function createWalk(
       moving = true;
     }
     if (!paused && !transition) {
-      const {side,ahead,rotation:swing,sprint} = controls.move();
+      const {side,ahead,yaw:turning,rotation:swing,sprint} = controls.move();
+      if(turning)targetYaw += turning*dt*1.75;
       if (swing && (!editOn || !holding)) targetYaw += swing * dt * 1.4;
-      if (swing && editOn && holding) rotation = (rotation + swing * dt) % TAU;
-      if (!viewpointLock && (side || ahead)) {
-        const distance = 1.60 * speed * (sprint ? 1.55 : 1) * dt / Math.max(1, Math.hypot(side, ahead));
-        const c = Math.cos(yaw), s = Math.sin(yaw);
-        const next = walkStep(feet, (side * c - ahead * s) * distance, (-side * s - ahead * c) * distance, canStand);
+      if (!viewpointLock && (side || ahead || clickTarget || pendingWheel)) {
+        let dx=0,dz=0;
+        if(side||ahead||pendingWheel) {
+          clickTarget=undefined;
+          const stride=(sprint?4.1:2.25)*speed*dt/Math.max(1,Math.hypot(side,ahead));
+          const forward=ahead*stride+pendingWheel, lateral=side*stride;pendingWheel=0;
+          const c=Math.cos(yaw), s=Math.sin(yaw);
+          dx=lateral*c-forward*s;dz=-lateral*s-forward*c;
+        }else if(clickTarget){
+          dx=clickTarget[0]-feet[0];dz=clickTarget[1]-feet[1];
+          const remain=Math.hypot(dx,dz), k=Math.min(1,dt*2*speed/Math.max(.001,remain));
+          dx*=k;dz*=k;if(remain<=.035)clickTarget=undefined;
+        }
+        const next = walkStep(feet, dx,dz, canStand);
+        if(clickTarget&&Math.hypot(feet[0]-next[0],feet[1]-next[1])<.0001)clickTarget=undefined;
         const unit = manifest.furnitureSectors ? sectorOf(next) : undefined;
         if (mode === "normal" && unit && manifest.furnitureSectors?.[unit] && !loadedSectors.has(unit)) {
           if (unit !== pendingHint) { pendingHint = unit; pendingAt = now; }
@@ -859,11 +900,14 @@ export async function createWalk(
       const item = catalogue.get(selected);
       ray.setFromCamera(center,eye);
       floorPlane.constant = -groundY;
-      if (item && ray.ray.intersectPlane(floorPlane,scratch) && scratch.distanceTo(eye.position) <= 7) {
+      if (item && placementPoint()) {
         const outline = floorOutline(item,{id:selected,x:scratch.x,z:scratch.z,rotation});
         footprintPreview.geometry.dispose();
         footprintPreview.geometry = new BufferGeometry().setFromPoints(outline.map(([x,z])=>new Vector3(x,groundY+.025,z)));
-        footprintPreview.material.color.set(mayPlace(selected,outline,bareStand,obstacles,fences)?"#ddff70":"#ff7959");
+        const valid=mayPlace(selected,outline,bareStand,obstacles,fences);
+        footprintPreview.material.color.set(valid?"#ddff70":"#ff7959");
+        // Render the actual selected prop at its legal position, but never autosave a preview.
+        if(valid) transform(item,{id:selected,x:scratch.x,z:scratch.z,rotation});
         footprintPreview.visible = true;
         invalidated = true;
       } else { footprintPreview.visible = false; invalidated = true; }
@@ -936,15 +980,15 @@ export async function createWalk(
       if (next) events.frame({x:feet[0],z:feet[1],yaw,pitch});
     },
     toggleNight() { night = !night; invalidated = true; return night; },
-    setEditing(next: boolean) { editOn = next && mode === "normal"; holding = false; selected = undefined; notifySelection(); },
+    setEditing(next: boolean) { cancelHeld();editOn = next && mode === "normal";notifySelection(); },
     editAction,
     editableItems() { return [...catalogue.values()].map((o) => ({id:o.obstacle.id,label:o.label})).sort((a,b)=>a.label.localeCompare(b.label,"tr")); },
     takeItem(id: string) {
       if(!editOn||!catalogue.has(id))return false;
-      selected=id;rotation=layout.get(id)?.rotation??0;holding=true;
+      cancelHeld();selected=id;rotation=layout.get(id)?.rotation??0;holding=true;startReach();
       notifySelection("Kılavuzu uygun zemine getir ve E ile bırak.");return true;
     },
-    rotateItem() { if (holding) { rotation = (rotation + Math.PI / 6) % TAU; notifySelection("Yerleşim açısı 30° döndü."); } },
+    rotateItem() { rotateHeld(-1); },
     undo,redo,resetItem,resetLayout,
     exportLayout() { return { project:manifest.projectId,revision:manifest.revision,items:[...parked.values(),...layout.values()] }; },
     focusDevice(device: ElectricalDevice, authored?: {camera:Point3;target:Point3;kind:"device"|"room-only"}) {

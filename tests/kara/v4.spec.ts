@@ -8,35 +8,41 @@ const stage=async(request:import("@playwright/test").APIRequestContext)=>{
   const res=await request.get("/suheyla-kara/manifest.json"); expect(res.ok()).toBeTruthy(); return await res.json() as Manifest;
 };
 
-test("source balcony viewpoint is immobile; explicit variant and picker safely return to Pafta",async({page,request})=>{
-  await page.goto(base+"/normal?oda=d7-balkon");await ready(page);
-  await expect(page.locator(scene)).toHaveAttribute("data-kara-layout","pafta");
-  const canvas=page.locator("canvas"),room=page.locator("[data-kara-room]"),picker=page.getByLabel("Oda",{exact:true});
-  const defaultZ=await canvas.getAttribute("data-kara-z");
-  await expect(canvas).toHaveAttribute("data-kara-view-only","true");
-  await expect(page.getByText(/Pafta yerleşiminde bu turda geçiş kapalı/).first()).toBeVisible();
-  await canvas.focus();await page.keyboard.down("w");await page.waitForTimeout(400);await page.keyboard.up("w");
-  await expect(canvas).toHaveAttribute("data-kara-z",defaultZ??"");
-  await picker.selectOption("d7-salon");
-  await expect(room).toHaveAttribute("data-kara-room","d7-salon");
-  await expect(canvas).toHaveAttribute("data-kara-view-only","false");
+test("D7 balcony walks in both furnishing layouts; four balconies without a verified door are still fixed views",async({page,request})=>{
+  test.setTimeout(95_000);
   const m=await stage(request);
-  const opening=m.rooms.find(x=>x.id==="d7-salon")?.viewCamera?.position;
-  if(!opening)throw Error("D7’nin onaylı açılış konumu eksik.");
-  await expect.poll(async()=>Number(await canvas.getAttribute("data-kara-x"))).toBeCloseTo(opening[0],2);
-  await page.getByRole("button",{name:"Gezilebilir düzen (öneri)"}).click();
+  const views=m.rooms.filter(r=>r.access==="viewpoint-only").map(r=>r.id).sort();
+  expect(views).toEqual(["d10-balkon","d6-balkon","d8-balkon","d9-balkon"]);
+  await page.goto(base+"/normal?oda=d7-balkon");await ready(page);
+  const canvas=page.locator("canvas"),room=page.locator("[data-kara-room]"),picker=page.getByLabel("Oda",{exact:true});
+  await expect(page.locator(scene)).toHaveAttribute("data-kara-layout","pafta");
+  const position=()=>canvas.evaluate(c=>[Number(c.dataset.karaX),Number(c.dataset.karaZ)]);
+  const canMove=async()=>{
+    await expect(canvas).toHaveAttribute("data-kara-view-only","false");
+    await canvas.focus();const [x,z]=await position();
+    for(const key of ["s","w","a","d"]){
+      await page.keyboard.down(key);await page.waitForTimeout(240);await page.keyboard.up(key);
+      await page.waitForTimeout(100);
+      const [nx,nz]=await position();if(Math.hypot(nx-x,nz-z)>.06)return;
+    }
+    throw Error("Kamera D7 balkonunda dört yönde de sabit kaldı.");
+  };
+  await canMove();
+  await picker.selectOption("d7-salon");await expect(room).toHaveAttribute("data-kara-room","d7-salon");
+  await page.getByRole("button",{name:"Berjer yerleşimi (öneri)"}).click();
   await expect(page.locator(scene)).toHaveAttribute("data-kara-layout","gezilebilir-oneri");
-  await picker.selectOption("d7-balkon");
-  await expect(room).toHaveAttribute("data-kara-room","d7-balkon");
-  await expect(canvas).toHaveAttribute("data-kara-view-only","false");
-  await page.getByRole("button",{name:"Pafta düzenine dön"}).click();
-  await expect(page.getByText(/önce salona geri geç/i)).toBeVisible();
-  await expect(page.locator(scene)).toHaveAttribute("data-kara-layout","gezilebilir-oneri");
-  await picker.selectOption("d7-salon");
-  await expect(room).toHaveAttribute("data-kara-room","d7-salon");
+  await picker.selectOption("d7-balkon");await expect(room).toHaveAttribute("data-kara-room","d7-balkon");
+  await canMove();
   await page.getByRole("button",{name:"Pafta düzenine dön"}).click();
   await expect(page.locator(scene)).toHaveAttribute("data-kara-layout","pafta");
-  await expect(canvas).toHaveAttribute("data-kara-view-only","false");
+  for(const id of views){
+    await picker.selectOption(id);
+    await expect(room).toHaveAttribute("data-kara-room",id);
+    await expect(canvas).toHaveAttribute("data-kara-view-only","true");
+    await canvas.focus();const before=await position();
+    await page.keyboard.down("s");await page.waitForTimeout(240);await page.keyboard.up("s");
+    expect(await position()).toEqual(before);
+  }
 });
 
 test("exact normal and raw witness viewpoints identify the real selected surfaces",async({page,request},info)=>{
@@ -109,4 +115,7 @@ test("temporary furnishing visibility is reversible; the natural R4 gallery rema
   await expect(dialog.getByRole("img")).toHaveAttribute("src",/gallery-d7-salon-/);
   const width=await dialog.getByRole("img").evaluate(async(e:HTMLImageElement)=>{await e.decode();return e.naturalWidth;});
   expect(width).toBeGreaterThan(500);
+  const start=await dialog.getByRole("img").getAttribute("src");
+  await page.keyboard.press("ArrowRight");await expect(dialog.getByRole("img")).not.toHaveAttribute("src",start!);
+  await page.keyboard.press("ArrowLeft");await expect(dialog.getByRole("img")).toHaveAttribute("src",start!);
 });
