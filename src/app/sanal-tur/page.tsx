@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { BelgeAccountProvider } from "@/components/belge-hesap/account-provider";
 import { SahneCatalog } from "./sahne/sahne-catalog";
+import { getKaraManifest } from "@/lib/sanal-tur/suheyla-kara/server";
+import { assetUrl, routeFor } from "@/lib/sanal-tur/suheyla-kara/manifest";
 
 export const metadata: Metadata = {
   title: "Mustafa Selvi | Sanal Tur",
@@ -13,10 +15,17 @@ export const metadata: Metadata = {
   },
 };
 
-export default function TourCatalogPage() {
+export default async function TourCatalogPage() {
+  const kara = await getKaraManifest().catch(() => null);
+  const projectLink = kara ? {
+    title: "Süheyla Kara",
+    floor: "2. Kat / Tipik Kat",
+    href: routeFor(),
+    cover: assetUrl(kara.cover),
+  } : undefined;
   return (
     <BelgeAccountProvider>
-      <SahneCatalog />
+      <SahneCatalog projectLink={projectLink} />
     </BelgeAccountProvider>
   );
 }

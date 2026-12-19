@@ -1,0 +1,202 @@
+export const PROJECT_ID = "suheyla-kara" as const;
+export const ASSET_ROOT = "/suheyla-kara";
+export const FLOOR_ID = "typical-02" as const;
+export const MODES = ["normal", "santiye", "elektrik"] as const;
+export const REQUIRED_ASSETS = ["shell", "structure", "furniture", "electrical"] as const;
+export type Mode = (typeof MODES)[number];
+export type AssetId = (typeof REQUIRED_ASSETS)[number];
+export type Point2 = [number, number];
+export type Point3 = [number, number, number];
+export type Triangle = [Point2, Point2, Point2];
+export type SourceStatus = "paftadan" | "temsili" | "teyit-bekliyor";
+export type Category = "kuvvetli" | "zayif" | "aydinlatma";
+export type RoomOutline = { outer: Point2[]; holes: Point2[][] };
+export type Room = { id: string; unit: string; label: string; spawn: Point3; lookAt: Point3; roomOutline?: RoomOutline[]; access?: "walk" | "viewpoint-only" };
+export type Obstacle = { id: string; footprint: Point2[] };
+export type Asset = { file: string; sha256: string; bytes: number };
+export type ElectricalDevice = {
+  id: string; label: string; category: Category; sourceStatus: SourceStatus;
+  position: Point3; planPosition: Point3; roomId?: string; render3D: boolean;
+  heightNote?: string; notes?: string[];
+};
+export type ElectricalRoute = {
+  id: string; category: Category; sourceStatus: "temsili" | "teyit-bekliyor"; points: Point2[];
+};
+export type Manifest = {
+  schemaVersion: 1;
+  projectId: typeof PROJECT_ID;
+  revision: string;
+  floorId: typeof FLOOR_ID;
+  coordinates: "gltf-x-y-z-m";
+  cover: { file: string; sha256: string; bytes: number };
+  entryRoom: string;
+  rooms: Room[];
+  triangles: Triangle[];
+  navClearanceM: number;
+  obstacles: Obstacle[];
+  assets: Record<AssetId, Asset>;
+  electrical: { devices: ElectricalDevice[]; routes: ElectricalRoute[] };
+};
+export const ASSETS_BY_MODE: Record<Mode, readonly AssetId[]> = {
+  normal: ["shell", "furniture"],
+  santiye: ["structure"],
+  elektrik: ["structure", "electrical"],
+};
+export const titleByMode: Record<Mode, string> = {
+  normal: "İç mekân",
+  santiye: "Şantiye",
+  elektrik: "Elektrik",
+};
+export const unitName = (unit: string) =>
+  unit === "ortak" ? "Ortak alan" : /^d[0-9]+$/.test(unit) ? "Daire " + Number(unit.slice(1)) : unit;
+export const assetUrl = (asset: Asset) => ASSET_ROOT + "/" + asset.file;
+export const routeFor = (mode?: Mode, room?: string) =>
+  "/sanal-tur/proje/" + PROJECT_ID + (mode ? "/" + mode : "") +
+  (room ? "?oda=" + encodeURIComponent(room) : "");
+export const isMode = (s: string): s is Mode => (MODES as readonly string[]).includes(s);
+
+const id = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9][a-z0-9-]{0,63}$/.test(v);
+const obj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const sha = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
+const label = (v: unknown) => typeof v === "string" && v.trim().length > 0 && v.length <= 96;
+const number = (v: unknown) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 1000;
+const point = (v: unknown, size: number) => Array.isArray(v) && v.length === size && v.every(number);
+const p2 = (v: unknown): v is Point2 => point(v, 2);
+const p3 = (v: unknown): v is Point3 => point(v, 3);
+const list = (v: unknown, min: number, max: number): v is unknown[] =>
+  Array.isArray(v) && v.length >= min && v.length <= max;
+const unique = (values: string[]) => values.length === new Set(values).size;
+const category = (v: unknown) => v === "kuvvetli" || v === "zayif" || v === "aydinlatma";
+const source = (v: unknown) => v === "paftadan" || v === "temsili" || v === "teyit-bekliyor";
+const validAsset = (v: unknown, name: string, ext: string, max: number): v is Asset =>
+  obj(v) && sha(v.sha256) && v.file === name + "-" + v.sha256.slice(0, 16) + "." + ext &&
+  typeof v.bytes === "number" && Number.isSafeInteger(v.bytes) && v.bytes > 0 && v.bytes <= max;
+
+export function orient(a: Point2, b: Point2, c: Point2) {
+  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+}
+const polygonArea = (p: Point2[]) =>
+  Math.abs(p.reduce((sum, cur, i) => {
+    const next = p[(i + 1) % p.length];
+    return sum + cur[0] * next[1] - cur[1] * next[0];
+  }, 0)) * .5;
+export function inTriangle(p: Point2, t: Triangle) {
+  const a = orient(t[0], t[1], p), b = orient(t[1], t[2], p), c = orient(t[2], t[0], p);
+  const eps = 1e-8;
+  return (a >= -eps && b >= -eps && c >= -eps) || (a <= eps && b <= eps && c <= eps);
+}
+export function inPolygon([x, z]: Point2, p: Point2[]) {
+  let inside = false;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const [ax, az] = p[i], [bx, bz] = p[j];
+    if ((az > z) !== (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) inside = !inside;
+  }
+  return inside;
+}
+export const AVATAR_RADIUS_M = .17;
+
+export function parseManifest(input: unknown): Manifest {
+  if (!obj(input) || input.schemaVersion !== 1 || input.projectId !== PROJECT_ID ||
+      input.floorId !== FLOOR_ID || !id(input.revision) ||
+      input.coordinates !== "gltf-x-y-z-m" || !id(input.entryRoom)) throw Error("Proje kimliği doğrulanamadı.");
+  if (!validAsset(input.cover, "cover", "webp", 1_000_000)) throw Error("Kapak eksik.");
+  const assets = input.assets;
+  if (!obj(assets) || Object.keys(assets).length !== REQUIRED_ASSETS.length ||
+      !REQUIRED_ASSETS.every((name) => validAsset(assets[name], name, "glb", 20_000_000))) throw Error("Sahne modelleri eksik veya geçersiz.");
+
+  const { rooms, triangles, obstacles, electrical } = input;
+  if (!list(rooms, 5, 144) || !rooms.every((r) =>
+    obj(r) && id(r.id) && id(r.unit) && label(r.label) && p3(r.spawn) && p3(r.lookAt) &&
+    Math.hypot(r.lookAt[0] - r.spawn[0], r.lookAt[2] - r.spawn[2]) > .05 &&
+    Math.abs(r.spawn[1]) < 1
+  )) throw Error("Oda geçiş verileri geçersiz.");
+  const safeRooms = rooms as Room[];
+  for (const room of safeRooms) {
+    if (room.access !== undefined && room.access !== "walk" && room.access !== "viewpoint-only") throw Error("Oda erişimi geçersiz.");
+    if (room.roomOutline === undefined) continue;
+    if (!list(room.roomOutline, 1, 24) || !room.roomOutline.every((p) => obj(p) &&
+      list(p.outer, 3, 200) && p.outer.every(p2) && list(p.holes, 0, 40) &&
+      p.holes.every((h) => list(h, 3, 160) && h.every(p2)))) throw Error("Oda haritası geçersiz: " + room.id);
+  }
+  const ids = safeRooms.map((r) => r.id);
+  if (!unique(ids) || !ids.includes(input.entryRoom)) throw Error("Oda kimliği veya başlangıç noktası geçersiz.");
+  if (!list(triangles, 3, 15_000) || !triangles.every((t) => Array.isArray(t) && t.length === 3 &&
+      t.every(p2) && Math.abs(orient(t[0], t[1], t[2])) > 1e-7)) throw Error("Yürüyüş ağı eksik.");
+  const safeTriangles = triangles as Triangle[];
+  if (typeof input.navClearanceM !== "number" || input.navClearanceM < .17 || input.navClearanceM > .25) throw Error("Yürüyüş ağı güvenlik mesafesi doğrulanamadı.");
+  if (!list(obstacles, 1, 1600) || !obstacles.every((o) =>
+    obj(o) && id(o.id) && list(o.footprint, 3, 32) && o.footprint.every(p2) &&
+    polygonArea(o.footprint) > 1e-5)) throw Error("Mobilya çarpışma verileri eksik.");
+  const safeObstacles = obstacles as Obstacle[];
+  if (!unique(safeObstacles.map((o) => o.id))) throw Error("Mobilya kimlikleri çakışıyor.");
+  const canStand = walker(safeTriangles, safeObstacles, true);
+  const blocked = safeRooms.filter((r) => !canStand([r.spawn[0], r.spawn[2]]));
+  if (blocked.length) throw Error("Oda başlangıcı yürünebilir alan dışında: " + blocked.map((r) => r.id).join(", "));
+  if (!obj(electrical) || !list(electrical.devices, 1, 2500) || !list(electrical.routes, 0, 1000)) {
+    throw Error("Elektrik katmanı eksik.");
+  }
+  if (!electrical.devices.every((d) => obj(d) && id(d.id) && label(d.label) && category(d.category) &&
+      source(d.sourceStatus) && p3(d.position) && p3(d.planPosition) && typeof d.render3D === "boolean" &&
+      (d.heightNote === undefined || (typeof d.heightNote === "string" && d.heightNote.length <= 240)) &&
+      (d.notes === undefined || (list(d.notes, 0, 20) && d.notes.every((n) => typeof n === "string" && n.length <= 300))) && (d.roomId === undefined || (id(d.roomId) && ids.includes(d.roomId))))) {
+    throw Error("Bilinmeyen elektrik elemanı.");
+  }
+  if (!electrical.routes.every((r) => obj(r) && id(r.id) && category(r.category) &&
+      (r.sourceStatus === "temsili" || r.sourceStatus === "teyit-bekliyor") &&
+      list(r.points, 2, 1000) && r.points.every(p2))) throw Error("Elektrik şeması eksik veya yanıltıcı.");
+  if (!unique((electrical.devices as ElectricalDevice[]).map((d) => d.id)) ||
+      !unique((electrical.routes as ElectricalRoute[]).map((r) => r.id))) throw Error("Elektrik kimlikleri çakışıyor.");
+  return input as unknown as Manifest;
+}
+
+function buckets<T>(list: T[], points: (item: T) => Point2[]) {
+  const cells = new Map<string, T[]>();
+  const size = 1.25;
+  const key = (x: number, z: number) => x + ":" + z;
+  for (const item of list) {
+    const coords = points(item);
+    const x = coords.map((p) => p[0]), z = coords.map((p) => p[1]);
+    const minX = Math.floor(Math.min(...x) / size), maxX = Math.floor(Math.max(...x) / size);
+    const minZ = Math.floor(Math.min(...z) / size), maxZ = Math.floor(Math.max(...z) / size);
+    if (maxX - minX > 80 || maxZ - minZ > 80) throw Error("Yürüyüş ağı ölçeği geçersiz.");
+    for (let i = minX; i <= maxX; i++) for (let j = minZ; j <= maxZ; j++) {
+      const k = key(i, j), arr = cells.get(k);
+      if (arr) arr.push(item);
+      else cells.set(k, [item]);
+    }
+  }
+  return ([x, z]: Point2) => cells.get(key(Math.floor(x / size), Math.floor(z / size))) ?? [];
+}
+
+export function walker(triangles: Triangle[], obstacles: Obstacle[], alreadyCleared = false, radius = AVATAR_RADIUS_M) {
+  const nearbyTriangles = buckets(triangles, (t) => t);
+  const nearbyObstacles = buckets(obstacles, (o) => o.footprint);
+  const offsets = [[0, 0], ...Array.from({ length: 12 }, (_, i) => [
+    Math.cos(i * Math.PI / 6) * radius,
+    Math.sin(i * Math.PI / 6) * radius,
+  ])];
+  return ([x, z]: Point2) => {
+    const center: Point2 = [x, z];
+    if (!nearbyTriangles(center).some((t) => inTriangle(center, t))) return false;
+    return offsets.every(([dx, dz]) => {
+      const point: Point2 = [x + dx, z + dz];
+      return (alreadyCleared || nearbyTriangles(point).some((t) => inTriangle(point, t))) &&
+        !nearbyObstacles(point).some((o) => inPolygon(point, o.footprint));
+    });
+  };
+}
+
+/** Short substeps cannot step through thin walls; independent axes slide along surfaces. */
+export function walkStep(p: Point2, dx: number, dz: number, canStand: (at: Point2) => boolean): Point2 {
+  const count = Math.max(1, Math.ceil(Math.hypot(dx, dz) / .035));
+  let [x, z] = p;
+  for (let i = 0; i < count; i++) {
+    const nx = x + dx / count, nz = z + dz / count;
+    if (canStand([nx, nz])) [x, z] = [nx, nz];
+    else {
+      if (canStand([nx, z])) x = nx;
+      if (canStand([x, nz])) z = nz;
+    }
+  }
+  return [x, z];
+}

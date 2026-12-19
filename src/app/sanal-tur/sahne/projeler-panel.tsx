@@ -2,10 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Search, X } from "lucide-react";
+import Link from "next/link";
 import { filterProjects, type TourProject } from "@/lib/sanal-tur/catalog";
 import styles from "../sahne.module.css";
 
+export type ProjectLink = { title: string; floor: string; href: string; cover: string };
+
 export function ProjelerPanel({
+  projectLink,
   projects,
   activeProjectId,
   initialQuery = "",
@@ -15,6 +19,7 @@ export function ProjelerPanel({
 }: {
   projects: readonly TourProject[];
   activeProjectId: string;
+  projectLink?: ProjectLink;
   initialQuery?: string;
   onSelectProject: (project: TourProject) => void;
   onQueryChange?: (query: string) => void;
@@ -74,6 +79,17 @@ export function ProjelerPanel({
             </button>
           </div>
 
+          {projectLink && (
+            <Link href={projectLink.href} prefetch={false} className={styles.entry} style={{ textDecoration: "none" }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={projectLink.cover} alt="" className={styles.dirThumb} />
+              <span className={styles.entryBody}>
+                <span className={styles.entryTitle}>{projectLink.title}</span>
+                <span className={styles.entryMeta}>{projectLink.floor} · İç mekân, şantiye ve elektrik</span>
+              </span>
+              <ArrowUpRight size={20} strokeWidth={1.7} />
+            </Link>
+          )}
           {!isMulti ? (
             <>
               <p className={styles.modalText}>

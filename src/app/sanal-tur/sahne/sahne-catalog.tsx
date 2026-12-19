@@ -49,7 +49,7 @@ import {
   type SahneSettings,
 } from "@/lib/sanal-tur/settings";
 import { SahnePlanSvg } from "./plan-svg";
-import { ProjelerPanel } from "./projeler-panel";
+import { ProjelerPanel, type ProjectLink } from "./projeler-panel";
 import {
   DuzenlerimDrawer,
   type LayoutOverviewResponse,
@@ -99,9 +99,11 @@ export function SahneCatalog({
   projects = PROJECTS,
   initialProjectSlug,
   initialOverlay = null,
+  projectLink,
 }: {
   projects?: readonly TourProject[];
   initialProjectSlug?: string;
+  projectLink?: ProjectLink;
   initialOverlay?: "duzenlerim" | "gorusmelerim" | "plan" | null;
 }) {
   const router = useRouter();
@@ -843,6 +845,7 @@ export function SahneCatalog({
       {/* Projeler Directory / Selector */}
       {overlay === "projects" && (
         <ProjelerPanel
+          projectLink={projectLink}
           projects={projects}
           activeProjectId={activeProject.id}
           initialQuery={projectSearchQuery}
