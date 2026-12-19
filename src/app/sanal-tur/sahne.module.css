@@ -1571,5 +1571,7 @@
 @media(max-width:760px){
   .siteLinks {width:100%;margin-top:12px;justify-content:space-between;gap:5px}
   .siteLinks a {font-size:clamp(12px,3.55vw,15px);gap:6px}
+  .siteLinks a {font-size:clamp(10px,3.05vw,14px);gap:3px;white-space:nowrap}
+  .siteLinks svg {width:14px}
   .heading {margin-bottom:17px;}
 }

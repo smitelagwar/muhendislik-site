@@ -1,0 +1,230 @@
+.bar {
+  position: absolute;
+  top: clamp(84px, 7.8vw, 104px);
+  left: clamp(15px, 2.2vw, 33px);
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  max-width: min(91vw, 340px);
+  z-index: 1;
+}
+.bar button:first-child {
+  font-size: 14px;
+  background: #16211fe8;
+  padding: 0 15px;
+}
+.bar button:first-child {
+  min-width: 0;
+  font-size: 13px;
+}
+.bar button span {
+  font-size: 10px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: #ffffff26;
+}
+.bar small {
+  flex-basis: 100%;
+  color: white;
+  text-shadow: 0 1px 4px #000;
+  background: #1119;
+  border-radius: 7px;
+  padding: 5px 9px;
+  font-size: 10px !important;
+  letter-spacing: 0.02em !important;
+  text-transform: none !important;
+  max-width: max-content;
+}
+.dialog {
+  background: #181d20;
+  color: #f2f5f3;
+  border: 1px solid #ffffff28;
+  border-radius: 22px;
+  width: min(1020px, 96vw);
+  max-height: 94dvh;
+  margin: auto;
+  overflow: hidden;
+}
+.dialog::backdrop {
+  background: #070e13a6;
+  backdrop-filter: blur(6px);
+}
+.dialog article {
+  display: flex;
+  flex-direction: column;
+  height: min(820px, 93dvh);
+  padding: 18px 22px;
+  gap: 14px;
+}
+.dialog header,
+.dialog footer,
+.dialog h2,
+.dialog a,
+.dialog h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dialog h2 {
+  font-size: 20px;
+  font-weight: 700;
+  margin-right: auto;
+}
+.dialog h2 svg,
+.dialog a svg {
+  color: #dfff74;
+}
+.dialog select {
+  color: white;
+  background: #283137;
+  border-radius: 11px;
+  padding: 10px;
+  font-size: 14px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 285px;
+  gap: 20px;
+  min-height: 0;
+  flex: 1;
+}
+.left {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.dialog .choices button {
+  min-height: 32px;
+  font-size: 12px;
+  border-color: #ffffff30;
+  padding: 4px 10px;
+  gap: 6px;
+}
+.dialog i {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+.plan {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  background: #0d1215;
+  border-radius: 14px;
+}
+.plan g g[transform^="translate"] {
+  cursor: pointer;
+}
+.plan g g[transform^="translate"]:hover circle {
+  fill: white;
+}
+.dialog p {
+  font-size: 12px;
+  color: #c4ced1;
+  line-height: 1.5;
+}
+.list {
+  overflow: auto;
+  padding-right: 6px;
+  scrollbar-width: thin;
+}
+.dialog h3 {
+  font-size: 16px;
+  font-weight: 700;
+  justify-content: space-between;
+  padding: 8px 0;
+}
+.dialog .list button {
+  border-radius: 10px;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 13px;
+  margin: 5px 0;
+  padding: 8px 10px;
+  background: #ffffff09;
+  border: 1px solid #ffffff15;
+}
+.dialog .list button:hover {
+  background: #ffffff1f;
+  color: white;
+}
+.list button svg:last-child {
+  margin-left: auto;
+}
+.dialog .list small {
+  display: block;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 11px;
+  color: #afbec5;
+}
+.dialog footer {
+  justify-content: space-between;
+  font-size: 13px;
+}
+.dialog footer button {
+  background: #dfff74;
+  color: #142019;
+  padding: 0 20px;
+}
+@media (max-width: 760px) {
+  .bar {
+    left: 14px;
+    top: 73px;
+  }
+  .dialog article {
+    padding: 12px;
+    gap: 10px;
+  }
+  .dialog header {
+    gap: 5px;
+  }
+  .dialog h2 {
+    font-size: 15px;
+  }
+  .dialog h2 svg {
+    display: none;
+  }
+  .dialog select {
+    font-size: 12px;
+    padding: 9px 4px;
+    max-width: 126px;
+  }
+  .grid {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    overflow: auto;
+  }
+  .left {
+    min-height: 0;
+    flex-shrink: 0;
+    gap: 6px;
+  }
+  .dialog .choices button {
+    font-size: 10.5px;
+    min-height: 29px;
+    padding: 4px 7px;
+    gap: 4px;
+  }
+  .plan {
+    min-height: clamp(155px, 29dvh, 320px);
+  }
+  .list {
+    overflow: visible;
+  }
+  .dialog p {
+    font-size: 11px;
+  }
+  .dialog footer button {
+    padding: 0 12px;
+  }
+}

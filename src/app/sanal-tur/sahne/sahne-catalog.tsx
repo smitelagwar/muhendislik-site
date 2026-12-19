@@ -12,7 +12,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  HardHat,
+  HardHat, Zap,
   Box,
   ArrowLeft,
   ArrowRight,
@@ -683,6 +683,9 @@ export function SahneCatalog({
           <div className={styles.siteLinks}>
             <Link prefetch={false} href={'/sanal-tur/santiye?oda=' + selectedRoom.id}>
               <HardHat size={19} strokeWidth={1.7} /> Şantiyeyi gez
+            </Link>
+            <Link prefetch={false} href={'/sanal-tur/elektrik?oda=' + selectedRoom.id}>
+              <Zap size={18} strokeWidth={1.8} /> Elektrik turu
             </Link>
             <Link prefetch={false} href="/sanal-tur/tasiyici">
               <Box size={18} strokeWidth={1.65}/> Taşıyıcı sistem

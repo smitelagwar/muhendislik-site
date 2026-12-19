@@ -15,12 +15,21 @@ import {
 import type { Room } from "../tour";
 import type { startWalk } from "./walk";
 import { SahnePlanSvg } from "../sahne/plan-svg";
+import { CircuitPanel } from "../elektrik/circuit-panel";
 import css from "./site.module.css";
 
 const units = [10, 11, 12, 13, 14, 15, 0];
 const unitName = (u: number) => (u ? "Daire " + u : "Ortak hol");
 
-export function SiteWalk({ rooms, initial }: { rooms: Room[]; initial: Room }) {
+export function SiteWalk({
+  rooms,
+  initial,
+  electric = false,
+}: {
+  rooms: Room[];
+  initial: Room;
+  electric?: boolean;
+}) {
   const [room, setRoom] = useState(initial),
     [status, setStatus] = useState("loading"),
     [material, setMaterial] = useState("");
@@ -46,6 +55,7 @@ export function SiteWalk({ rooms, initial }: { rooms: Room[]; initial: Room }) {
           setMaterial,
           mark.current!,
           stick.current!,
+          electric,
         );
         if (ctrl.signal.aborted) return;
         walk.current = w;
@@ -61,7 +71,7 @@ export function SiteWalk({ rooms, initial }: { rooms: Room[]; initial: Room }) {
       ctrl.abort();
       walk.current = null;
     };
-  }, [rooms, initial]);
+  }, [rooms, initial, electric]);
   useEffect(() => {
     walk.current?.pause(!!popup);
     if (popup) dialog.current?.showModal();
@@ -71,11 +81,31 @@ export function SiteWalk({ rooms, initial }: { rooms: Room[]; initial: Room }) {
     walk.current?.go(next);
     setPopup(null);
   }
+  const [inspecting, setInspecting] = useState(false);
+  useEffect(() => {
+    walk.current?.pause(inspecting || !!popup);
+  }, [inspecting, popup]);
   const loaded = status === "ready";
   return (
     <section className={css.stage} data-walk={status}>
-      <canvas ref={canvas} aria-label="Mustafa Selvi ikinci kat şantiye turu" />
+      <canvas
+        ref={canvas}
+        aria-label={
+          electric
+            ? "Mustafa Selvi elektrik turu"
+            : "Mustafa Selvi ikinci kat şantiye turu"
+        }
+      />
       <div className={css.shade} />
+      {electric && loaded && walk.current?.layout && (
+        <CircuitPanel
+          app={walk.current}
+          data={walk.current.layout}
+          room={room}
+          rooms={rooms}
+          onOpen={setInspecting}
+        />
+      )}
       <header className={css.top}>
         <Link href="/sanal-tur" title="Sanal Tur" aria-label="Kataloğa dön">
           <ArrowLeft size={20} />
@@ -83,7 +113,7 @@ export function SiteWalk({ rooms, initial }: { rooms: Room[]; initial: Room }) {
         <div className={css.name}>
           <small>Mustafa Selvi · 2. Kat</small>
           <b>
-            <HardHat size={19} /> Şantiye turu
+            <HardHat size={19} /> {electric ? "Elektrik turu" : "Şantiye turu"}
           </b>
         </div>
         <Link
@@ -151,7 +181,10 @@ export function SiteWalk({ rooms, initial }: { rooms: Room[]; initial: Room }) {
             </select>
           </label>
         </div>
-        <span className={css.instructions}>
+        <span
+          className={css.instructions}
+          style={electric ? { display: "none" } : undefined}
+        >
           <span>WASD ile yürü · Sürükle ve bak · Esc ile imleci bırak</span>
           <span>Solda yürü · Sağda bak</span>
         </span>
@@ -171,7 +204,8 @@ export function SiteWalk({ rooms, initial }: { rooms: Room[]; initial: Room }) {
             </>
           ) : (
             <>
-              <HardHat size={42} /> Şantiye hazırlanıyor…
+              <HardHat size={42} /> {electric ? "Elektrik turu" : "Şantiye"}{" "}
+              hazırlanıyor…
             </>
           )}
         </div>
@@ -236,6 +270,13 @@ export function SiteWalk({ rooms, initial }: { rooms: Room[]; initial: Room }) {
                 yüzeylerde malzeme görünür. 20 cm duvarlar bims, 10 cm duvarlar
                 tuğladır. Dokular ve dış manzara temsilidir.
               </p>
+              {electric && (
+                <p>
+                  Hatlar ile devreyi seç. Renkli çizgi bağlantı şemasıdır. Nokta
+                  listesiyle panoya ve alıcılara yaklaş. Montaj ve saha kontrolü
+                  için proje notlarını incele.
+                </p>
+              )}
               <label className={css.light}>
                 <Sun size={20} /> Aydınlık
                 <input

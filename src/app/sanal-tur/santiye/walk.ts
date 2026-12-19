@@ -45,6 +45,7 @@ export async function startWalk(
   onMaterial: (label: string) => void,
   marker: HTMLElement,
   stick: HTMLElement,
+  electric = false,
 ) {
   const loader = new T.TextureLoader();
   const mats: Record<string, { value: T.Texture }> = {};
@@ -117,6 +118,11 @@ export async function startWalk(
     }),
   );
   scene.add(building, sky);
+  const equipment = electric
+    ? await import("../elektrik/system").then((m) =>
+        m.mount(scene, signal).then((app) => ({ ...app, descr: m.descr })),
+      )
+    : undefined;
   const ray = new T.Raycaster(),
     center = new T.Vector2();
   let { x, y, yaw } = initial,
@@ -330,9 +336,13 @@ export async function startWalk(
     if (now - lastPick > 105 || lastPick === 0) {
       ray.setFromCamera(center, camera);
       const hit = ray.intersectObject(building, false)[0];
-      const label = hit?.face
-        ? identify(geo.getAttribute("kind").getX(hit.face.a), hit.point)
-        : "";
+      const point = equipment?.pick(ray, hit?.distance ?? Infinity);
+      const label =
+        point && equipment
+          ? equipment.descr(point)
+          : hit?.face
+            ? identify(geo.getAttribute("kind").getX(hit.face.a), hit.point)
+            : "";
       if (label !== previous) {
         previous = label;
         onMaterial(label);
@@ -357,6 +367,57 @@ export async function startWalk(
   );
   tick(performance.now());
   return {
+    layout: equipment?.data,
+    show(u: number, i: number) {
+      equipment?.show(u, i);
+      dirty = true;
+    },
+    focus(o: import("../elektrik/system").Device) {
+      const [, , kind, X, Y, Z, n, m, id] = o;
+      const r = rooms[id - 1];
+      if (!r) return;
+      const tx = X / 100,
+        ty = Y / 100;
+      let best = Infinity;
+      for (let a = 0; a < 32; a++)
+        for (let d = 0.6; d < 2.8; d += 0.12) {
+          const dx = Math.sin((a * Math.PI) / 16),
+            dy = Math.cos((a * Math.PI) / 16);
+          const facing = dx * n + dy * m;
+          if ((n || m) && facing < 0.35) continue;
+          const xx = tx + dx * d,
+            yy = ty + dy * d;
+          if (at(xx, yy) !== id + 128) continue;
+          const score =
+            Math.abs(d - (kind === "panel" ? 1.4 : 1.62)) -
+            facing +
+            Math.hypot(xx - r.x, yy - r.y) * 0.06;
+          if (score >= best) continue;
+          const from = new T.Vector3(xx, yy, 1.64);
+          const delta = new T.Vector3(tx, ty, Z / 100).sub(from);
+          const check = new T.Raycaster(
+            from,
+            delta.clone().normalize(),
+            0.02,
+            delta.length() - 0.05,
+          );
+          if (check.intersectObject(building, false).length) continue;
+          best = score;
+          x = xx;
+          y = yy;
+        }
+      if (!Number.isFinite(best)) {
+        x = r.x;
+        y = r.y;
+      }
+      reset();
+      room = r;
+      onRoom(r);
+      yaw = Math.atan2(tx - x, ty - y);
+      pitch = Math.atan2(Z / 100 - 1.64, Math.hypot(tx - x, ty - y));
+      dirty = true;
+      lastPick = 0;
+    },
     go(r: Room) {
       reset();
       room = r;
