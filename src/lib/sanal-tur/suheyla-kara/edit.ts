@@ -44,5 +44,8 @@ export function loadLayout(revision: string): EditPose[] {
   } catch { return []; }
 }
 export function saveLayout(revision: string, value: EditPose[]) {
-  try { localStorage.setItem(storageKey(revision), JSON.stringify(value)); } catch { /* private mode */ }
+  try {
+    if(value.length) localStorage.setItem(storageKey(revision), JSON.stringify(value));
+    else localStorage.removeItem(storageKey(revision));
+  } catch { /* private mode */ }
 }

@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  ArrowLeft, Box, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Crosshair, Download,
-  Gauge, HardHat, Images, LoaderCircle, Map as MapIcon, Maximize, Moon, Pencil, RotateCcw, Sun, Undo2, X, Zap,
+  ArrowLeft, Box, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Crosshair, Download, Eye, EyeOff,
+  Gauge, HardHat, Images, Layers3, LoaderCircle, Map as MapIcon, Maximize, Moon, Pencil, Redo2, RotateCcw, Sun, Undo2, X, Zap,
 } from "lucide-react";
 import {
   MODES, assetUrl, inPolygon, routeFor, titleByMode, unitName,
@@ -40,7 +40,7 @@ export function Tour({ mode, manifest, initial }: { mode:Mode; manifest:Manifest
   const [masonry,setMasonry]=useState(true), [hit,setHit]=useState<SceneInspection|null>(null), [editing,setEditing]=useState(false);
   const [edit,setEdit]=useState<EditSelection|null>(null), [notice,setNotice]=useState("");
   const [items,setItems]=useState<{id:string;label:string}[]>([]);
-  const [gallery,setGallery]=useState(0);
+  const [gallery,setGallery]=useState(0), [walkable,setWalkable]=useState(false),[furnishing,setFurnishing]=useState(true);
 
   useEffect(()=>{
     const abort=new AbortController();
@@ -119,6 +119,8 @@ export function Tour({ mode, manifest, initial }: { mode:Mode; manifest:Manifest
   const units=[...new Set(manifest.rooms.map((r)=>r.unit))].sort((a,b)=>a==="ortak"?-1:b==="ortak"?1:a.localeCompare(b,"tr",{numeric:true}));
   const shots=manifest.shots??[{id:"cover",label:"Proje renderı",image:manifest.cover}];
   const shownShot=shots[gallery%shots.length];
+  const proposal=mode==="normal"?manifest.furnitureVariant:undefined;
+  const access=(r:Room)=>walkable&&proposal?.roomId===r.id?"walk":r.access;
   const activeIndex=manifest.rooms.findIndex((r)=>r.id===activeRoom.id);
   const facing=marker?((Math.round(-marker.yaw*180/Math.PI)%360+360)%360)+"°":"";
   async function choose(r:Room,animate=true){
@@ -131,6 +133,7 @@ export function Tour({ mode, manifest, initial }: { mode:Mode; manifest:Manifest
     catch{if(chooseSeq.current===seq)setNotice("Bu dairenin 3B paketi yüklenemedi.");return false;}
     if(chooseSeq.current!==seq||!engine.go(r,animate))return false;
     chosen.current=r;setRoom(r);setUnit(r.unit);setPanel(null);
+    if(!walkable&&proposal?.roomId===r.id)setNotice(proposal.defaultLabel);
     if(editing)setItems(engine.editableItems());
     window.history.replaceState(null,"",routeFor(mode,r.id));
     canvas.current?.focus({preventScroll:true});
@@ -149,6 +152,8 @@ export function Tour({ mode, manifest, initial }: { mode:Mode; manifest:Manifest
   function dismiss(){setPanel(null);trigger.current?.focus({preventScroll:true});}
   function editMode(){
     if(mode!=="normal"||!walk.current)return;
+    if(walkable){setNotice("Kişisel düzenleme için önce pafta yerleşimine dön.");return;}
+    if(!furnishing){setNotice("Düzenlemek için önce tefrişi göster.");return;}
     if(!manifest.doorFences?.length){
       setNotice("Taşınabilir eşya paketi bu sürümde yok.");return;
     }
@@ -182,6 +187,19 @@ export function Tour({ mode, manifest, initial }: { mode:Mode; manifest:Manifest
     if(marked||target)setPanel(null);
     if(!marked)setNotice("Bu elemanın 3B konumu doğrulanmış değil; pafta kaydı korunur.");
   }
+  function showSoffit(){
+    if(!walk.current?.showStructuralWitness(activeRoom)){setNotice("Bu bakış noktası kişisel düzende kapalı.");return;}
+    canvas.current?.focus({preventScroll:true});
+    setNotice("Oda içindeki doğrulanmış taşıyıcı bakışı. İncelemek için nişangâhı yüzeye getirip E’ye bas.");
+  }
+  function swapLayout(){
+    if(!proposal||editing||!walk.current)return;
+    if(walk.current.setLayoutVariant(!walkable)){setWalkable(!walkable);setNotice(walkable?"Pafta yerleşimi geri getirildi.":proposal.alternateLabel);}
+  }
+  function showFurniture(){
+    if(!walk.current?.setFurnishingVisible(!furnishing))return;
+    setFurnishing(!furnishing);setNotice(furnishing?"Tefriş yalnız görünümde gizlendi; pafta ve çarpışma sınırları aynı.":"Pafta tefrişi yeniden gösteriliyor.");
+  }
   function changeLight(){
     setNight(walk.current?.toggleNight()??false);
   }
@@ -198,7 +216,7 @@ export function Tour({ mode, manifest, initial }: { mode:Mode; manifest:Manifest
   const ready=status.type==="ready";
 
   return <main ref={stage} className={styles.stage} data-kara-state={status.type} data-kara-mode={mode} data-kara-revision={manifest.revision}
-    data-kara-lock={String(locked)} data-kara-edit={String(editing)}>
+    data-kara-lock={String(locked)} data-kara-edit={String(editing)} data-kara-layout={walkable?"gezilebilir-oneri":"pafta"}>
     <canvas key={retry} ref={canvas} className={styles.canvas} tabIndex={0}
       data-kara-x={marker?.x.toFixed(4)} data-kara-z={marker?.z.toFixed(4)} data-kara-yaw={marker?.yaw.toFixed(4)} data-kara-pitch={marker?.pitch.toFixed(4)}
       aria-label={modeLabel[mode]+". F ile imleci kilitle, W A S D ile yürü."}/>
@@ -212,6 +230,7 @@ export function Tour({ mode, manifest, initial }: { mode:Mode; manifest:Manifest
       </nav>
       <div className={styles.actions}>
         {mode==="normal"&&<>
+          <button className={styles.circle} type="button" aria-label={furnishing?"Tefrişi gizle":"Tefrişi göster"} aria-pressed={!furnishing} title={furnishing?"Tefrişi gizle (sadece görünüm)":"Tefrişi göster"} disabled={!ready||editing} onClick={showFurniture}>{furnishing?<EyeOff size={17}/>:<Eye size={17}/>}</button>
           <button className={styles.circle} type="button" aria-label={night?"Gündüz":"Akşam"} onClick={changeLight} disabled={!ready}>{night?<Sun size={18}/>:<Moon size={17}/>}</button>
           <button className={styles.circle} type="button" aria-label="Render galerisi" onClick={(e)=>open("gallery",e.currentTarget)}><Images size={17}/></button>
         </>}
@@ -250,14 +269,24 @@ export function Tour({ mode, manifest, initial }: { mode:Mode; manifest:Manifest
         <button type="button" className={styles.pill} onClick={(e)=>open("electric",e.currentTarget)}><Zap size={16}/> Hatları incele <kbd>L</kbd></button>
         <PhaseBar phase={phase} loading={phasePending} details={details} choose={(p)=>void choosePhase(p)}/>
       </section>}
+      {mode==="normal"&&!editing&&(manifest.structuralWitnesses?.[activeRoom.id]||proposal&&activeRoom.unit==="d7")&&<div className={styles.siteTool} aria-label="Oda turu araçları">
+        {manifest.structuralWitnesses?.[activeRoom.id]&&<>
+          <button type="button" className={styles.pill} title="Bu odadaki doğrulanmış taşıyıcı bakış noktasına geç" onClick={showSoffit}><Box size={16}/> Tavana bak</button>
+          <button type="button" className={styles.pill} onClick={()=>{if(!walk.current?.inspectStructure())setNotice("Kiriş veya perde yüzüne bak, E ile pafta türünü aç.");}}><Crosshair size={16}/> İncele <kbd>E</kbd></button>
+        </>}
+        {proposal&&activeRoom.unit==="d7"&&<button type="button" className={styles.pill} aria-pressed={walkable} title={proposal.alternateLabel} onClick={swapLayout}><Layers3 size={16}/> {walkable?"Pafta düzenine dön":"Gezilebilir düzen (öneri)"}</button>}
+      </div>}
       {mode==="santiye"&&<div className={styles.siteTool}>
+        <Link className={styles.pill} href="/sanal-tur/proje/suheyla-kara/tasiyici"><Layers3 size={16}/> Taşıyıcı planı</Link>
+        {manifest.structuralWitnesses?.[activeRoom.id]&&<button type="button" className={styles.pill} onClick={showSoffit}><Box size={16}/> Tavana bak</button>}
         <button type="button" className={styles.pill} aria-pressed={!masonry} onClick={()=>setMasonry((x)=>!x)}><HardHat size={16}/> Yalnız taşıyıcılar</button>
         <button type="button" className={styles.pill} onClick={()=>{if(!walk.current?.inspectStructure())setNotice("Nişangâhı yakındaki kiriş, kolon, perde veya duvara getir.");}}><Crosshair size={15}/> İncele <kbd>E</kbd></button>
       </div>}
-      {hit&&!panel&&mode==="santiye"&&<aside className={styles.inspectTag} role="status" data-structure-id={hit.id||undefined} data-structure-layer={hit.layer}><Crosshair size={15}/>
+      {hit&&!panel&&(mode==="santiye"||mode==="normal"&&!editing)&&<aside className={styles.inspectTag} role="status" data-structure-id={hit.id||undefined} data-structure-layer={hit.layer}><Crosshair size={15}/>
         <div><strong>{hit.label}{hit.id&&!hit.label.includes(hit.id)?" · "+hit.id:""}</strong>
-        <small>{hit.material}{hit.section?" · Pafta kesiti: "+hit.section:""}</small></div>
+        <small data-kara-inspected-surface={hit.surface}>{hit.material}{hit.section?" · Pafta kesiti: "+hit.section:""}{hit.rawSoffit!==undefined?" · Kat zemininden ham kiriş altı "+hit.rawSoffit.toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2})+" m":""}</small></div>
       </aside>}
+      {proposal&&!walkable&&activeRoom.id===proposal.roomId&&<p className={styles.viewOnlyNotice} role="status">{proposal.defaultLabel}</p>}
       <div className={styles.roomHud} data-kara-room={activeRoom.id}>
         <button type="button" className={styles.hudPlan} aria-label="Kat planını aç" onClick={(e)=>open("map",e.currentTarget)}>
           <KaraMap manifest={manifest} marker={marker} room={activeRoom} mini/>
@@ -269,7 +298,7 @@ export function Tour({ mode, manifest, initial }: { mode:Mode; manifest:Manifest
               const r=manifest.rooms.find((a)=>a.id===e.target.value);if(r)choose(r);
             }}>
               {units.map((u)=><optgroup key={u} label={unitName(u)}>{manifest.rooms.filter((r)=>r.unit===u).map((r)=>
-                <option key={r.id} value={r.id}>{r.label}{r.access==="viewpoint-only"?" · Bakış noktası":""}</option>)}</optgroup>)}
+                <option key={r.id} value={r.id}>{r.label}{access(r)==="viewpoint-only"?" · Bakış noktası":""}</option>)}</optgroup>)}
             </select>
           </label>
         </div>
@@ -298,6 +327,9 @@ export function Tour({ mode, manifest, initial }: { mode:Mode; manifest:Manifest
         </button>
         <button type="button" className={styles.circle} onClick={()=>walk.current?.rotateItem()} aria-label="Eşyayı döndür" disabled={!edit?.grabbing}><RotateCcw size={16}/></button>
         <button type="button" className={styles.circle} onClick={()=>walk.current?.undo()} aria-label="Son hareketi geri al"><Undo2 size={16}/></button>
+        <button type="button" className={styles.circle} onClick={()=>walk.current?.redo()} aria-label="Son hareketi yinele" title="Yinele (Ctrl+Y)"><Redo2 size={16}/></button>
+        <button type="button" className={styles.circle} onClick={()=>walk.current?.resetItem()} aria-label="Eşyayı pafta konumuna döndür" title="Pafta konumuna dön" disabled={!edit}><RotateCcw size={16}/></button>
+        <button type="button" className={styles.circle} onClick={()=>walk.current?.resetLayout()} aria-label="Tüm kişisel düzeni sıfırla" title="Tüm kişisel düzeni sıfırla"><Layers3 size={16}/></button>
         <button type="button" className={styles.circle} onClick={exportLocal} aria-label="Düzeni indir"><Download size={16}/></button>
       </div>}
     </>}
@@ -312,7 +344,7 @@ export function Tour({ mode, manifest, initial }: { mode:Mode; manifest:Manifest
             {units.map((u)=><option key={u} value={u}>{unitName(u)}</option>)}</select></label>
           <div className={styles.roomGrid}>{manifest.rooms.filter((r)=>r.unit===unit).map((r)=><button type="button"
             key={r.id} onClick={()=>choose(r)} aria-pressed={r.id===activeRoom.id}>{r.label}
-            {r.access==="viewpoint-only"&&<small>Bakış noktası</small>}</button>)}</div>
+            {access(r)==="viewpoint-only"&&<small>Bakış noktası</small>}</button>)}</div>
           <p className={styles.helpNote}>Kaynakta geçişi doğrulanmayan balkonlar ayrı bakış noktasıdır.</p>
         </>}
         {panel==="settings"&&<>
@@ -328,7 +360,7 @@ export function Tour({ mode, manifest, initial }: { mode:Mode; manifest:Manifest
           <dt>FPS bakışı</dt><dd>F veya sahneye tıkla. Esc ile imleci bırak. İmleç kilidi desteklenmiyorsa sürükleyerek bak.</dd>
           {mode==="santiye"&&<><dt>Yapıyı incele</dt><dd>Nişangâhı taşıyıcıya getir. E ile kimliği ve paftada doğrulanan kesiti gör.</dd></>}
           {mode==="elektrik"&&<><dt>Hatları incele</dt><dd>L ile daire, pano, linye ve sorti seç. Şematik iz ile 3B eğitim görünümü birbirinden ayrıdır.</dd></>}
-          {mode==="normal"&&<><dt>Kişisel düzen</dt><dd>M ile düzenle. E al/bırak, R döndür, Ctrl+Z geri al. Yalnız bu tarayıcıda saklanır.</dd></>}
+          {mode==="normal"&&<><dt>Kişisel düzen</dt><dd>M ile düzenle. E al/bırak, R döndür, Ctrl+Z geri al, Ctrl+Y yinele. Yalnız bu tarayıcıda saklanır.</dd></>}
         </dl>}
         {panel==="gallery"&&<div className={styles.gallery}>
           {/* eslint-disable-next-line @next/next/no-img-element */}

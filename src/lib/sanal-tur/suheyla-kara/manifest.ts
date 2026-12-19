@@ -14,9 +14,11 @@ export const PHASES = ["slab", "rough", "finish"] as const;
 export type Phase = (typeof PHASES)[number];
 export type Shot = { id: string; label: string; roomId?: string; image: Asset };
 export type RoomLight = { origin: Point3; target: Point3; widthM?: number };
+export type StructuralWitness = { position: Point3; target: Point3; fov: number; cadId: string; rawSoffitM: number; finishSoffitM: number };
 export type RoomOutline = { outer: Point2[]; holes: Point2[][] };
 export type Room = { id: string; unit: string; label: string; spawn: Point3; lookAt: Point3; roomOutline?: RoomOutline[]; viewCamera?: {position: Point3; target: Point3; fov?: number}; access?: "walk" | "viewpoint-only" };
 export type Obstacle = { id: string; footprint: Point2[] };
+export type FurnitureVariant = { roomId: string; avatarRadiusM: number; defaultLabel: string; alternateLabel: string; changes: { id: string; offset: Point3; footprint: Point2[] }[] };
 export type Asset = { file: string; sha256: string; bytes: number };
 export type ElectricalDevice = {
   id: string; label: string; category: Category; sourceStatus: SourceStatus;
@@ -40,10 +42,13 @@ export type Manifest = {
   doorFences?: Obstacle[];
   lightmaps?: Record<string, Asset>;
   roomLighting?: Record<string, RoomLight>;
+  structuralWitnesses?: Record<string, StructuralWitness>;
+  furnitureVariant?: FurnitureVariant;
   horizon?: Asset;
   phaseLayers?: Record<"slab" | "finish", Asset>;
   electricalDetails?: Asset;
   shots?: Shot[];
+  structuralShots?: Shot[];
   obstacles: Obstacle[];
   assets: Record<Exclude<AssetId, "furniture">, Asset> & Partial<Record<"furniture", Asset>>;
   furnitureSectors?: Record<string, Asset>;
@@ -71,7 +76,7 @@ const id = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9][a-z0
 const obj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const sha = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
 const label = (v: unknown) => typeof v === "string" && v.trim().length > 0 && v.length <= 96;
-const number = (v: unknown) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 1000;
+const number = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 1000;
 const point = (v: unknown, size: number) => Array.isArray(v) && v.length === size && v.every(number);
 const p2 = (v: unknown): v is Point2 => point(v, 2);
 const p3 = (v: unknown): v is Point3 => point(v, 3);
@@ -141,6 +146,13 @@ export function parseManifest(input: unknown): Manifest {
       p.holes.every((h) => list(h, 3, 160) && h.every(p2)))) throw Error("Oda haritası geçersiz: " + room.id);
   }
   const ids = safeRooms.map((r) => r.id);
+  if(input.structuralWitnesses!==undefined&&(!obj(input.structuralWitnesses)||Object.keys(input.structuralWitnesses).length>20||
+    !Object.entries(input.structuralWitnesses).every(([rid,v])=>{
+      if(!ids.includes(rid)||!obj(v)||!p3(v.position)||!p3(v.target)||typeof v.fov!=="number"||v.fov<40||v.fov>68||
+        typeof v.cadId!=="string"||!/^[KSP][0-9]{2,5}$/.test(v.cadId)||v.position[1]<1.35||v.position[1]>1.8||v.target[1]<2.0||v.target[1]>3.3||!number(v.rawSoffitM)||!number(v.finishSoffitM)||v.rawSoffitM<2.0||v.rawSoffitM>3.05||v.finishSoffitM>v.rawSoffitM||v.rawSoffitM-v.finishSoffitM>.06) return false;
+      const eye:Point2=[v.position[0],v.position[2]];
+      return Boolean(safeRooms.find(r=>r.id===rid)?.roomOutline?.some(o=>inPolygon(eye,o.outer)&&!o.holes.some(h=>inPolygon(eye,h))));
+    })))throw Error("Kaynak taşıyıcı bakışları geçersiz.");
   if (!unique(ids) || !ids.includes(input.entryRoom)) throw Error("Oda kimliği veya başlangıç noktası geçersiz.");
   if (!list(triangles, 3, 15_000) || !triangles.every((t) => Array.isArray(t) && t.length === 3 &&
       t.every(p2) && Math.abs(orient(t[0], t[1], t[2])) > 1e-7)) throw Error("Yürüyüş ağı eksik.");
@@ -150,6 +162,19 @@ export function parseManifest(input: unknown): Manifest {
     obj(o) && id(o.id) && list(o.footprint, 3, 32) && o.footprint.every(p2) &&
     polygonArea(o.footprint) > 1e-5)) throw Error("Mobilya çarpışma verileri eksik.");
   const safeObstacles = obstacles as Obstacle[];
+  if(input.furnitureVariant!==undefined){
+    const v=input.furnitureVariant;
+    if(!obj(v)||v.roomId!=="d7-balkon"||v.avatarRadiusM!==.19||typeof v.defaultLabel!=="string"||
+      typeof v.alternateLabel!=="string"||v.defaultLabel.length>160||v.alternateLabel.length>160||
+      safeRooms.find(r=>r.id===v.roomId)?.access!=="viewpoint-only"||
+      !list(v.changes,2,2)||!v.changes.every((d)=>{
+        if(!obj(d)||!id(d.id)||!p3(d.offset)||d.offset[1]!==0||Math.hypot(d.offset[0],d.offset[2])<.1||
+          Math.hypot(d.offset[0],d.offset[2])>.55||!list(d.footprint,3,32)||!d.footprint.every(p2))return false;
+        const original=safeObstacles.find(o=>o.id===d.id), offset=d.offset, footprint=d.footprint as Point2[];
+        return !!original&&original.footprint.length===footprint.length&&original.footprint.every(([x,z])=>
+          footprint.some(([nx,nz])=>Math.hypot(nx-x-offset[0],nz-z-offset[2])<.002));
+      })||!unique((v.changes as {id:string}[]).map(o=>o.id))) throw Error("Önerilen iki eşyanın pafta farkı doğrulanamadı.");
+  }
   if (input.doorFences !== undefined && (!list(input.doorFences, 1, 1100) || !input.doorFences.every((o) =>
     obj(o) && id(o.id) && list(o.footprint, 3, 160) && o.footprint.every(p2) && polygonArea(o.footprint) > 1e-5))) {
     throw Error("Kapı geçiş koruması geçersiz.");
@@ -178,8 +203,11 @@ export function parseManifest(input: unknown): Manifest {
   if (input.shots !== undefined && (!list(input.shots, 1, 30) || !input.shots.every((shot) =>
     obj(shot) && id(shot.id) && label(shot.label) && validAsset(shot.image, "gallery-" + shot.id, "webp", 800_000) &&
     (shot.roomId === undefined || (id(shot.roomId) && ids.includes(shot.roomId)))))) throw Error("Galeri paketi geçersiz.");
+  if(input.structuralShots!==undefined&&(!list(input.structuralShots,1,20)||!input.structuralShots.every((shot)=>
+    obj(shot)&&id(shot.id)&&label(shot.label)&&validAsset(shot.image,"structural-"+shot.id,"webp",800_000)&&
+    id(shot.roomId)&&ids.includes(shot.roomId))))throw Error("Taşıyıcı yakın bakışları geçersiz.");
   if (!unique(safeObstacles.map((o) => o.id))) throw Error("Mobilya kimlikleri çakışıyor.");
-  const canStand = walker(safeTriangles, safeObstacles, true);
+  const canStand = walker(safeTriangles, safeObstacles, true, (input.furnitureVariant as FurnitureVariant|undefined)?.avatarRadiusM);
   const blocked = safeRooms.filter((r) => !canStand([r.spawn[0], r.spawn[2]]));
   if (blocked.length) throw Error("Oda başlangıcı yürünebilir alan dışında: " + blocked.map((r) => r.id).join(", "));
   if (!obj(electrical) || !list(electrical.devices, 1, 2500) || !list(electrical.routes, 0, 1000)) {

@@ -1,4 +1,4 @@
-export type KaraAction = "inspect" | "editor" | "electric" | "help" | "undo" | "reset" | "rotate";
+export type KaraAction = "inspect" | "editor" | "electric" | "help" | "undo" | "redo" | "reset" | "rotate";
 
 type ControlsOptions = {
   signal: AbortSignal;
@@ -8,6 +8,7 @@ type ControlsOptions = {
   unavailable: () => void;
   turn: (yawDelta: number, pitchDelta: number) => void;
   action: (action: KaraAction) => void;
+  editing?: () => boolean;
 };
 
 const movement = new Set([
@@ -20,7 +21,7 @@ const actionByKey: Record<string, KaraAction> = {
 const isControl = (e: KeyboardEvent) =>
   e.target instanceof HTMLElement && !!e.target.closest("input,select,textarea,button,[contenteditable='true'],[role='slider'],a");
 
-export function createControls({ signal, canvas, stick, locked, unavailable, turn, action }: ControlsOptions) {
+export function createControls({ signal, canvas, stick, locked, unavailable, turn, action, editing }: ControlsOptions) {
   const pressed = new Set<string>();
   const opts = { signal };
   let paused = false, lockPending = false;
@@ -80,8 +81,8 @@ export function createControls({ signal, canvas, stick, locked, unavailable, tur
     if (e.code === "Escape" && captured()) { release(); return; }
     if (e.repeat || isControl(e)) return;
     // Ctrl+Z is local-only. Do not steal the browser undo from a control or text input.
-    if (!paused && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === "KeyZ") {
-      e.preventDefault(); action("undo"); return;
+    if (!paused&&editing?.()&&(e.ctrlKey||e.metaKey)&&!e.altKey&&(e.code==="KeyZ"||e.code==="KeyY")) {
+      e.preventDefault();action(e.code==="KeyY"||e.shiftKey?"redo":"undo");return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey || paused) return;
     if (e.code === "KeyF" || (e.code === "Enter" && e.target === canvas)) {

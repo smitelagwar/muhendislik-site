@@ -13,10 +13,10 @@ const {
 
 import { createControls, type KaraAction } from "./input";
 import { readBytes } from "./details";
-import { loadLayout, mayPlace, offsetFootprint, saveLayout, type EditPose, type EditSelection } from "./edit";
+import { loadLayout, mayPlace, offsetFootprint, polygonsConflict, saveLayout, type EditPose, type EditSelection } from "./edit";
 import type { MeshStandardMaterial } from "three/src/Three.js";
 
-export type SceneInspection = { id: string; label: string; layer: string; material: string; section?: string };
+export type SceneInspection = { id: string; label: string; layer: string; material: string; section?: string; surface: "finish" | "raw"; rawSoffit?: number };
 
 interface KaraGltfLoader {
   setMeshoptDecoder(decoder: unknown): KaraGltfLoader;
@@ -89,6 +89,8 @@ export async function createWalk(
   const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
   const pendingSectors = new Map<string,Promise<void>>();
   const loadedSectors = new Set<string>();
+  const furnishingRoots=new Set<Object3D>();
+  let furnishingShown=true;
   const initialAssets: {name:string;asset:Asset}[] = ASSETS_BY_MODE[mode].flatMap((name) => {
     const asset = manifest.assets[name]; return asset ? [{name,asset}] : [];
   });
@@ -111,8 +113,13 @@ export async function createWalk(
   let frame = 0;
   let reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const proposal=mode==="normal"?manifest.furnitureVariant:undefined;
+  const doorwayRoom=proposal&&manifest.rooms.find(r=>r.id===proposal.roomId);
+  const proposedObstacles=new Map(proposal?.changes.map(s=>[s.id,s.footprint])??[]);
+  let proposalActive=false, viewpointLock=false;
+  const avatarRadius=proposal?.avatarRadiusM;
   let obstacles: Obstacle[] = mode === "normal" ? manifest.obstacles : [];
-  let canStand = walker(manifest.triangles, obstacles, true);
+  let canStand = walker(manifest.triangles, obstacles, true, avatarRadius);
   const bareStand = walker(manifest.triangles, [], true, 0);
   const fences = manifest.doorFences ?? [];
   const opts = { signal };
@@ -227,6 +234,7 @@ export async function createWalk(
         await applyBakes(layer);
         signal.throwIfAborted();
         scene.add(layer);
+        if(name==="furniture"||name.startsWith("sector-"))furnishingRoots.add(layer);
         if (name === "electrical") phaseScenes.set("rough",layer);
         if (name.startsWith("sector-")) loadedSectors.add(name.slice(7));
       } catch (e) {
@@ -341,7 +349,7 @@ export async function createWalk(
     });
     if(fresh.length){
       const stamps=new InstancedMesh(shadeGeo,shadeMat,fresh.length);stamps.raycast=()=>{};stamps.frustumCulled=false;
-      stamps.renderOrder=-1;scene.add(stamps);
+      stamps.renderOrder=-1;scene.add(stamps);furnishingRoots.add(stamps);stamps.visible=furnishingShown;
       fresh.forEach((item,slot)=>{shadows.set(item.obstacle.id,{mesh:stamps,slot});stamp(item);});
       signal.addEventListener("abort",()=>stamps.dispose(),{once:true});
     }
@@ -350,16 +358,19 @@ export async function createWalk(
   const layout = new Map<string,EditPose>();
   const saved = mode === "normal" ? loadLayout(manifest.revision) : [];
   const parked = new Map(saved.map((p) => [p.id,p]));
-  const history: { id:string; before?: EditPose }[] = [];
+  type EditChange={id:string;before?:EditPose;after?:EditPose};
+  const history:EditChange[][]=[],future:EditChange[][]=[];
   let editOn = false, selected: string | undefined, holding = false, rotation = 0;
   const floorOutline = (item: Editable, pose: EditPose) =>
     offsetFootprint(item.obstacle.footprint,[item.world.x,item.world.z],pose);
   function editedObstacles() {
     obstacles = manifest.obstacles.map((obstacle) => {
       const pose = layout.get(obstacle.id), item = catalogue.get(obstacle.id);
-      return pose && item ? {id:obstacle.id,footprint:floorOutline(item,pose)} : obstacle;
+      if(pose&&item)return {id:obstacle.id,footprint:floorOutline(item,pose)};
+      const proposed=proposalActive?proposedObstacles.get(obstacle.id):undefined;
+      return proposed?{id:obstacle.id,footprint:proposed}:obstacle;
     });
-    canStand = walker(manifest.triangles, obstacles, true);
+    canStand = walker(manifest.triangles, obstacles, true, avatarRadius);
   }
   function transform(item: Editable, next?: EditPose) {
     const world = new Vector3(next?.x ?? item.world.x,item.world.y,next?.z ?? item.world.z);
@@ -368,6 +379,28 @@ export async function createWalk(
     if (next?.rotation) item.object.quaternion.premultiply(new Quaternion().setFromAxisAngle(worldUp,next.rotation));
     item.object.updateMatrixWorld(true);
     stamp(item,next);
+  }
+  function avatarIsOnBalcony(){
+    return doorwayRoom?.roomOutline?.some(a=>inPolygon(feet,a.outer)&&!a.holes.some(h=>inPolygon(feet,h)))??false;
+  }
+  function setLayoutVariant(enabled:boolean){
+    if(!proposal||editOn||enabled===proposalActive)return false;
+    if(proposal.changes.some(v=>!catalogue.has(v.id)||layout.has(v.id)||parked.has(v.id))) {
+      events.hint("Öneri bu iki berjerin kişisel düzenini geçersiz kılmaz. Önce kaynak konumunu geri getir.");return false;
+    }
+    if(!enabled&&avatarIsOnBalcony()){events.hint("Pafta düzenine dönmeden önce salona geri geç.");return false;}
+    proposalActive=enabled;editedObstacles();
+    if(!canStand(feet)){
+      proposalActive=!enabled;editedObstacles();events.hint("Önce eşyaların değişeceği bölümden uzaklaş.");return false;
+    }
+    for(const v of proposal.changes){
+      const item=catalogue.get(v.id)!;
+      transform(item,enabled?{id:v.id,x:item.world.x+v.offset[0],z:item.world.z+v.offset[2],rotation:0}:undefined);
+    }
+    if(enabled&&avatarIsOnBalcony())viewpointLock=false;
+    canvas.dataset.karaViewOnly=String(viewpointLock);
+    invalidated=true;forceUntil=performance.now()+550;
+    return true;
   }
   function stamp(item: Editable, next?: EditPose) {
     const info=shadows.get(item.obstacle.id);
@@ -399,7 +432,7 @@ export async function createWalk(
       else layout.delete(pose.id);
       editedObstacles(); return false;
     }
-    if (record) history.push({id:pose.id,before:previous});
+    if(record){history.push([{id:pose.id,before:previous,after:pose}]);future.length=0;}
     parked.delete(pose.id);
     transform(item,pose);
     updateLocal();
@@ -416,7 +449,7 @@ export async function createWalk(
       try {
         signal.throwIfAborted();
         inspectLayer(layer);
-        scene.add(layer); scene.updateMatrixWorld(true); registerItems(layer);
+        scene.add(layer); furnishingRoots.add(layer); layer.visible=furnishingShown; scene.updateMatrixWorld(true); registerItems(layer);
         loadedSectors.add(unit);
         for (const item of parked.values()) if (catalogue.has(item.id) && !layout.has(item.id)) saveEdit(item,false);
         invalidated = true; forceUntil = performance.now()+400;
@@ -455,19 +488,49 @@ export async function createWalk(
     const item = selected ? catalogue.get(selected) : undefined;
     events.selection(item && selected ? {id:selected,label:item.label,grabbing:holding} : null,tip);
   }
-  function undo() {
-    const step = history.pop();
-    if (!step) { notifySelection("Geri alınacak hareket yok."); return false; }
-    const changed = layout.get(step.id), item = catalogue.get(step.id);
-    if (!item) return false;
-    if (step.before) layout.set(step.id,step.before); else layout.delete(step.id);
-    editedObstacles();
-    if (!canStand(feet)) {
-      if (changed) layout.set(step.id,changed); else layout.delete(step.id);
-      editedObstacles(); history.push(step); notifySelection("Önce eşyanın bırakılacağı yerden uzaklaş."); return false;
+  function applyEditHistory(batch:EditChange[],reverse:boolean) {
+    const oldLayout=new Map(layout),oldParked=new Map(parked);
+    for(const {id,before,after} of batch){
+      const next=reverse?before:after;layout.delete(id);parked.delete(id);
+      if(next)(catalogue.has(id)?layout:parked).set(id,next);
     }
-    transform(item,step.before); updateLocal();
-    holding = false; notifySelection("Son hareket geri alındı."); return true;
+    editedObstacles();
+    if(!canStand(feet)){
+      layout.clear();parked.clear();for(const [id,p] of oldLayout)layout.set(id,p);for(const [id,p] of oldParked)parked.set(id,p);
+      editedObstacles();notifySelection("Önce eşyaların geri döneceği alandan uzaklaş.");return false;
+    }
+    for(const {id} of batch){const item=catalogue.get(id);if(item)transform(item,layout.get(id));}
+    holding=false;updateLocal();return true;
+  }
+  function undo() {
+    const batch=history.at(-1);
+    if(!batch){notifySelection("Geri alınacak hareket yok.");return false;}
+    if(!applyEditHistory(batch,true))return false;
+    history.pop();future.push(batch);notifySelection("Son hareket geri alındı.");return true;
+  }
+  function redo() {
+    const batch=future.at(-1);
+    if(!batch){notifySelection("Yinelenecek hareket yok.");return false;}
+    if(!applyEditHistory(batch,false))return false;
+    future.pop();history.push(batch);notifySelection("Hareket yeniden uygulandı.");return true;
+  }
+  function resetItem(){
+    const item=selected&&catalogue.get(selected);
+    const before=selected&&layout.get(selected);
+    if(!editOn||!item||!before){notifySelection("Seçili eşya pafta konumunda.");return false;}
+    if([...layout].some(([id])=>id!==item.obstacle.id&&obstacles.some(o=>o.id===id&&polygonsConflict(o.footprint,item.obstacle.footprint)))){
+      notifySelection("Önce pafta konumunu kapatan, taşıdığın diğer eşyayı kaldır.");return false;
+    }
+    const batch:EditChange[]=[{id:item.obstacle.id,before}];
+    if(!applyEditHistory(batch,false))return false;
+    history.push(batch);future.length=0;notifySelection("Eşya pafta konumuna döndü.");return true;
+  }
+  function resetLayout(){
+    if(!editOn)return false;
+    const batch:EditChange[]=[...layout,...parked].map(([id,before])=>({id,before}));
+    if(!batch.length){notifySelection("Pafta yerleşimi zaten açık.");return false;}
+    if(!applyEditHistory(batch,false))return false;
+    history.push(batch);future.length=0;notifySelection("Kişisel yerleşim sıfırlandı. Geri alabilirsin.");return true;
   }
   function lookAt(point: Point3) {
     aim.fromArray(point).sub(eye.position);
@@ -475,7 +538,7 @@ export async function createWalk(
     targetPitch = clamp(Math.atan2(aim.y,Math.hypot(aim.x,aim.z)), -1.36, 1.36);
     invalidated = true;
   }
-  function describe(pixel?: InstanceType<typeof Vector2>) {
+  function describe(pixel?: InstanceType<typeof Vector2>):SceneInspection|null {
     ray.setFromCamera(pixel??center,eye);
     const hits = ray.intersectObjects(scene.children,true);
     for (const hit of hits) {
@@ -493,7 +556,11 @@ export async function createWalk(
           const label = typeof d.karaLabel === "string" ? d.karaLabel : fallback[d.karaLayer];
           const section = typeof d.karaWidthM === "number" && typeof d.karaDepthM === "number" ?
             Math.round(d.karaWidthM * 100) + " × " + Math.round(d.karaDepthM * 100) + " cm" : undefined;
-          return {id,label,layer:d.karaLayer,material:d.karaLayer==="masonry"?"Dolgu / kagir":"Betonarme",section};
+          if(mode==="normal"&&d.karaRole!=="structure-finish")return null;
+          const surface=d.karaRole==="structure-finish"?"finish":"raw";
+          const material=d.karaLayer==="masonry"?"Dolgu / kâgir":surface==="finish"?"Sıvalı betonarme yüzey":"Betonarme";
+          const rawSoffit=typeof d.karaRawSoffitM==="number"&&Number.isFinite(d.karaRawSoffitM)?d.karaRawSoffitM:undefined;
+          return {id,label,layer:d.karaLayer,material,section,surface,rawSoffit};
         }
         node = node.parent;
       }
@@ -536,13 +603,14 @@ export async function createWalk(
     const b=canvas.getBoundingClientRect();
     if(b.width&&b.height)pickStructure(new Vector2(2*(e.clientX-b.left)/b.width-1,1-2*(e.clientY-b.top)/b.height));
   },opts);
-  const controls = createControls({ signal, canvas, stick, locked:events.locked, unavailable:events.lockUnavailable,
+  const controls = createControls({ signal, canvas, stick, editing:()=>editOn, locked:events.locked, unavailable:events.lockUnavailable,
     turn(dy,dp) { targetYaw = (targetYaw + dy) % TAU; targetPitch = clamp(targetPitch + dp,-1.36,1.36); },
     action(key) {
       if(key==="rotate"&&editOn&&holding){rotation=(rotation+Math.PI/6)%TAU;notifySelection("Yerleşim açısı 30° döndü.");return;}
       if (key === "undo" && editOn) { undo(); return; }
+      if (key === "redo" && editOn) { redo(); return; }
       if (key === "inspect" && editOn) { editAction(); return; }
-      if (key === "inspect" && mode === "santiye") { const item=pickStructure(); if(!item) events.hint("Nişangâhı yakındaki kiriş, perde veya duvara getir."); return; }
+      if (key === "inspect" && (mode === "santiye" || mode === "normal" && manifest.structuralWitnesses)) { const item=pickStructure(); if(!item) events.hint("Nişangâhı yakındaki kiriş, perde veya duvara getir."); return; }
       events.action(key);
     },
   });
@@ -554,6 +622,8 @@ export async function createWalk(
     const exactCamera = proposed && canStand([proposed[0],proposed[2]]) && proposed[1] >= .95 && proposed[1] <= 2.2 ? proposed : undefined;
     const next: Point2 = exactCamera ? [exactCamera[0],exactCamera[2]] : [room.spawn[0], room.spawn[2]];
     if (!canStand(next)) return false;
+    viewpointLock=mode==="normal"&&room.access==="viewpoint-only"&&!(proposalActive&&room.id===proposal?.roomId);
+    canvas.dataset.karaViewOnly=String(viewpointLock);
     const dx = next[0] - feet[0], dz = next[1] - feet[1];
     const distance = Math.hypot(dx, dz);
     const straight = animate && !reduceMotion && distance > .15 && distance < 2.2 &&
@@ -571,6 +641,8 @@ export async function createWalk(
     targetPitch = Math.atan2(aim.y, Math.hypot(aim.x, aim.z));
     if (!transition) { yaw = targetYaw; pitch = targetPitch; }
     invalidated = true;
+    // A room picker can run inside the UI reporting throttle window. Force its next real frame and marker.
+    nextReport=0;forceUntil=Math.max(forceUntil,performance.now()+480);
     controls.reset();
     return true;
   }
@@ -619,7 +691,7 @@ export async function createWalk(
       const {side,ahead,rotation:swing,sprint} = controls.move();
       if (swing && (!editOn || !holding)) targetYaw += swing * dt * 1.4;
       if (swing && editOn && holding) rotation = (rotation + swing * dt) % TAU;
-      if (side || ahead) {
+      if (!viewpointLock && (side || ahead)) {
         const distance = 1.60 * speed * (sprint ? 1.55 : 1) * dt / Math.max(1, Math.hypot(side, ahead));
         const c = Math.cos(yaw), s = Math.sin(yaw);
         const next = walkStep(feet, (side * c - ahead * s) * distance, (-side * s - ahead * c) * distance, canStand);
@@ -756,9 +828,22 @@ export async function createWalk(
   return {
     go,
     ensureSector,
+    setLayoutVariant,
+    setFurnishingVisible(show:boolean) {
+      if(mode!=="normal"||editOn)return false;
+      furnishingShown=show;for(const node of furnishingRoots)node.visible=show;
+      canvas.dataset.karaFurnishing=String(show);invalidated=true;forceUntil=performance.now()+400;return true;
+    },
     capture: controls.enter,
     release: controls.release,
-    inspectStructure: () => mode==="santiye" ? pickStructure() : null,
+    showStructuralWitness(room:Room){
+      const w=manifest.structuralWitnesses?.[room.id];
+      if(!w||!canStand([w.position[0],w.position[2]]))return false;
+      const soffit = mode==="normal"?w.finishSoffitM:w.rawSoffitM;
+      const target:Point3=[w.target[0],soffit-.001,w.target[2]];
+      return go({...room,viewCamera:{position:w.position,target,fov:w.fov}},false);
+    },
+    inspectStructure: () => mode==="santiye" || mode==="normal" && manifest.structuralWitnesses ? pickStructure() : null,
     pause(next: boolean) { paused = next; controls.pause(paused); },
     toggleNight() { night = !night; invalidated = true; return night; },
     setEditing(next: boolean) { editOn = next && mode === "normal"; holding = false; selected = undefined; notifySelection(); },
@@ -770,7 +855,7 @@ export async function createWalk(
       notifySelection("Kılavuzu uygun zemine getir ve E ile bırak.");return true;
     },
     rotateItem() { if (holding) { rotation = (rotation + Math.PI / 6) % TAU; notifySelection("Yerleşim açısı 30° döndü."); } },
-    undo,
+    undo,redo,resetItem,resetLayout,
     exportLayout() { return { project:manifest.projectId,revision:manifest.revision,items:[...parked.values(),...layout.values()] }; },
     focusDevice(device: ElectricalDevice, authored?: {camera:Point3;target:Point3;kind:"device"|"room-only"}) {
       if (!device.render3D || authored?.kind === "room-only" || (device.phases && !device.phases.includes(phase))) {

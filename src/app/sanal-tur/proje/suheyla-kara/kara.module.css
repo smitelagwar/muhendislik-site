@@ -485,3 +485,5 @@
 
 .itemSelect { max-width: 170px; min-height: 30px; border:1px solid var(--game-border); color:#fff; background:#202620; border-radius:5px; font-size:11px; display:block; margin-top:4px; }
 .siteTool { display:flex; gap:6px; flex-wrap:wrap; max-width:min(400px,70vw); }
+
+.viewOnlyNotice{position:absolute;z-index:5;left:50%;bottom:7.2rem;transform:translateX(-50%);width:max-content;max-width:86vw;margin:0;background:#142019e8;color:#eff9e7;padding:.65rem .9rem;border:1px solid #60724a;border-radius:.6rem;font-size:.78rem;text-align:center;pointer-events:none}

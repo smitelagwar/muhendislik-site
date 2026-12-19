@@ -151,6 +151,15 @@ test("local editable furniture can be rotated, placed and undone without server 
   await expect(page.getByText("Son hareket geri alındı.",{exact:true})).toBeVisible();
   const undone=await page.evaluate((rev)=>JSON.parse(localStorage.getItem("sanal-tur.suheyla-kara.layout."+rev)??"[]"),manifest.revision);
   expect(undone).toEqual([]);
+  await page.getByRole("button",{name:"Son hareketi yinele"}).click();
+  const afterRedo=await page.evaluate((rev)=>JSON.parse(localStorage.getItem("sanal-tur.suheyla-kara.layout."+rev)??"[]"),manifest.revision);
+  expect(afterRedo).toEqual(saved);
+  await page.getByRole("button",{name:"Eşyayı pafta konumuna döndür"}).click();
+  await expect(page.getByText("Eşya pafta konumuna döndü.",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Son hareketi geri al"}).click();
+  await page.getByRole("button",{name:"Tüm kişisel düzeni sıfırla"}).click();
+  const afterReset=await page.evaluate((rev)=>localStorage.getItem("sanal-tur.suheyla-kara.layout."+rev),manifest.revision);
+  expect(afterReset).toBeNull();
   expect(seen.filter((x)=>x.includes("/api/sanal-tur"))).toEqual([]);
 });
 test("the actual structural viewport identifies a real beam and its CAD section", async ({page,request}, info) => {
