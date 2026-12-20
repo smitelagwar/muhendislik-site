@@ -1,0 +1,3 @@
+.tours.tours{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:920px){.tours.tours{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.tours.tours{grid-template-columns:1fr}}

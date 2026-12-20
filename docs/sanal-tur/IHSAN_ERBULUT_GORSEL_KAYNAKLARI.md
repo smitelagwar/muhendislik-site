@@ -1,0 +1,7 @@
+# İhsan Erbulut · Görselleştirme kaynakları
+
+İkinci katın dış manzarası parsel fotoğrafı, harita ya da Yozgat’ın ölçülmüş silueti değildir. Normal, şantiye ve elektrik sahnelerinde yön duygusu vermek için aynı 360° temsili çevre gösterilir. Kamera yönleri proje geometrisinden gelir; fondaki arazinin yönü proje verisi değildir.
+
+- Görsel: **Hilly Terrain 01**, Sergej Majboroda, [Poly Haven](https://polyhaven.com/a/hilly_terrain_01), [CC0 1.0](https://polyhaven.com/license). Kaynak: [8K ton eşlemeli JPEG](https://dl.polyhaven.org/file/ph-assets/HDRIs/extra/Tonemapped%20JPG/hilly_terrain_01.jpg). Resmî metadata MD5: `158fd6ff4c52f32c5f1ba63a5527aade`. Dağıtılan görünümde çözünürlük küçültüldü, doygunluk ve azimut ayarlandı, eksi yükselişler ikinci kat göz hizasına göre yeniden örneklendi. Ekleme ve değişiklikler kaynak fotoğrafçının projeyi onayladığı anlamına gelmez. Blender’da yalnız doğrudan kamera ışınını etkiler.
+- Mutfak dolaplarının yeni kulpları bu proje için modellenmiş temsili donanımdır. Ankraj, kapak ve tezgâh sınırları değiştirilmedi; marka/ürün veya montaj projesi iddiası değildir.
+- Bitmiş kabuğun tarayıcıdaki ortam gölgesi, duvar/döşeme/kiriş/kasa gibi sabit geometriye karşı hesaplanır. Taşınabilen mobilyalar, mobilyayı saklayınca veya taşıyınca zeminde kalıcı izi kalmaması için bu hesaba katılmaz. Bu bir görselleştirme iyileştirmesidir; günışığı, aydınlık düzeyi veya enerji tüketimi analizi değildir.

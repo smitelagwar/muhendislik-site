@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, ArrowUpRight, Box, HardHat, Zap } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Box, HardHat, Layers3, Zap } from "lucide-react";
 import { notFound } from "next/navigation";
 import { getErbulutManifest } from "@/lib/sanal-tur/ihsan-erbulut/server";
 import { assetUrl, routeFor, titleByMode } from "@/lib/sanal-tur/ihsan-erbulut/manifest";
+import local from "./landing.module.css";
 import styles from "../suheyla-kara/kara.module.css";
 
 export const metadata: Metadata = {
@@ -34,15 +35,19 @@ export default async function Page() {
           <p>2. Normal Kat</p>
         </div>
       </div>
-      <div className={styles.tourCards} aria-label="Tur türleri">
+      <div className={styles.tourCards+" "+local.tours} aria-label="Tur türleri">
         {tours.map(({ mode, note, Icon }, index) => (
           <Link prefetch={false} href={routeFor(mode)} className={styles.tourCard} key={mode}>
             <span><Icon size={18} /> 0{index + 1}<ArrowUpRight className={styles.cardArrow} size={17} /></span>
             <strong>{titleByMode[mode]}</strong><span>{note}</span>
           </Link>
         ))}
+        <Link prefetch={false} href="/sanal-tur/proje/ihsan-erbulut/tasiyici" className={styles.tourCard}>
+          <span><Layers3 size={18} /> 04<ArrowUpRight className={styles.cardArrow} size={17}/></span>
+          <strong>Taşıyıcı inceleme</strong><span>Kiriş, kolon ve perde kesitlerini planda incele</span>
+        </Link>
       </div>
-      <details className={styles.projectNote}><summary>Model ve pafta notları</summary><p>+5,80 m kotundaki ikinci kat modellenmiştir: D11–D14 ve ortak hol. Kirişlerin döşeme altına göre sarkması 35 cm’dir. P217 ve P220 perde sınırlarında iki pafta yaklaşık 10 cm ayrıldığı için statik kontur kullanılmıştır. D14 banyo kapısının sembolü, açıklığın bölme duvarına oturması için 20 cm hizalanmıştır.</p><p>Mobilya ve yüzey seçimleri görselleştirme önerisidir. Elektrik turundaki şematik gösterim uygulama projesi değildir. Dört yatak odasında paftadaki priz, TV ve veri çıkışları gardırop arkasına denk gelir; bu 12 nokta taşınmadan gösterilmiştir. Dış görünüm temsildir; parsel fotoğrafı değildir.</p></details>
+      <details className={styles.projectNote}><summary>Model ve pafta notları</summary><p>+5,80 m kotundaki ikinci kat modellenmiştir: D11–D14 ve ortak hol. Kirişlerin döşeme altına göre sarkması 35 cm’dir. P217 ve P220 perde sınırlarında iki pafta yaklaşık 10 cm ayrıldığı için statik kontur kullanılmıştır. D14 banyo kapısının sembolü, açıklığın bölme duvarına oturması için 20 cm hizalanmıştır.</p><p>Mobilya ve yüzey seçimleri görselleştirme önerisidir. Elektrik turundaki şematik gösterim uygulama projesi değildir. Dört yatak odasındaki 12 priz, TV ve veri çıkışı dolap arkasında kalır. Bazı diğer prizlerin önü de tefrişle tamamen veya kısmen örtülür. Pafta konumları değiştirilmemiştir; ayrıntılar elektrik turundaki eleman kartlarındadır.</p><p>Dış görünüm temsildir; parsel fotoğrafı değildir. Çevre görseli: <a href="https://polyhaven.com/a/hilly_terrain_01" rel="noreferrer">Hilly Terrain 01, Sergej Majboroda (CC0)</a>.</p></details>
     </main>
   );
 }

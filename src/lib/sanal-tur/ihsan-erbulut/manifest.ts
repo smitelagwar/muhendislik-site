@@ -26,12 +26,14 @@ export type ElectricalDevice = {
   heightNote?: string; notes?: string[]; phases?: Phase[];
 };
 export type ElectricalRoute = {
-  id: string; category: Category; sourceStatus: "temsili" | "teyit-bekliyor"; points: Point2[];
+  id: string; category: Category; sourceStatus: SourceStatus; points: Point2[];
 };
 export type Manifest = {
   schemaVersion: 1;
   projectId: typeof PROJECT_ID;
   revision: string;
+  /** Can be shared only across builds with identical measured anchors, placement obstacles, doors and nav geometry. */
+  layoutRevision?: string;
   floorId: typeof FLOOR_ID;
   coordinates: "gltf-x-y-z-m";
   cover: { file: string; sha256: string; bytes: number };
@@ -117,6 +119,7 @@ export function parseManifest(input: unknown): Manifest {
   if (!obj(input) || input.schemaVersion !== 1 || input.projectId !== PROJECT_ID ||
       input.floorId !== FLOOR_ID || !id(input.revision) ||
       input.coordinates !== "gltf-x-y-z-m" || !id(input.entryRoom)) throw Error("Proje kimliği doğrulanamadı.");
+  if (input.layoutRevision !== undefined && !id(input.layoutRevision)) throw Error("Yerleşim sürümü doğrulanamadı.");
   if (!validAsset(input.cover, "cover", "webp", 1_000_000)) throw Error("Kapak eksik.");
   const assets = input.assets;
   if (!obj(assets) || Object.keys(assets).some((a) => !REQUIRED_ASSETS.includes(a as AssetId)) ||
@@ -221,7 +224,7 @@ export function parseManifest(input: unknown): Manifest {
     throw Error("Bilinmeyen elektrik elemanı.");
   }
   if (!electrical.routes.every((r) => obj(r) && id(r.id) && category(r.category) &&
-      (r.sourceStatus === "temsili" || r.sourceStatus === "teyit-bekliyor") &&
+      source(r.sourceStatus) &&
       list(r.points, 2, 1000) && r.points.every(p2))) throw Error("Elektrik şeması eksik veya yanıltıcı.");
   if (!unique((electrical.devices as ElectricalDevice[]).map((d) => d.id)) ||
       !unique((electrical.routes as ElectricalRoute[]).map((r) => r.id))) throw Error("Elektrik kimlikleri çakışıyor.");

@@ -1,0 +1,7 @@
+/* Allow the controls row to follow a wrapped title, larger text or a notched phone.
+   The outer style is project-specific; Selvi/Kara layouts do not change. */
+@media (max-width:750px) {
+  .underHeader.underHeader {top:max(113px,var(--erbulut-header-bottom,113px));}
+}
+.boilerNote.boilerNote {max-width:min(520px,calc(100% - 28px));line-height:1.35;}
+@media(max-width:750px){.boilerNote.boilerNote{bottom:calc(143px + env(safe-area-inset-bottom));font-size:11px;}}

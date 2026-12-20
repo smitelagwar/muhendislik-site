@@ -118,6 +118,7 @@ export async function createStructurePlan(canvas:HTMLCanvasElement, manifest:Man
   const extent=new Box3().setFromObject(model);
   if(extent.isEmpty()){cleanup();throw Error("Taşıyıcı model boş.");}
   function retarget(unit:string,view:View){
+    if(unit!==focusedUnit)clear();
     focusedUnit=unit;currentView=view;
     const b=new Box3();
     if(unit)for(const r of manifest.rooms)if(r.unit===unit)for(const o of r.roomOutline??[])for(const [x,z] of o.outer){
@@ -139,6 +140,16 @@ export async function createStructurePlan(canvas:HTMLCanvasElement, manifest:Man
   function clear(){
     selection=undefined;mark.visible=false;selected(null);request();
   }
+  function reveal(item:ModelItem, point:InstanceType<typeof Vector3>){
+    selection=item;
+    mark.geometry.dispose();
+    const outline=new EdgesGeometry(item.mesh.geometry,20);
+    mark.geometry=outline;mark.matrix.copy(item.mesh.matrixWorld);mark.matrixWorldNeedsUpdate=true;mark.visible=true;
+    const p=item.parent.userData, bb=new Box3().setFromObject(item.parent);
+    selected({id:typeof p.karaId==="string"?p.karaId:undefined,title:typeof p.karaLabel==="string"?p.karaLabel:layerLabels[item.type],type:item.type,
+      x:point.x,y:point.y,z:point.z,minY:bb.min.y,widthM:dimension(p.karaWidthM),depthM:dimension(p.karaDepthM)});
+    request();
+  }
   controls.addEventListener("change",request);
   const ray=new Raycaster(),ndc=new Vector2();
   const at=new Vector2();
@@ -152,17 +163,20 @@ export async function createStructurePlan(canvas:HTMLCanvasElement, manifest:Man
     const hit=ray.intersectObjects(meshes,false)[0];
     const item=hit?entries.find(o=>o.mesh===hit.object):undefined;
     if(!hit||!item){clear();return;}
-    selection=item;
-    mark.geometry.dispose();
-    const outline=new EdgesGeometry(item.mesh.geometry,20);
-    mark.geometry=outline;mark.matrix.copy(item.mesh.matrixWorld);mark.matrixWorldNeedsUpdate=true;mark.visible=true;
-    const p=item.parent.userData, bb=new Box3().setFromObject(item.parent);
-    selected({id:typeof p.karaId==="string"?p.karaId:undefined,title:typeof p.karaLabel==="string"?p.karaLabel:layerLabels[item.type],type:item.type,
-      x:hit.point.x,y:hit.point.y,z:hit.point.z,minY:bb.min.y,widthM:dimension(p.karaWidthM),depthM:dimension(p.karaDepthM)});
-    request();
+    reveal(item,hit.point);
   },{signal});
   observer.observe(canvas);retarget("",currentView);request();
   return {
+    ids:()=>Array.from(new Set(entries.filter(e=>["beam","column","shear-wall"].includes(e.type)&&/^[KSP][0-9]+$/.test(e.parent.userData.karaId)).map(e=>e.parent.userData.karaId as string))).sort((a,b)=>a.localeCompare(b,"tr",{numeric:true})),
+    byId:(id:string)=>{
+      const item=entries.find(e=>e.parent.userData.karaId===id);
+      if(!item||!shown.has(item.type)){clear();return false;}
+      const center=new Box3().setFromObject(item.mesh).getCenter(new Vector3());
+      const delta=camera.position.clone().sub(controls.target);
+      controls.target.copy(center);camera.position.copy(center).add(delta);
+      size=Math.max(3.8,Math.min(size,8));camera.zoom=1;controls.update();layout();reveal(item,center);return true;
+    },
+    idLayer:(id:string)=>entries.find(e=>e.parent.userData.karaId===id)?.type,
     view:(view:View)=>retarget(focusedUnit,view),
     unit:(unit:string)=>retarget(unit,currentView),
     reset:()=>{clear();retarget("","iso");},
