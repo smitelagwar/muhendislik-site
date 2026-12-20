@@ -268,6 +268,18 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: "/selvi-cephe/manifest.json",
+        headers: [{ key: "Cache-Control", value: "public, max-age=0, must-revalidate" }],
+      },
+      {
+        source: "/selvi-cephe/kapak.webp",
+        headers: [{ key: "Cache-Control", value: "public, max-age=0, must-revalidate" }],
+      },
+      {
+        source: "/selvi-cephe/:asset([a-z]+-[a-f0-9]{14})\\.(glb|hdr)",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+      {
         source: "/suheyla-kara/manifest.json",
         headers: [{ key: "Cache-Control", value: "public, max-age=0, must-revalidate" }],
       },

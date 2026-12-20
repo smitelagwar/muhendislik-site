@@ -1,8 +1,19 @@
-# Mustafa Selvi / bitmiş dış cephe
-Bu ayrı inceleme sahnesi tüm binayı gösterir: bodrum (üstü toprakta), sokak kotunda üç dükkân ve bağımsız konut girişi; üzerinde her biri altı daireli üç kat ve kırma çatı. Mevcut normal, şantiye ve elektrik kat turlarının yerine geçmez.
+# Mustafa Selvi · Bitmiş dış cephe
 
-**Görünüm:** `/sanal-tur/proje/mustafa-selvi/dis-cephe`. Sanal Tur > Projeler kartından veya doğrudan URL'den açılır. Dört cephe, çatı, dükkân, pencere ve konut girişi hazır bakışlarına ek olarak serbest yörünge vardır. Fare veya parmakla döndürme, tekerlek veya iki parmakla yaklaşma, çift tıklayarak detay seçme, ok tuşları, +/−, Home, farklı gün ışığı, tam ekran ve klavye erişimli model bilgisi. Sabit kamerada GPU boşta bırakılır. FPS ancak çizim yapılırken ölçülür.
+[Projeyi aç](https://muhendislik-site.vercel.app/sanal-tur/proje/mustafa-selvi/dis-cephe). Sahne tüm binayı kapsar: zeminde üç dükkân ve ayrı konut girişi, üstte altışar daireli üç konut katı ve kırma çatı. İç mekân turları bundan bağımsızdır.
 
-**Proje ile görsel kararların sınırı:** Pencere/balkon ve zemin kat yerleşimi, çatı kırıkları ve bacalar mimari paftadan; 50 modülün konumu elektrik paftasından alınmıştır. İki panelin izdüşümü mimari bacaya çok az girer. Asıl konumlar değiştirilmemiştir. Pembe son kat, içten görünen perde ve mobilya izleri, teşhir detayları, gün ışığı ve uzak zemin tasarım tercihidir. Isıl performans/uygulama onayı değildir. Gökyüzü [Kloppenheim 06 Pure Sky](https://polyhaven.com/a/kloppenheim_06_puresky), CC0. Ham CAD, özel kaynak notları ve Blender dosyası public dizinde tutulmaz.
+## Gezinti
+Dokuz hazır görüş: genel, dört cephe, çatı, vitrin, pencere ve bina girişi. Kamerayı çevirmek için sürükleyin; tekerlek veya iki parmakla yaklaşın. Klavyeyle sahneye odaklanıp okları ve +/− tuşlarını kullanın; Home genel görünüme döner. Seçili hazır bakışın adresi paylaşılabilir. Hazır bakışlar arasında geçerken kamera binanın dışından döner. Sahne gizlendiğinde veya görüntü kartı bağlamı geçici olarak kaybolduğunda kontrollerin görünmez bir modelde işlem yapmaması gerekir.
 
-**Teslim denetimi:** `node scripts/check-selvi-facade.mjs`. Web paketinde renk/normal/yüzey haritaları ile ayrı UV'deki gerçek sahneye göre hesaplanmış temas gölgesi gömülüdür. Test kaynak taşıma, 9 bakış, 4 dosyalık izin verilen liste ve her GLB dokusunun gerçek bir resme bağlı olmasını denetler. Yeni dışa aktarımlarda yalnızca dosyanın varlığını değil, modelin normal tarayıcıda çizilmesini de doğrulayın.
+## Rapordan duvar kesitini okumak
+Model bilgisi > Duvarın yalıtım kesiti. İki duvar tipi karşılaştırılabilir: DH-1 tuğla, DH-2 betonarme. Katman genişlikleri rapordaki kalınlıklarla orantılıdır. Isı yalıtım raporu her iki tip için 13 cm XPS verir. Mimari kesitte 20 cm nominal tuğla, raporda 19 cm görülür. Bu tarif balkonun bütün yüzlerine genellenmez; sahada uygulanmışlığın veya ısıl performansın kanıtı değildir.
+
+## Kaynak ve görsel tercih
+Konut/dükkân ayrımı, doğramalar, çatı kırıkları, bacalar ve balkon dönüşleri mimari paftadan; GES modülleri elektrik planından türetilmiştir. İki panelin mimari bacayla küçük izdüşüm çakışması belgelerde de vardır: model iki kaydı korur. Pembe yüzey tonu, perde/teşhir malzemeleri, çevre zemini, ışık ve küçük donanım ayrıntıları temsildir. Vitrinler gerçek bir işletmeyi tasvir etmez. Işık kaynağı olarak kullanılan [Poly Haven gökyüzü](https://polyhaven.com/a/kloppenheim_06_puresky) CC0'dır; parselin fotoğrafı değildir.
+
+## Sürüm kabulü
+- `node scripts/check-selvi-facade.mjs`: dokuz bakış, izinli dört varlık, gerçek gömülü görüntüler, geçerli materyal ve AO örnekleyicileri, GLB bütünlüğü.
+- `node scripts/check-selvi-exterior-camera.mjs`: kamera uçları kadar karşılıklı geçişin ara noktaları ve gezinme sınırları.
+- `node scripts/probe-selvi-exterior.cjs <sunucu> <geçici-çıktı-klasörü>`: gerçek tarayıcıda dokunmadan seçili bakışın korunması, ışık/kamera ve kaynak kaybından dönüş.
+- Geometride 12 kısa L-balkon yan dönüşünün alçak duvar ve korkuluk olarak okunması, yağmur oluğunun üstten açık olması, giriş rampası dikmelerinin ve kaldırım bordürünün zemine basması tekrar denetlenir. Eski turların girdileri değiştirilmez.
+- Yalnızca kullanıma hazır türetilmiş GLB, HDR, kapak görseli ve gezinme bilgisi yayımlanır. Özel CAD, Blender ve kaynak raporları public dizine konmaz.

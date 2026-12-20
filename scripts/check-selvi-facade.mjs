@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {checkOcclusion} from './check-selvi-facade-ao.mjs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +13,7 @@ const b=read(manifest.model);assert.equal(b.toString('ascii',0,4),'glTF');assert
 assert.ok(!g.cameras?.length);assert.ok(g.nodes.every(n=>!n.extras));assert.ok(g.images.every(i=>i.bufferView>=0&&!i.uri));assert.ok(g.meshes.length>=80);
 for(const v of g.bufferViews){if(v.buffer===0)assert.ok((v.byteOffset??0)+v.byteLength<=g.buffers[0].byteLength);}
 for(const t of g.textures){const source=t.source??t.extensions?.EXT_texture_webp?.source;assert.ok(Number.isInteger(source)&&g.images[source],'Referenced texture missing in GLB');}
-const occluded=g.materials.filter(m=>m.occlusionTexture);assert.ok(occluded.length>=9);assert.ok(occluded.every(m=>m.occlusionTexture.texCoord>=1));
+const occluded=g.materials.filter(m=>m.occlusionTexture);assert.ok(occluded.length>=22);checkOcclusion(b,g);
 assert.ok(g.materials.some(m=>m.name.includes('pv')));assert.ok(g.materials.some(m=>m.name.includes('pink')));assert.ok(g.materials.some(m=>m.name.includes('Perde')));
 assert.deepEqual(new Set(fs.readdirSync(dir)),new Set(['manifest.json','kapak.webp',manifest.model,manifest.sky]));assert.ok(read('kapak.webp').length>20000);
 console.log('PASS',manifest.version,g.meshes.length,'meshes;',g.materials.length,'materials;',g.textures.length,'texture bindings;',occluded.length,'architectural occlusion materials;',manifest.views.length,'views',out);

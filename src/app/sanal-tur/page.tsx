@@ -1,3 +1,4 @@
+import { EXTERIOR_POSTER } from './proje/mustafa-selvi/dis-cephe/cover';
 import type { Metadata } from "next";
 import { BelgeAccountProvider } from "@/components/belge-hesap/account-provider";
 import { SahneCatalog } from "./sahne/sahne-catalog";
@@ -28,7 +29,7 @@ export default async function TourCatalogPage() {
   } : undefined;
   return (
     <BelgeAccountProvider>
-      <SahneCatalog projectLink={projectLink} additionalLinks={[{title:"Mustafa Selvi · Dış cephe",floor:"Bütün bina",detail:"Dört cephe, çatı ve zemin kat",href:"/sanal-tur/proje/mustafa-selvi/dis-cephe",cover:"/selvi-cephe/kapak.webp"},...(erbulut ? [{title:"İhsan Erbulut",floor:"2. Normal Kat",href:erbulutRoute(),cover:erbulutAssetUrl(erbulut.cover)}] : [])]} />
+      <SahneCatalog projectLink={projectLink} additionalLinks={[{title:"Mustafa Selvi · Dış cephe",floor:"Bütün bina",detail:"Dört cephe, çatı ve zemin kat",href:"/sanal-tur/proje/mustafa-selvi/dis-cephe",cover:EXTERIOR_POSTER},...(erbulut ? [{title:"İhsan Erbulut",floor:"2. Normal Kat",href:erbulutRoute(),cover:erbulutAssetUrl(erbulut.cover)}] : [])]} />
     </BelgeAccountProvider>
   );
 }
