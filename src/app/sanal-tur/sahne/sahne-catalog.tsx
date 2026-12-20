@@ -100,10 +100,12 @@ export function SahneCatalog({
   initialProjectSlug,
   initialOverlay = null,
   projectLink,
+  additionalLinks,
 }: {
   projects?: readonly TourProject[];
   initialProjectSlug?: string;
   projectLink?: ProjectLink;
+  additionalLinks?: ProjectLink[];
   initialOverlay?: "duzenlerim" | "gorusmelerim" | "plan" | null;
 }) {
   const router = useRouter();
@@ -846,6 +848,7 @@ export function SahneCatalog({
       {overlay === "projects" && (
         <ProjelerPanel
           projectLink={projectLink}
+          additionalLinks={additionalLinks}
           projects={projects}
           activeProjectId={activeProject.id}
           initialQuery={projectSearchQuery}

@@ -276,6 +276,14 @@ const nextConfig: NextConfig = {
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
       },
       {
+        source: "/ihsan-erbulut/manifest.json",
+        headers: [{ key: "Cache-Control", value: "public, max-age=0, must-revalidate" }],
+      },
+      {
+        source: "/ihsan-erbulut/:asset([a-z0-9-]+-[a-f0-9]{16})\\.(glb|webp|json)",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+      {
         source: "/api/belgeler/paylasim/:path*",
         headers: [
           { key: "Cache-Control", value: "private, no-store, no-cache, must-revalidate" },

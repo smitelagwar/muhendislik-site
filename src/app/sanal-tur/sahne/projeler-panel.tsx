@@ -10,6 +10,7 @@ export type ProjectLink = { title: string; floor: string; href: string; cover: s
 
 export function ProjelerPanel({
   projectLink,
+  additionalLinks = [],
   projects,
   activeProjectId,
   initialQuery = "",
@@ -20,6 +21,7 @@ export function ProjelerPanel({
   projects: readonly TourProject[];
   activeProjectId: string;
   projectLink?: ProjectLink;
+  additionalLinks?: ProjectLink[];
   initialQuery?: string;
   onSelectProject: (project: TourProject) => void;
   onQueryChange?: (query: string) => void;
@@ -79,8 +81,8 @@ export function ProjelerPanel({
             </button>
           </div>
 
-          {projectLink && (
-            <Link href={projectLink.href} prefetch={false} className={styles.entry} style={{ textDecoration: "none" }}>
+          {[...(projectLink ? [projectLink] : []), ...additionalLinks].map(projectLink => (
+            <Link key={projectLink.href} href={projectLink.href} prefetch={false} className={styles.entry} style={{ textDecoration: "none" }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={projectLink.cover} alt="" className={styles.dirThumb} />
               <span className={styles.entryBody}>
@@ -89,7 +91,7 @@ export function ProjelerPanel({
               </span>
               <ArrowUpRight size={20} strokeWidth={1.7} />
             </Link>
-          )}
+          ))}
           {!isMulti ? (
             <>
               <p className={styles.modalText}>

@@ -4,6 +4,9 @@ import { SahneCatalog } from "./sahne/sahne-catalog";
 import { getKaraManifest } from "@/lib/sanal-tur/suheyla-kara/server";
 import { assetUrl, routeFor } from "@/lib/sanal-tur/suheyla-kara/manifest";
 
+import { getErbulutManifest } from "@/lib/sanal-tur/ihsan-erbulut/server";
+import { assetUrl as erbulutAssetUrl, routeFor as erbulutRoute } from "@/lib/sanal-tur/ihsan-erbulut/manifest";
+
 export const metadata: Metadata = {
   title: "Mustafa Selvi | Sanal Tur",
   description:
@@ -16,7 +19,7 @@ export const metadata: Metadata = {
 };
 
 export default async function TourCatalogPage() {
-  const kara = await getKaraManifest().catch(() => null);
+  const [kara, erbulut] = await Promise.all([getKaraManifest().catch(() => null),getErbulutManifest().catch(() => null)]);
   const projectLink = kara ? {
     title: "Süheyla Kara",
     floor: "2. Kat / Tipik Kat",
@@ -25,7 +28,7 @@ export default async function TourCatalogPage() {
   } : undefined;
   return (
     <BelgeAccountProvider>
-      <SahneCatalog projectLink={projectLink} />
+      <SahneCatalog projectLink={projectLink} additionalLinks={erbulut ? [{title:"İhsan Erbulut",floor:"2. Normal Kat",href:erbulutRoute(),cover:erbulutAssetUrl(erbulut.cover)}] : []} />
     </BelgeAccountProvider>
   );
 }
