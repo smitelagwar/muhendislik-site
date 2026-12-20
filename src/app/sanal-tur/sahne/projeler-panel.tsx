@@ -6,7 +6,7 @@ import Link from "next/link";
 import { filterProjects, type TourProject } from "@/lib/sanal-tur/catalog";
 import styles from "../sahne.module.css";
 
-export type ProjectLink = { title: string; floor: string; href: string; cover: string };
+export type ProjectLink = { title: string; floor: string; href: string; cover: string; detail?: string };
 
 export function ProjelerPanel({
   projectLink,
@@ -87,7 +87,7 @@ export function ProjelerPanel({
               <img src={projectLink.cover} alt="" className={styles.dirThumb} />
               <span className={styles.entryBody}>
                 <span className={styles.entryTitle}>{projectLink.title}</span>
-                <span className={styles.entryMeta}>{projectLink.floor} · İç mekân, şantiye ve elektrik</span>
+                <span className={styles.entryMeta}>{projectLink.floor} · {projectLink.detail ?? "İç mekân, şantiye ve elektrik"}</span>
               </span>
               <ArrowUpRight size={20} strokeWidth={1.7} />
             </Link>

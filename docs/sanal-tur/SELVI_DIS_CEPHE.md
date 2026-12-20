@@ -1,0 +1,8 @@
+# Mustafa Selvi / bitmiş dış cephe
+Bu ayrı inceleme sahnesi tüm binayı gösterir: bodrum (üstü toprakta), sokak kotunda üç dükkân ve bağımsız konut girişi; üzerinde her biri altı daireli üç kat ve kırma çatı. Mevcut normal, şantiye ve elektrik kat turlarının yerine geçmez.
+
+**Görünüm:** `/sanal-tur/proje/mustafa-selvi/dis-cephe`. Sanal Tur > Projeler kartından veya doğrudan URL'den açılır. Dört cephe, çatı, dükkân, pencere ve konut girişi hazır bakışlarına ek olarak serbest yörünge vardır. Fare veya parmakla döndürme, tekerlek veya iki parmakla yaklaşma, çift tıklayarak detay seçme, ok tuşları, +/−, Home, farklı gün ışığı, tam ekran ve klavye erişimli model bilgisi. Sabit kamerada GPU boşta bırakılır. FPS ancak çizim yapılırken ölçülür.
+
+**Proje ile görsel kararların sınırı:** Pencere/balkon ve zemin kat yerleşimi, çatı kırıkları ve bacalar mimari paftadan; 50 modülün konumu elektrik paftasından alınmıştır. İki panelin izdüşümü mimari bacaya çok az girer. Asıl konumlar değiştirilmemiştir. Pembe son kat, içten görünen perde ve mobilya izleri, teşhir detayları, gün ışığı ve uzak zemin tasarım tercihidir. Isıl performans/uygulama onayı değildir. Gökyüzü [Kloppenheim 06 Pure Sky](https://polyhaven.com/a/kloppenheim_06_puresky), CC0. Ham CAD, özel kaynak notları ve Blender dosyası public dizinde tutulmaz.
+
+**Teslim denetimi:** `node scripts/check-selvi-facade.mjs`. Web paketinde renk/normal/yüzey haritaları ile ayrı UV'deki gerçek sahneye göre hesaplanmış temas gölgesi gömülüdür. Test kaynak taşıma, 9 bakış, 4 dosyalık izin verilen liste ve her GLB dokusunun gerçek bir resme bağlı olmasını denetler. Yeni dışa aktarımlarda yalnızca dosyanın varlığını değil, modelin normal tarayıcıda çizilmesini de doğrulayın.

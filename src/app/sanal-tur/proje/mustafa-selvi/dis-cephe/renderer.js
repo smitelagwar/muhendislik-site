@@ -1,0 +1,246 @@
+import * as T from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+const root = '/selvi-cephe/';
+export function mount(box, h, initialId) {
+    const scene = new T.Scene();
+    scene.background = new T.Color(0xc7d4de);
+    scene.fog = new T.FogExp2(0xc6cdc9, .0016);
+    const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', alpha: false });
+    const cn = renderer.domElement;
+    renderer.outputColorSpace = T.SRGBColorSpace;
+    renderer.toneMapping = T.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = T.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    cn.setAttribute('aria-label', 'Etkileşimli üç boyutlu dış cephe; ok tuşları ile döndürün, artı ve eksi ile yaklaşın ve uzaklaşın.');
+    cn.tabIndex = 0;
+    box.appendChild(cn);
+    const camera = new T.PerspectiveCamera(39, 1, .12, 1200), controls = new OrbitControls(camera, cn);
+    controls.enableDamping = true;
+    controls.dampingFactor = .13;
+    controls.rotateSpeed = .55;
+    controls.zoomSpeed = .85;
+    controls.screenSpacePanning = true;
+    controls.minDistance = 1.65;
+    controls.maxDistance = 245;
+    controls.maxPolarAngle = Math.PI * .496;
+    controls.minPolarAngle = .10;
+    const hemi = new T.HemisphereLight(0xf0f6ff, 0xbfb7ac, .66);
+    scene.add(hemi);
+    const sun = new T.DirectionalLight(0xfff1dc, 2.05);
+    sun.castShadow = true;
+    sun.shadow.bias = -.00019;
+    sun.shadow.normalBias = .018;
+    sun.shadow.mapSize.setScalar(box.clientWidth > 700 ? 2048 : 1024);
+    scene.add(sun, sun.target);
+    const floor = new T.Mesh(new T.PlaneGeometry(1300, 1300), new T.MeshStandardMaterial({ color: 0x8e8a82, roughness: .96 }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+    let model = null, data = null, env = null, live = true, lost = false, raf = 0, rendered = 0, start = performance.now(), dirty = true, interact = false, lastId = '', frameBudget = 30, size = 40, late = false;
+    let inDraw = false;
+    let fly = null;
+    const abort = new AbortController();
+    const v = (p) => new T.Vector3(...p);
+    const invalidate = () => { dirty = true; frameBudget = 36; if (!raf && !inDraw && live && !lost && !document.hidden)
+        raf = requestAnimationFrame(draw); };
+    function draw(now) {
+        raf = 0;
+        if (!live || lost || document.hidden)
+            return;
+        inDraw = true;
+        const changed = controls.update();
+        if (fly) {
+            const f = Math.min(1, (now - fly.t) / 560), s = f * f * (3 - 2 * f);
+            controls.target.lerpVectors(fly.c, fly.d, s);
+            camera.position.lerpVectors(fly.p, fly.q, s);
+            camera.lookAt(controls.target);
+            dirty = true;
+            if (f === 1) {
+                fly = null;
+                controls.update();
+            }
+        }
+        if (data) {
+            const low = data.grade + .24;
+            if (camera.position.y < low) {
+                camera.position.y = low;
+                camera.lookAt(controls.target);
+                dirty = true;
+            }
+        }
+        if (dirty || changed || interact || fly) {
+            renderer.render(scene, camera);
+            rendered++;
+            dirty = false;
+        }
+        if (now - start >= 600) {
+            h.fps(Math.min(300, Math.round(rendered * 1000 / (now - start))));
+            start = now;
+            rendered = 0;
+        }
+        inDraw = false;
+        if (fly || interact || changed || --frameBudget > 0) {
+            raf = requestAnimationFrame(draw);
+        }
+        else {
+            h.fps(0);
+        }
+    }
+    const manual = () => { fly = null; if (lastId) {
+        lastId = '';
+        h.pose('');
+    } invalidate(); };
+    const startMotion = () => { interact = true; manual(); };
+    const endMotion = () => { interact = false; invalidate(); };
+    controls.addEventListener('start', startMotion);
+    controls.addEventListener('change', invalidate);
+    controls.addEventListener('end', endMotion);
+    function resize() { const W = Math.max(1, box.clientWidth), H = Math.max(1, box.clientHeight); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, W < 680 ? 1.6 : 1.75)); renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix(); if (data && lastId)
+        go(lastId, true); invalidate(); }
+    const obs = new ResizeObserver(resize);
+    obs.observe(box);
+    resize();
+    function setLight(isLate) { late = isLate; const center = model ? new T.Box3().setFromObject(model).getCenter(new T.Vector3()) : new T.Vector3(); sun.target.position.copy(center); sun.position.copy(center).add(new T.Vector3(isLate ? -1.15 : -.65, isLate ? .54 : 1.18, .9).multiplyScalar(size)); sun.color.setHex(isLate ? 0xffd8ae : 0xfff1dc); sun.intensity = isLate ? 1.85 : 2.05; hemi.intensity = isLate ? .55 : .66; scene.environmentIntensity = isLate ? .41 : .65; scene.backgroundIntensity = isLate ? .64 : .82; renderer.shadowMap.needsUpdate = true; invalidate(); }
+    function go(id, instant = false) {
+        if (!data)
+            return;
+        const e = data.views.find(e => e.id === id) ?? data.views[0];
+        if (!e)
+            return;
+        controls.update();
+        const dest = v(e.target), eye = v(e.eye);
+        if (!e.fit && camera.aspect < .95) {
+            eye.sub(dest).multiplyScalar(1.19).add(dest);
+        }
+        if (e.fit && camera.aspect < 1.55) {
+            eye.sub(dest).multiplyScalar(Math.min(3.15, 1.55 / camera.aspect)).add(dest);
+        }
+        const dist = eye.distanceTo(dest);
+        controls.maxDistance = Math.max(190, size * 7, dist * 1.5);
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        fly = null;
+        if (instant || reduced) {
+            controls.target.copy(dest);
+            camera.position.copy(eye);
+            controls.update();
+        }
+        else {
+            fly = { t: performance.now(), p: camera.position.clone(), c: controls.target.clone(), q: eye, d: dest };
+        }
+        lastId = e.id;
+        h.pose(e.id);
+        invalidate();
+    }
+    function zoom(f) { manual(); const o = camera.position.clone().sub(controls.target), d = T.MathUtils.clamp(o.length() * f, controls.minDistance, controls.maxDistance); camera.position.copy(controls.target).add(o.setLength(d)); controls.update(); invalidate(); }
+    function orbit(a, e) { manual(); const sph = new T.Spherical().setFromVector3(camera.position.clone().sub(controls.target)); sph.theta += a; sph.phi = T.MathUtils.clamp(sph.phi + e, controls.minPolarAngle, controls.maxPolarAngle); camera.position.copy(controls.target).add(new T.Vector3().setFromSpherical(sph)); controls.update(); invalidate(); }
+    const keys = (ev) => { if (ev.key === 'Home')
+        go(data?.views[0]?.id || '');
+    else if (ev.key === 'ArrowLeft')
+        orbit(-.105, 0);
+    else if (ev.key === 'ArrowRight')
+        orbit(.105, 0);
+    else if (ev.key === 'ArrowUp')
+        orbit(0, -.07);
+    else if (ev.key === 'ArrowDown')
+        orbit(0, .07);
+    else if (['+', '='].includes(ev.key))
+        zoom(.85);
+    else if (ev.key === '-')
+        zoom(1.18);
+    else
+        return; ev.preventDefault(); };
+    const ray = new T.Raycaster();
+    const select = (ev) => { if (!model)
+        return; const r = cn.getBoundingClientRect(); ray.setFromCamera(new T.Vector2(2 * (ev.clientX - r.left) / r.width - 1, 1 - 2 * (ev.clientY - r.top) / r.height), camera); const hit = ray.intersectObject(model, true)[0]; if (!hit)
+        return; manual(); const p = hit.point.clone(), off = camera.position.clone().sub(p).setLength(Math.min(Math.max(4, size * .16), camera.position.distanceTo(p))); const eye=p.clone().add(off); if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){controls.target.copy(p);camera.position.copy(eye);controls.update()}else {fly = {t: performance.now(), p:camera.position.clone(),c:controls.target.clone(),q:eye,d:p}} invalidate(); };
+    cn.addEventListener('keydown', keys);
+    cn.addEventListener('dblclick', select);
+    const visibility = () => { if (document.hidden) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+        interact = false;
+    }
+    else {
+        start = performance.now();
+        rendered = 0;
+        invalidate();
+    } };
+    document.addEventListener('visibilitychange', visibility);
+    const contextLost = (e) => { e.preventDefault(); lost = true; cancelAnimationFrame(raf); raf = 0; h.error('Grafik bağlantısı kesildi. Modeli yeniden açabilirsiniz.'); };
+    cn.addEventListener('webglcontextlost', contextLost);
+    const release = (node) => { node.traverse(o => { const mesh = o; if (mesh.isMesh) {
+        mesh.geometry.dispose();
+        for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+            for (const x of Object.values(m))
+                if (x instanceof T.Texture)
+                    x.dispose();
+            m.dispose();
+        }
+    } }); };
+    async function init() {
+        try {
+            const read = await fetch(root + 'manifest.json', { signal: abort.signal, cache: 'no-cache' });
+            if (!read.ok)
+                throw new Error('manifest');
+            const m = await read.json();
+            if (!live)
+                return;
+            if (!m.views?.length || !m.model || !m.sky)
+                throw new Error('manifest');
+            data = m;
+            floor.position.y = m.grade - .025;
+            h.progress('Cephe modeli yükleniyor…');
+            const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+            const envPromise = new RGBELoader().loadAsync(root + m.sky).catch(() => null);
+            const gl = await loader.loadAsync(root + m.model, p => { if (live && p.total)
+                h.progress('Cephe modeli · %' + Math.floor(p.loaded / p.total * 100)); });
+            if (!live) {
+                release(gl.scene);
+                (await envPromise)?.dispose();
+                return;
+            }
+            model = gl.scene;
+            model.traverse(o => { const mesh = o; if (mesh.isMesh) {
+                const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+                mesh.castShadow = !mats.every(m => m.transparent && m.opacity < .45);
+                mesh.receiveShadow = true;
+            } });
+            scene.add(model);
+            const bound = new T.Box3().setFromObject(model), dims = bound.getSize(new T.Vector3());
+            size = Math.max(dims.x, dims.y, dims.z);
+            Object.assign(sun.shadow.camera, { left: -size * .83, right: size * .83, top: size * .83, bottom: -size * .83, near: .2, far: size * 4.6 });
+            sun.shadow.camera.updateProjectionMatrix();
+            const tex = await envPromise;
+            if (!live) {
+                tex?.dispose();
+                return;
+            }
+            if (tex) {
+                env = tex;
+                tex.mapping = T.EquirectangularReflectionMapping;
+                scene.environment = tex;
+                scene.background = tex;
+                scene.backgroundBlurriness = .02;
+                scene.backgroundRotation.y = -.55;
+                scene.environmentRotation.y = -.55;
+            }
+            setLight(late);
+            go(initialId || m.views[0].id, true);
+            h.loaded(m);
+            invalidate();
+        }
+        catch (err) {
+            if (live)
+                console.error('Cephe yüklenemedi:', err instanceof Error ? err.name + ': ' + err.message : err);
+            if (live)
+                h.error('3B model bu bağlantıda açılamadı. Tekrar deneyebilir veya cephe görselini inceleyebilirsiniz.');
+        }
+    }
+    init();
+    return { go, zoom, light: setLight, orbit, stop() { live = false; abort.abort(); cancelAnimationFrame(raf); obs.disconnect(); controls.dispose(); document.removeEventListener('visibilitychange', visibility); cn.removeEventListener('webglcontextlost', contextLost); cn.removeEventListener('dblclick', select); cn.removeEventListener('keydown', keys); release(scene); env?.dispose(); sun.shadow.map?.dispose(); renderer.dispose(); cn.remove(); } };
+}
