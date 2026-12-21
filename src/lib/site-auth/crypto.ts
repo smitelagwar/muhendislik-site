@@ -1,9 +1,10 @@
 // ============================================================================
-// SİTE GENELİ OTURUM — KRİPTOGRAFİK İMZA VE DOĞRULAMA (WEB CRYPTO + JOSE)
+// SİTE GENELİ OTURUM — KRİPTOGRAFİK İMZA, ŞİFRELEME VE DOĞRULAMA
 // ============================================================================
 
 import { SignJWT, jwtVerify } from "jose";
 import {
+  SITE_SESSION_EPHEMERAL_SECONDS,
   SITE_SESSION_REMEMBER_SECONDS,
   SITE_SESSION_SHORT_SECONDS,
   TOUR_GUEST_MAX_AGE_SECONDS,
@@ -11,9 +12,17 @@ import {
   TOUR_INVITE_GATE_MAX_AGE_SECONDS,
 } from "./constants";
 
+export type SiteAuthRole = "admin" | "user";
+
 export interface SiteSessionPayload {
+  userId: string;
   username: string;
+  role: SiteAuthRole;
   remember: boolean;
+  ephemeral: boolean;
+  singleUse: boolean;
+  tokenVersion: number;
+  tabKey: string | null;
   iat: number;
   exp: number;
 }
@@ -24,18 +33,10 @@ export interface TourGuestPayload {
   exp: number;
 }
 
-// Varsayılan kullanıcı adı ve şifre için tuzlanmış SHA-256 özetleri (düz metin saklanmaz)
-const DEFAULT_USER_DIGEST_HEX =
-  "c159ed0faebb014db46408b08bfb6c612fb1344da6edb897cc17297d4ac07ab2";
-const DEFAULT_PASS_DIGEST_HEX =
-  "17eeec1e2c5622f8e4d18a35d6df16436fbe14eb0886619ed7d34958f5353301";
-const USER_DIGEST_DOMAIN = "insa-site-auth-user-2026:";
-const PASS_DIGEST_DOMAIN = "insa-site-auth-salt-2026:";
-
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function resolveSigningSecretRaw(): string {
+export function resolveSigningSecretRaw(): string {
   const candidates = [
     process.env.SITE_AUTH_SECRET,
     process.env.SESSION_SECRET,
@@ -45,17 +46,17 @@ function resolveSigningSecretRaw(): string {
   for (const candidate of candidates) {
     const trimmed = candidate?.trim();
     if (trimmed && trimmed.length >= 16) {
-      return `insa-site-auth-v1:${trimmed}`;
+      return `insa-site-auth-v2:${trimmed}`;
     }
   }
-  return "insa-site-auth-v1:local-fallback-signing-key-muhendis-mimar-portali-2026";
+  return "insa-site-auth-v2:local-fallback-signing-key-muhendis-mimar-portali-2026";
 }
 
 function getSigningKeyBytes(): Uint8Array {
   return new TextEncoder().encode(resolveSigningSecretRaw());
 }
 
-async function sha256Hex(input: string): Promise<string> {
+export async function sha256Hex(input: string): Promise<string> {
   const data = new TextEncoder().encode(input);
   const digest = await crypto.subtle.digest("SHA-256", data);
   return Array.from(new Uint8Array(digest), (byte) =>
@@ -63,7 +64,7 @@ async function sha256Hex(input: string): Promise<string> {
   ).join("");
 }
 
-function timingSafeHexEqual(a: string, b: string): boolean {
+export function timingSafeHexEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i += 1) {
@@ -72,62 +73,102 @@ function timingSafeHexEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
+export function randomHex(bytesLength = 16): string {
+  const bytes = new Uint8Array(bytesLength);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /**
- * Kullanıcı adı ve şifreyi zamanlama saldırılarına karşı sabit süreli doğrular.
- * Ortam değişkeni verilmezse varsayılan portal bilgilerini kabul eder.
+ * Kriptografik rastgele 4 haneli doğrulama kodu üretir (1000–9999).
  */
-export async function verifySiteCredentials(
-  usernameInput: string,
-  passwordInput: string,
-): Promise<{ valid: boolean; canonicalUsername: string }> {
-  const normalizedUser = usernameInput.trim().toLowerCase();
-  const normalizedPassword = passwordInput;
+export function generateFourDigitOtp(): string {
+  const arr = new Uint32Array(1);
+  crypto.getRandomValues(arr);
+  const num = 1000 + (arr[0] % 9000);
+  return String(num);
+}
 
-  const configuredUsername = process.env.SITE_AUTH_USERNAME?.trim().toLowerCase();
-  const expectedUserDigest = configuredUsername
-    ? await sha256Hex(`${USER_DIGEST_DOMAIN}${configuredUsername}`)
-    : DEFAULT_USER_DIGEST_HEX;
+/**
+ * 4 haneli kodu sabit süreli doğrulamak için challengeId'ye bağlı SHA-256 özeti.
+ */
+export async function hashOtpCode(challengeId: string, code: string): Promise<string> {
+  return sha256Hex(`otp:${challengeId}:${code.trim()}:${resolveSigningSecretRaw()}`);
+}
 
-  const actualUserDigest = await sha256Hex(`${USER_DIGEST_DOMAIN}${normalizedUser}`);
+/**
+ * Kısa ömürlü OTP önizlemesini AES-GCM ile şifreler (yalnız admin paneli okur).
+ */
+async function getAesKey(): Promise<CryptoKey> {
+  const raw = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(`aes:${resolveSigningSecretRaw()}`),
+  );
+  return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, [
+    "encrypt",
+    "decrypt",
+  ]);
+}
 
-  const configuredPasswordPlain = process.env.SITE_AUTH_PASSWORD;
-  const configuredPasswordSha256 = process.env.SITE_AUTH_PASSWORD_SHA256?.trim().toLowerCase();
+export async function encryptShortSecret(plain: string): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await getAesKey();
+  const cipherBuf = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    key,
+    new TextEncoder().encode(plain),
+  );
+  const ivHex = Array.from(iv, (b) => b.toString(16).padStart(2, "0")).join("");
+  const cipherHex = Array.from(new Uint8Array(cipherBuf), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+  return `${ivHex}.${cipherHex}`;
+}
 
-  let expectedPassDigest: string;
-  let actualPassDigest: string;
-
-  if (configuredPasswordPlain && configuredPasswordPlain.length > 0) {
-    expectedPassDigest = await sha256Hex(`${PASS_DIGEST_DOMAIN}${configuredPasswordPlain}`);
-    actualPassDigest = await sha256Hex(`${PASS_DIGEST_DOMAIN}${normalizedPassword}`);
-  } else if (configuredPasswordSha256 && /^[a-f0-9]{64}$/.test(configuredPasswordSha256)) {
-    expectedPassDigest = configuredPasswordSha256;
-    actualPassDigest = await sha256Hex(normalizedPassword);
-  } else {
-    expectedPassDigest = DEFAULT_PASS_DIGEST_HEX;
-    actualPassDigest = await sha256Hex(`${PASS_DIGEST_DOMAIN}${normalizedPassword}`);
+export async function decryptShortSecret(encoded: string | null | undefined): Promise<string | null> {
+  if (!encoded || !encoded.includes(".")) return null;
+  try {
+    const [ivHex, cipherHex] = encoded.split(".");
+    if (!ivHex || !cipherHex || ivHex.length !== 24) return null;
+    const iv = new Uint8Array(
+      ivHex.match(/.{2}/g)!.map((h) => Number.parseInt(h, 16)),
+    );
+    const cipher = new Uint8Array(
+      cipherHex.match(/.{2}/g)!.map((h) => Number.parseInt(h, 16)),
+    );
+    const key = await getAesKey();
+    const plainBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, cipher);
+    return new TextDecoder().decode(plainBuf);
+  } catch {
+    return null;
   }
-
-  const userOk = timingSafeHexEqual(actualUserDigest, expectedUserDigest);
-  const passOk = timingSafeHexEqual(actualPassDigest, expectedPassDigest);
-
-  return {
-    valid: userOk && passOk,
-    canonicalUsername: configuredUsername || "admin",
-  };
 }
 
 export async function signSiteSessionToken(options: {
+  userId: string;
   username: string;
+  role: SiteAuthRole;
   remember: boolean;
+  ephemeral: boolean;
+  singleUse?: boolean;
+  tokenVersion: number;
+  tabKey?: string | null;
 }): Promise<string> {
-  const maxAge = options.remember
-    ? SITE_SESSION_REMEMBER_SECONDS
-    : SITE_SESSION_SHORT_SECONDS;
+  const maxAge = options.ephemeral
+    ? SITE_SESSION_EPHEMERAL_SECONDS
+    : options.remember
+      ? SITE_SESSION_REMEMBER_SECONDS
+      : SITE_SESSION_SHORT_SECONDS;
 
   return new SignJWT({
-    typ: "site_admin",
-    rem: options.remember,
-    ver: 1,
+    typ: "site_session",
+    uid: options.userId,
+    rol: options.role,
+    rem: !options.ephemeral && options.remember,
+    eph: options.ephemeral,
+    su: Boolean(options.singleUse),
+    ver: options.tokenVersion,
+    tk: options.tabKey ?? null,
   })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(options.username)
@@ -145,12 +186,41 @@ export async function verifySiteSessionToken(
     const { payload } = await jwtVerify(token, getSigningKeyBytes(), {
       algorithms: ["HS256"],
     });
-    if (payload.typ !== "site_admin" || typeof payload.sub !== "string" || !payload.sub) {
+    const typ = payload.typ;
+    if (
+      (typ !== "site_session" && typ !== "site_admin") ||
+      typeof payload.sub !== "string" ||
+      !payload.sub
+    ) {
       return null;
     }
+
+    // Eski v1 "site_admin" çerezleriyle geriye dönük tam uyumluluk
+    if (typ === "site_admin") {
+      return {
+        userId: "legacy-admin",
+        username: payload.sub,
+        role: "admin",
+        remember: Boolean(payload.rem),
+        ephemeral: false,
+        singleUse: false,
+        tokenVersion: typeof payload.ver === "number" ? payload.ver : 1,
+        tabKey: null,
+        iat: typeof payload.iat === "number" ? payload.iat : 0,
+        exp: typeof payload.exp === "number" ? payload.exp : 0,
+      };
+    }
+
+    const role: SiteAuthRole = payload.rol === "admin" ? "admin" : "user";
     return {
+      userId: typeof payload.uid === "string" && payload.uid ? payload.uid : "unknown",
       username: payload.sub,
-      remember: Boolean(payload.rem),
+      role,
+      remember: Boolean(payload.rem) && !payload.eph,
+      ephemeral: Boolean(payload.eph),
+      singleUse: Boolean(payload.su),
+      tokenVersion: typeof payload.ver === "number" ? payload.ver : 1,
+      tabKey: typeof payload.tk === "string" ? payload.tk : null,
       iat: typeof payload.iat === "number" ? payload.iat : 0,
       exp: typeof payload.exp === "number" ? payload.exp : 0,
     };
@@ -234,4 +304,12 @@ export async function verifyTourInviteGateToken(
   } catch {
     return false;
   }
+}
+
+export function maskEmailAddress(email: string): string {
+  const trimmed = email.trim();
+  const [local, domain] = trimmed.split("@");
+  if (!local || !domain) return "***";
+  const prefix = local.slice(0, Math.min(2, local.length));
+  return `${prefix}***@${domain}`;
 }

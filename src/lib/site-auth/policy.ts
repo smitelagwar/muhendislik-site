@@ -51,6 +51,8 @@ const PUBLIC_EXACT_PATHS = new Set([
   "/next.svg",
   "/vercel.svg",
   "/api/site-auth/giris",
+  "/api/site-auth/dogrula",
+  "/api/site-auth/kod-yenile",
   "/api/site-auth/cikis",
   "/api/site-auth/oturum",
 ]);

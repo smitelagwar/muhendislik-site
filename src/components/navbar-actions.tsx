@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { Share2 } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { SiteLogoutButton } from "@/components/site-auth/site-logout-button";
+import { SiteSessionControls } from "@/components/site-auth/site-session-controls";
 
 const LiveSearch = dynamic(
   () => import("@/components/live-search").then((module) => module.LiveSearch),
@@ -43,7 +43,14 @@ export function NavbarActions() {
     pathname.startsWith("/hesaplamalar");
   const isCategory = pathname.startsWith("/kategori") && !isTool;
   const isEnglishStudio = pathname === "/ingilizce" || pathname.startsWith("/ingilizce/");
-  const isArticle = pathname !== "/" && !isTool && !isCategory && !isEnglishStudio && pathname.length > 1;
+  const isAdminSettings = pathname === "/ayarlar" || pathname.startsWith("/ayarlar/");
+  const isArticle =
+    pathname !== "/" &&
+    !isTool &&
+    !isCategory &&
+    !isEnglishStudio &&
+    !isAdminSettings &&
+    pathname.length > 1;
 
   return (
     <div className="flex items-center gap-3">
@@ -70,7 +77,7 @@ export function NavbarActions() {
       <div className="flex items-center gap-2.5">
         <ModeToggle />
         {pathname === "/belgeler" ? <BelgeAccountTrigger variant="navbar" /> : null}
-        <SiteLogoutButton variant="navbar" className="hidden sm:inline-flex" />
+        <SiteSessionControls variant="navbar" />
         <div className="xl:hidden">
           <MobileMenu key={pathname} />
         </div>

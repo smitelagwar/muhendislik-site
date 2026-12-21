@@ -27,7 +27,7 @@ export const metadata: Metadata = {
 };
 
 interface LoginPageProps {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{ next?: string; reason?: string }>;
 }
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
@@ -45,7 +45,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       tabIndex={-1}
       className={`${instrumentSans.variable} font-[var(--font-login-sans),var(--font-sans),sans-serif] focus:outline-none`}
     >
-      <LoginScreen nextPath={nextPath} />
+      <LoginScreen nextPath={nextPath} reason={params.reason} />
     </main>
   );
 }

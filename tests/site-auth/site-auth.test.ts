@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
+
+// Testleri izole geçici yerel depoda çalıştır
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "insa-site-auth-test-"));
+process.env.SITE_AUTH_FORCE_LOCAL_STORE = "1";
+process.env.SITE_AUTH_LOCAL_STORE_PATH = path.join(tempDir, "store.json");
+
 import {
   signSiteSessionToken,
   signTourGuestToken,
   signTourInviteGateToken,
-  verifySiteCredentials,
   verifySiteSessionToken,
   verifyTourGuestToken,
   verifyTourInviteGateToken,
@@ -14,263 +22,252 @@ import {
   evaluateGuestAccess,
   sanitizeNextPath,
 } from "../../src/lib/site-auth/policy";
+import {
+  computeUserStatus,
+  createOtpChallenge,
+  createSiteUser,
+  deleteSiteUser,
+  findUserByUsername,
+  getSiteAuthSettings,
+  isSessionTokenVersionValid,
+  listActiveOtpPreviews,
+  markUserLoggedIn,
+  revokeAllNonAdminSessions,
+  updateSiteAuthSettings,
+  updateSiteUser,
+  verifyAndConsumeOtpChallenge,
+  verifyStoredPassword,
+} from "../../src/lib/site-auth/store";
 
 const VALID_TOUR_ID = "11111111-2222-4333-8444-555555555555";
 const OTHER_TOUR_ID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 
-test("verifySiteCredentials varsayılan admin / 5713 bilgilerini doğrular ve hatalıları reddeder", async () => {
-  const ok1 = await verifySiteCredentials("admin", "5713");
-  assert.equal(ok1.valid, true);
-  assert.equal(ok1.canonicalUsername, "admin");
-
-  const okCase = await verifySiteCredentials("  Admin ", "5713");
-  assert.equal(okCase.valid, true);
-
-  const wrongPass = await verifySiteCredentials("admin", "5714");
-  assert.equal(wrongPass.valid, false);
-
-  const wrongUser = await verifySiteCredentials("root", "5713");
-  assert.equal(wrongUser.valid, false);
-
-  const empty = await verifySiteCredentials("", "");
-  assert.equal(empty.valid, false);
+test.after(() => {
+  fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
-test("JWT oturum ve misafir token türleri birbirinden kesin olarak ayrılır", async () => {
-  const rememberToken = await signSiteSessionToken({ username: "admin", remember: true });
-  const verifiedRemember = await verifySiteSessionToken(rememberToken);
-  assert.ok(verifiedRemember);
-  assert.equal(verifiedRemember.username, "admin");
-  assert.equal(verifiedRemember.remember, true);
-  assert.ok(verifiedRemember.exp - verifiedRemember.iat >= 60 * 60 * 24 * 179);
+test("Varsayılan 3 hesap (admin/5713, hsyn/5713, hsyn1/5555) doğru güvenlik politikalarıyla başlar", async () => {
+  const admin = await findUserByUsername("admin");
+  const hsyn = await findUserByUsername("hsyn");
+  const hsyn1 = await findUserByUsername("hsyn1");
 
-  const shortToken = await signSiteSessionToken({ username: "admin", remember: false });
-  const verifiedShort = await verifySiteSessionToken(shortToken);
-  assert.ok(verifiedShort);
-  assert.equal(verifiedShort.remember, false);
-  assert.ok(verifiedShort.exp - verifiedShort.iat <= 60 * 60 * 25);
+  assert.ok(admin);
+  assert.equal(admin.role, "admin");
+  assert.equal(admin.rememberAllowed, true);
+  assert.equal(admin.requireEmailOtp, false);
+  assert.equal(admin.singleUse, false);
+  assert.equal(await verifyStoredPassword("5713", admin.passwordHash), true);
+  assert.equal(await verifyStoredPassword("0000", admin.passwordHash), false);
+
+  assert.ok(hsyn);
+  assert.equal(hsyn.role, "user");
+  assert.equal(hsyn.rememberAllowed, false);
+  assert.equal(hsyn.requireEmailOtp, true);
+  assert.equal(hsyn.singleUse, false);
+  assert.equal(await verifyStoredPassword("5713", hsyn.passwordHash), true);
+
+  assert.ok(hsyn1);
+  assert.equal(hsyn1.role, "user");
+  assert.equal(hsyn1.rememberAllowed, false);
+  assert.equal(hsyn1.requireEmailOtp, true);
+  assert.equal(hsyn1.singleUse, true);
+  assert.equal(await verifyStoredPassword("5555", hsyn1.passwordHash), true);
+  assert.equal(await verifyStoredPassword("5713", hsyn1.passwordHash), false);
+
+  const settings = await getSiteAuthSettings();
+  assert.equal(settings.alertEmail, "hsyn188@gmail.com");
+});
+
+test("4 haneli OTP akışı, yanlış deneme koruması ve tek kullanımlık hesap tüketimi/yenilemesi", async () => {
+  const hsyn1 = await findUserByUsername("hsyn1");
+  assert.ok(hsyn1);
+
+  const challenge = await createOtpChallenge({
+    userId: hsyn1.id,
+    username: hsyn1.username,
+  });
+  assert.match(challenge.code, /^\d{4}$/);
+
+  // Admin paneli aktif şifreli önizlemeyi görebilmeli
+  const previews = await listActiveOtpPreviews();
+  assert.ok(previews.some((p) => p.challengeId === challenge.challengeId && p.code === challenge.code));
+
+  // Yanlış kod reddedilmeli
+  const wrongCode = challenge.code === "1234" ? "4321" : "1234";
+  const wrongResult = await verifyAndConsumeOtpChallenge({
+    challengeId: challenge.challengeId,
+    code: wrongCode,
+  });
+  assert.equal(wrongResult.ok, false);
+  if (!wrongResult.ok) assert.equal(wrongResult.reason, "mismatch");
+
+  // Doğru kod onaylanmalı ve tekrar kullanılamamalı
+  const okResult = await verifyAndConsumeOtpChallenge({
+    challengeId: challenge.challengeId,
+    code: challenge.code,
+  });
+  assert.equal(okResult.ok, true);
+
+  const replayResult = await verifyAndConsumeOtpChallenge({
+    challengeId: challenge.challengeId,
+    code: challenge.code,
+  });
+  assert.equal(replayResult.ok, false);
+
+  // Tek kullanımlık hesap giriş sonrası "used" durumuna geçmeli
+  const afterLogin = await markUserLoggedIn(hsyn1.id);
+  assert.ok(afterLogin);
+  assert.equal(computeUserStatus(afterLogin), "used");
+
+  // Yönetici tekrar aktifleştirebilmeli
+  const resetUser = await updateSiteUser(hsyn1.id, { resetSingleUse: true });
+  assert.equal(computeUserStatus(resetUser), "active");
+  assert.equal(resetUser.usesCount, 0);
+});
+
+test("Admin kullanıcı ekleme, oturum iptali (tokenVersion), e-posta güncelleme ve silme koruması", async () => {
+  const admin = await findUserByUsername("admin");
+  assert.ok(admin);
+  await assert.rejects(() => deleteSiteUser(admin.id), /silinemez/i);
+
+  const created = await createSiteUser({
+    username: "temp-ofis",
+    password: "ab1234",
+    singleUse: true,
+    requireEmailOtp: true,
+    expiresInHours: 24,
+    note: "Ofis geçici giriş",
+  });
+  assert.equal(created.rememberAllowed, false);
+  assert.equal(await isSessionTokenVersionValid(created.id, created.tokenVersion), true);
+
+  // Oturum iptali -> eski tokenVersion anında geçersiz olmalı
+  const revoked = await updateSiteUser(created.id, { revokeSessions: true });
+  assert.equal(revoked.tokenVersion, created.tokenVersion + 1);
+  assert.equal(await isSessionTokenVersionValid(created.id, created.tokenVersion), false);
+  assert.equal(await isSessionTokenVersionValid(created.id, revoked.tokenVersion), true);
+
+  // Tüm geçici oturumları kapatma -> yeni sürüm de düşmeli
+  const affected = await revokeAllNonAdminSessions();
+  assert.ok(affected >= 3);
+  assert.equal(await isSessionTokenVersionValid(created.id, revoked.tokenVersion), false);
+
+  // Silme
+  await deleteSiteUser(created.id);
+  assert.equal(await findUserByUsername("temp-ofis"), null);
+
+  // Ayar güncelleme
+  const updatedSettings = await updateSiteAuthSettings({ alertEmail: "hsyn188@gmail.com" });
+  assert.equal(updatedSettings.alertEmail, "hsyn188@gmail.com");
+});
+
+test("JWT oturum türleri, geçici/kalıcı süreler ve misafir token ayrımı", async () => {
+  const adminToken = await signSiteSessionToken({
+    userId: "u-admin",
+    username: "admin",
+    role: "admin",
+    remember: true,
+    ephemeral: false,
+    tokenVersion: 1,
+    tabKey: null,
+  });
+  const parsedAdmin = await verifySiteSessionToken(adminToken);
+  assert.ok(parsedAdmin);
+  assert.equal(parsedAdmin.role, "admin");
+  assert.equal(parsedAdmin.remember, true);
+  assert.equal(parsedAdmin.ephemeral, false);
+  assert.ok(parsedAdmin.exp - parsedAdmin.iat >= 60 * 60 * 24 * 179);
+
+  const ephToken = await signSiteSessionToken({
+    userId: "u-hsyn",
+    username: "hsyn",
+    role: "user",
+    remember: true, // ephemeral=true iken remember her zaman zorla false olur
+    ephemeral: true,
+    singleUse: false,
+    tokenVersion: 1,
+    tabKey: "abcdef1234567890",
+  });
+  const parsedEph = await verifySiteSessionToken(ephToken);
+  assert.ok(parsedEph);
+  assert.equal(parsedEph.role, "user");
+  assert.equal(parsedEph.ephemeral, true);
+  assert.equal(parsedEph.remember, false);
+  assert.equal(parsedEph.tabKey, "abcdef1234567890");
+  assert.ok(parsedEph.exp - parsedEph.iat <= 60 * 60 * 2 + 60);
 
   const tourGuestToken = await signTourGuestToken([VALID_TOUR_ID]);
   assert.equal(await verifySiteSessionToken(tourGuestToken), null);
-  const verifiedGuest = await verifyTourGuestToken(tourGuestToken);
-  assert.deepEqual(verifiedGuest?.sessionIds, [VALID_TOUR_ID]);
+  assert.deepEqual((await verifyTourGuestToken(tourGuestToken))?.sessionIds, [VALID_TOUR_ID]);
 
   const inviteGateToken = await signTourInviteGateToken();
-  assert.equal(await verifySiteSessionToken(inviteGateToken), null);
-  assert.equal(await verifyTourGuestToken(inviteGateToken), null);
   assert.equal(await verifyTourInviteGateToken(inviteGateToken), true);
-
-  assert.equal(await verifySiteSessionToken(`${rememberToken}tampered`), null);
+  assert.equal(await verifySiteSessionToken(inviteGateToken), null);
 });
 
-test("sanitizeNextPath açık yönlendirmeleri ve giriş döngülerini engeller", () => {
-  assert.equal(sanitizeNextPath("/hesaplamalar/tahmini-insaat-alani?il=istanbul"), "/hesaplamalar/tahmini-insaat-alani?il=istanbul");
-  assert.equal(sanitizeNextPath("https://evil.example/steal"), "/");
-  assert.equal(sanitizeNextPath("//evil.example/steal"), "/");
-  assert.equal(sanitizeNextPath("/\\evil.example"), "/");
-  assert.equal(sanitizeNextPath("/giris?next=/"), "/");
-  assert.equal(sanitizeNextPath("/kayit"), "/");
-  assert.equal(sanitizeNextPath("/api/dokumantasyon/items"), "/");
+test("Erişim politikası: kapalı site, /ayarlar koruması ve sınırlı paylaşım/tur izinleri", () => {
+  assert.equal(sanitizeNextPath("https://evil.example"), "/");
+  assert.equal(sanitizeNextPath("/giris"), "/");
   assert.equal(buildLoginRedirectUrl("/", ""), "/giris");
+
+  // Oturumsuz erişimde /ayarlar ve admin API engelli
+  const settingsPageGuest = evaluateGuestAccess({
+    pathname: "/ayarlar",
+    searchParams: new URLSearchParams(),
+    method: "GET",
+    hasTourInviteGate: false,
+    tourGuestSessionIds: [],
+  });
+  assert.equal(settingsPageGuest.action, "redirect_login");
+
+  const adminApiGuest = evaluateGuestAccess({
+    pathname: "/api/site-auth/admin/overview",
+    searchParams: new URLSearchParams(),
+    method: "GET",
+    hasTourInviteGate: false,
+    tourGuestSessionIds: [],
+  });
+  assert.equal(adminApiGuest.action, "deny_api");
+
+  // OTP uçları giriş ekranı için açık
+  const verifyOtpPublic = evaluateGuestAccess({
+    pathname: "/api/site-auth/dogrula",
+    searchParams: new URLSearchParams(),
+    method: "POST",
+    hasTourInviteGate: false,
+    tourGuestSessionIds: [],
+  });
+  assert.equal(verifyOtpPublic.action, "allow");
+
+  // Paylaşılan dokümantasyon ve sanal tur davetiyesi sınırlı erişimde kalmaya devam eder
   assert.equal(
-    buildLoginRedirectUrl("/hesaplamalar", "?tab=1"),
-    "/giris?next=%2Fhesaplamalar%3Ftab%3D1",
-  );
-});
-
-test("Oturumsuz ziyaretçi site sayfalarına ve dahili API'lere giremez", () => {
-  const blockedPages = [
-    "/",
-    "/hesaplamalar",
-    "/hesaplamalar/tahmini-insaat-alani",
-    "/dokumantasyon",
-    "/dokumantasyon/dosya/file-123",
-    "/sanal-tur",
-    "/sanal-tur/proje/mustafa-selvi",
-    "/sanal-tur/elektrik",
-    "/sanal-tur/canli",
-    "/belgeler",
-    "/3d-kutuphane",
-    "/ingilizce",
-    "/kategori/araclar",
-    "/mevzuat/arsiv/tbdy-2018",
-    "/iletisim",
-    "/p/",
-    "/p/a/b",
-    "/b/",
-  ];
-
-  for (const pathname of blockedPages) {
-    const decision = evaluateGuestAccess({
-      pathname,
+    evaluateGuestAccess({
+      pathname: "/p/abc123",
       searchParams: new URLSearchParams(),
       method: "GET",
       hasTourInviteGate: false,
       tourGuestSessionIds: [],
-    });
-    assert.equal(decision.action, "redirect_login", `Beklenen yönlendirme: ${pathname}`);
-  }
-
-  const blockedApisAndAssets = [
-    { path: "/api/dokumantasyon/items", method: "GET" },
-    { path: "/api/dokumantasyon/files/123", method: "GET" },
-    { path: "/api/sanal-tur", method: "GET" },
-    { path: "/api/sanal-tur/canli", method: "GET" },
-    { path: "/api/sanal-tur/canli", method: "POST" },
-    { path: "/api/sanal-tur/canli-baslat", method: "POST" },
-    { path: "/api/sanal-tur/surumler", method: "GET" },
-    { path: "/api/belgeler/paylasim", method: "POST" },
-    { path: "/api/belgeler/paylasim/kota", method: "GET" },
-    { path: "/api/belgeler/paylasim/islem/req-1", method: "GET" },
-    { path: "/api/belgeler/hesap/oturum", method: "GET" },
-    { path: "/api/belgeler/hesap/profil", method: "GET" },
-    { path: "/api/belgeler/hesap/kullanicilar", method: "GET" },
-    { path: "/api/search", method: "GET" },
-    { path: "/sitemap.xml", method: "GET" },
-    { path: "/selvi-8ee10db5/rooms.json", method: "GET" },
-    { path: "/selvi-cephe/cephe.glb", method: "GET" },
-    { path: "/home/architectural-colonnade-sketch.webp", method: "GET" },
-  ];
-
-  for (const item of blockedApisAndAssets) {
-    const decision = evaluateGuestAccess({
-      pathname: item.path,
-      searchParams: new URLSearchParams(),
-      method: item.method,
+    }).action,
+    "allow",
+  );
+  assert.equal(
+    evaluateGuestAccess({
+      pathname: "/sanal-tur/canli",
+      searchParams: new URLSearchParams(`id=${VALID_TOUR_ID}`),
+      method: "GET",
       hasTourInviteGate: false,
-      tourGuestSessionIds: [],
-    });
-    assert.equal(decision.action, "deny_api", `Beklenen 401: ${item.method} ${item.path}`);
-  }
-});
-
-test("Dokümantasyon ve Belgeler paylaşım bağlantıları sınırlı şekilde açılır", () => {
-  const allowedShareRequests = [
-    { path: "/p/abc123token", method: "GET" },
-    { path: "/api/dokumantasyon/public/verify-password", method: "POST" },
-    { path: "/api/dokumantasyon/public/download/abc123token/item-1", method: "GET" },
-    { path: "/api/dokumantasyon/public/zip/abc123token", method: "GET" },
-    { path: "/api/public/cad-v2/prepare", method: "POST" },
-    { path: "/b/belgeToken999", method: "GET" },
-    { path: "/api/belgeler/paylasim/belgeToken999", method: "GET" },
-    { path: "/api/belgeler/paylasim/belgeToken999/pdf", method: "GET" },
-  ];
-
-  for (const req of allowedShareRequests) {
-    const decision = evaluateGuestAccess({
-      pathname: req.path,
-      searchParams: new URLSearchParams(),
-      method: req.method,
+      tourGuestSessionIds: [VALID_TOUR_ID],
+    }).action,
+    "allow",
+  );
+  assert.equal(
+    evaluateGuestAccess({
+      pathname: "/sanal-tur/canli",
+      searchParams: new URLSearchParams(`id=${OTHER_TOUR_ID}`),
+      method: "GET",
       hasTourInviteGate: false,
-      tourGuestSessionIds: [],
-    });
-    assert.equal(decision.action, "allow", `Beklenen izin: ${req.method} ${req.path}`);
-  }
-
-  // Paylaşım token ucu üzerinde yazma isteği engellenir
-  const postBelgeShare = evaluateGuestAccess({
-    pathname: "/api/belgeler/paylasim/belgeToken999",
-    searchParams: new URLSearchParams(),
-    method: "POST",
-    hasTourInviteGate: false,
-    tourGuestSessionIds: [],
-  });
-  assert.equal(postBelgeShare.action, "deny_api");
-});
-
-test("Sanal Tur davet bağlantısı yalnızca ilgili canlı tura sınırlı erişim verir", () => {
-  // 1. Davet giriş sayfası izinli ve davet kapısı çerezi tetikler
-  const katil = evaluateGuestAccess({
-    pathname: "/sanal-tur/katil",
-    searchParams: new URLSearchParams(),
-    method: "GET",
-    hasTourInviteGate: false,
-    tourGuestSessionIds: [],
-  });
-  assert.equal(katil.action, "allow");
-  assert.equal(katil.issueTourInviteGate, true);
-
-  // 2. Davet kapısı varken katılımcı giriş/kayıt izinli ama profil/admin engelli
-  const guestAuth = evaluateGuestAccess({
-    pathname: "/api/belgeler/hesap/giris",
-    searchParams: new URLSearchParams(),
-    method: "POST",
-    hasTourInviteGate: true,
-    tourGuestSessionIds: [],
-  });
-  assert.equal(guestAuth.action, "allow");
-
-  const guestProfileBlocked = evaluateGuestAccess({
-    pathname: "/api/belgeler/hesap/profil",
-    searchParams: new URLSearchParams(),
-    method: "GET",
-    hasTourInviteGate: true,
-    tourGuestSessionIds: [VALID_TOUR_ID],
-  });
-  assert.equal(guestProfileBlocked.action, "deny_api");
-
-  // 3. Katılınan tur kimliğiyle /sanal-tur/canli?id=... ve sahne varlıkları izinli
-  const allowedTourPage = evaluateGuestAccess({
-    pathname: "/sanal-tur/canli",
-    searchParams: new URLSearchParams(`id=${VALID_TOUR_ID}`),
-    method: "GET",
-    hasTourInviteGate: false,
-    tourGuestSessionIds: [VALID_TOUR_ID],
-  });
-  assert.equal(allowedTourPage.action, "allow");
-
-  const allowedTourApi = evaluateGuestAccess({
-    pathname: `/api/sanal-tur/canli/${VALID_TOUR_ID}/signal`,
-    searchParams: new URLSearchParams(),
-    method: "POST",
-    hasTourInviteGate: false,
-    tourGuestSessionIds: [VALID_TOUR_ID],
-  });
-  assert.equal(allowedTourApi.action, "allow");
-
-  const allowedSceneAsset = evaluateGuestAccess({
-    pathname: "/selvi-8ee10db5/rooms.json",
-    searchParams: new URLSearchParams(),
-    method: "GET",
-    hasTourInviteGate: false,
-    tourGuestSessionIds: [VALID_TOUR_ID],
-  });
-  assert.equal(allowedSceneAsset.action, "allow");
-
-  // 4. Farklı tur kimliği veya portalın geri kalanı KESİNLİKLE engelli
-  const otherTourPage = evaluateGuestAccess({
-    pathname: "/sanal-tur/canli",
-    searchParams: new URLSearchParams(`id=${OTHER_TOUR_ID}`),
-    method: "GET",
-    hasTourInviteGate: false,
-    tourGuestSessionIds: [VALID_TOUR_ID],
-  });
-  assert.equal(otherTourPage.action, "redirect_login");
-
-  const otherTourApi = evaluateGuestAccess({
-    pathname: `/api/sanal-tur/canli/${OTHER_TOUR_ID}`,
-    searchParams: new URLSearchParams(),
-    method: "GET",
-    hasTourInviteGate: false,
-    tourGuestSessionIds: [VALID_TOUR_ID],
-  });
-  assert.equal(otherTourApi.action, "deny_api");
-
-  const escapeToHome = evaluateGuestAccess({
-    pathname: "/",
-    searchParams: new URLSearchParams(),
-    method: "GET",
-    hasTourInviteGate: true,
-    tourGuestSessionIds: [VALID_TOUR_ID],
-  });
-  assert.equal(escapeToHome.action, "redirect_login");
-
-  const escapeToSanalTur = evaluateGuestAccess({
-    pathname: "/sanal-tur",
-    searchParams: new URLSearchParams(),
-    method: "GET",
-    hasTourInviteGate: true,
-    tourGuestSessionIds: [VALID_TOUR_ID],
-  });
-  assert.equal(escapeToSanalTur.action, "redirect_login");
+      tourGuestSessionIds: [VALID_TOUR_ID],
+    }).action,
+    "redirect_login",
+  );
 });

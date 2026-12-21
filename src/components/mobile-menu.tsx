@@ -23,7 +23,7 @@ import { ModeToggle } from "@/components/mode-toggle";
 import { BelgeAccountTrigger } from "@/components/belge-hesap/account-trigger";
 import { PortalOverlay } from "@/components/portal-overlay";
 import { SiteLogo } from "@/components/site-logo";
-import { SiteLogoutButton } from "@/components/site-auth/site-logout-button";
+import { SiteSessionControls } from "@/components/site-auth/site-session-controls";
 import { Button } from "@/components/ui/button";
 import { MOBILE_NAV_ITEMS, isNavigationItemActive } from "@/lib/navigation-config";
 
@@ -129,7 +129,7 @@ export function MobileMenu() {
               <span className="text-sm font-medium text-muted-foreground">Görünüm</span>
               <ModeToggle />
             </div>
-            <SiteLogoutButton variant="menu" />
+            <SiteSessionControls variant="menu" onNavigate={toggleMenu} />
           </div>
         </div>
       </PortalOverlay>

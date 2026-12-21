@@ -1,5 +1,6 @@
 // ============================================================================
-// NEXT.JS 16 PROXY — SİTE GENELİ GİRİŞ KAPISI VE SINIRLI MİSAFİR ERİŞİMİ
+// NEXT.JS 16 PROXY — SİTE GENELİ GİRİŞ KAPISI, ROL KORUMASI VE MİSAFİR ERİŞİMİ
+// Yalnızca saf Web Crypto / JWT + çerez yardımcıları kullanılır (sıfır DB/fs).
 // ============================================================================
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -9,6 +10,11 @@ import {
   TOUR_GUEST_COOKIE,
   TOUR_INVITE_GATE_COOKIE,
 } from "@/lib/site-auth/constants";
+import {
+  clearSiteSessionCookie,
+  setSiteSessionCookie,
+  setTourInviteGateCookie,
+} from "@/lib/site-auth/cookies";
 import {
   signSiteSessionToken,
   signTourInviteGateToken,
@@ -21,10 +27,6 @@ import {
   evaluateGuestAccess,
   sanitizeNextPath,
 } from "@/lib/site-auth/policy";
-import {
-  setSiteSessionCookie,
-  setTourInviteGateCookie,
-} from "@/lib/site-auth/server";
 
 function appendVaryCookie(response: NextResponse): void {
   const current = response.headers.get("Vary");
@@ -41,11 +43,29 @@ function appendVaryCookie(response: NextResponse): void {
 export async function proxy(request: NextRequest) {
   const { pathname, search, searchParams } = request.nextUrl;
 
-  // 1. Yönetici oturum çerezini kriptografik olarak doğrula
+  // 1. Oturum çerezini kriptografik olarak doğrula
   const rawSession = request.cookies.get(SITE_SESSION_COOKIE)?.value;
   const session = await verifySiteSessionToken(rawSession);
 
   if (session) {
+    // Yalnızca admin rolü /ayarlar ve /api/site-auth/admin/* yollarına girebilir
+    if (pathname === "/ayarlar" || pathname.startsWith("/ayarlar/")) {
+      if (session.role !== "admin") {
+        const homeRedirect = NextResponse.redirect(new URL("/", request.url), 307);
+        homeRedirect.headers.set("Cache-Control", "private, no-store");
+        appendVaryCookie(homeRedirect);
+        return homeRedirect;
+      }
+    }
+    if (pathname.startsWith("/api/site-auth/admin")) {
+      if (session.role !== "admin") {
+        return NextResponse.json(
+          { error: "Bu işlem için yönetici yetkisi gereklidir.", code: "ADMIN_REQUIRED" },
+          { status: 403, headers: { "Cache-Control": "private, no-store", Vary: "Cookie" } },
+        );
+      }
+    }
+
     // Zaten giriş yapmış kullanıcı /giris veya /kayit sayfasına giderse hedefe yönlendir
     if (pathname === "/giris" || pathname === "/kayit") {
       const target = sanitizeNextPath(searchParams.get("next"));
@@ -61,19 +81,31 @@ export async function proxy(request: NextRequest) {
     const response = NextResponse.next();
     appendVaryCookie(response);
 
-    // "Bu cihazı hatırla" oturumunu 7 günden eskiyse kayar süreyle otomatik yenile
+    // Yalnızca admin kalıcı oturumu ("remember: true") 7 günden eskiyse kayar yenilenir.
+    // Geçici (ephemeral) kullanıcı oturumları ASLA uzatılmaz.
     const nowSeconds = Math.floor(Date.now() / 1000);
     if (
+      session.role === "admin" &&
       session.remember &&
+      !session.ephemeral &&
       session.iat > 0 &&
       nowSeconds - session.iat >= SITE_SESSION_REFRESH_THRESHOLD_SECONDS &&
       !pathname.startsWith("/api/")
     ) {
       const refreshed = await signSiteSessionToken({
+        userId: session.userId,
         username: session.username,
+        role: "admin",
         remember: true,
+        ephemeral: false,
+        singleUse: false,
+        tokenVersion: session.tokenVersion,
+        tabKey: null,
       });
-      setSiteSessionCookie(response, request, refreshed, true);
+      setSiteSessionCookie(response, request, refreshed, {
+        remember: true,
+        ephemeral: false,
+      });
     }
 
     return response;
@@ -123,7 +155,7 @@ export async function proxy(request: NextRequest) {
   }
 
   if (decision.action === "deny_api") {
-    return NextResponse.json(
+    const res = NextResponse.json(
       {
         error: "Bu kaynak için oturum açmanız gerekiyor.",
         code: "SITE_AUTH_REQUIRED",
@@ -136,6 +168,8 @@ export async function proxy(request: NextRequest) {
         },
       },
     );
+    if (rawSession) clearSiteSessionCookie(res, request);
+    return res;
   }
 
   const loginUrl = buildLoginRedirectUrl(pathname, search);
@@ -145,6 +179,7 @@ export async function proxy(request: NextRequest) {
   );
   redirectResponse.headers.set("Cache-Control", "private, no-store");
   appendVaryCookie(redirectResponse);
+  if (rawSession) clearSiteSessionCookie(redirectResponse, request);
   return redirectResponse;
 }
 

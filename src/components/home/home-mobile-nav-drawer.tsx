@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Menu, X } from "lucide-react";
-import { SiteLogoutButton } from "@/components/site-auth/site-logout-button";
+import { SiteSessionControls } from "@/components/site-auth/site-session-controls";
 
 const MOBILE_DRAWER_LINKS = [
   { id: "home", label: "Ana Sayfa", href: "/" },
@@ -84,10 +84,7 @@ export function HomeMobileNavDrawer() {
           </div>
 
           <div className="mt-3 border-t border-[var(--arch-rule)] pt-3">
-            <SiteLogoutButton
-              variant="menu"
-              className="border-[var(--arch-rule)] bg-[var(--arch-surface)] text-[var(--arch-ink)]"
-            />
+            <SiteSessionControls variant="home-menu" onNavigate={() => setMobileOpen(false)} />
           </div>
         </nav>
       )}

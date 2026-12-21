@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowUpRight, Search } from "lucide-react";
 import { HomeMobileNavDrawer } from "@/components/home/home-mobile-nav-drawer";
 import { HomeSearchButton } from "@/components/home/home-search-button";
-import { SiteLogoutButton } from "@/components/site-auth/site-logout-button";
+import { SiteSessionControls } from "@/components/site-auth/site-session-controls";
 
 const DESKTOP_NAV_LINKS = [
   { id: "deprem-yonetmelik", label: "Mevzuat", href: "/kategori/deprem-yonetmelik" },
@@ -122,7 +122,7 @@ export function HomeNavbar() {
             />
           </Link>
 
-          <SiteLogoutButton variant="home" className="hidden sm:inline-flex" />
+          <SiteSessionControls variant="home" />
 
           <HomeMobileNavDrawer />
         </div>
