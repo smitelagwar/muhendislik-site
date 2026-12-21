@@ -5,6 +5,7 @@
 //   2. Gmail / Özel SMTPS (GMAIL_APP_PASSWORD veya SMTP_PASS + SMTP_USER/HOST)
 // ============================================================================
 
+import crypto from "node:crypto";
 import tls from "node:tls";
 import { DEFAULT_ALERT_EMAIL } from "./constants";
 
@@ -112,6 +113,20 @@ function sanitizeHeaderValue(value: string): string {
   return value.replace(/[\r\n]/g, " ").trim();
 }
 
+function formatAddressHeader(raw: string): string {
+  const cleaned = sanitizeHeaderValue(raw);
+  const match = /^(.+?)\s*<([^>]+)>$/.exec(cleaned);
+  if (match) {
+    const displayName = match[1].replace(/^"|"$/g, "").trim();
+    const emailAddr = match[2].trim();
+    if (displayName && /[^\x20-\x7E]/.test(displayName)) {
+      return `${encodeMimeWordUtf8(displayName)} <${emailAddr}>`;
+    }
+    return displayName ? `${displayName} <${emailAddr}>` : `<${emailAddr}>`;
+  }
+  return cleaned;
+}
+
 /**
  * Sıfır dış bağımlılıkla RFC 5321 uyumlu TLS SMTPS (port 465) istemcisi.
  */
@@ -159,16 +174,18 @@ async function sendViaSmtps(options: {
     };
 
     const buildMimeMessage = () => {
-      const fromAddr = sanitizeHeaderValue(options.from);
+      const fromAddr = formatAddressHeader(options.from);
       const toAddr = sanitizeHeaderValue(options.to);
       const encodedSubject = encodeMimeWordUtf8(options.subject);
       const dateHeader = new Date().toUTCString();
+      const messageId = `<${crypto.randomUUID()}@muhendislik-site.vercel.app>`;
       const bodyBase64 = wrapBase64(options.html);
       return [
         `From: ${fromAddr}`,
         `To: ${toAddr}`,
         `Subject: ${encodedSubject}`,
         `Date: ${dateHeader}`,
+        `Message-ID: ${messageId}`,
         `MIME-Version: 1.0`,
         `Content-Type: text/html; charset=UTF-8`,
         `Content-Transfer-Encoding: base64`,
