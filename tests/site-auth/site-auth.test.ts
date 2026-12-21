@@ -239,6 +239,28 @@ test("Erişim politikası: kapalı site, /ayarlar koruması ve sınırlı payla�
   });
   assert.equal(verifyOtpPublic.action, "allow");
 
+  // Giriş ekranı mimari el çizimi herkese açık, diğer özel görseller kapalı olmalı
+  assert.equal(
+    evaluateGuestAccess({
+      pathname: "/home/architectural-colonnade-sketch.webp",
+      searchParams: new URLSearchParams(),
+      method: "GET",
+      hasTourInviteGate: false,
+      tourGuestSessionIds: [],
+    }).action,
+    "allow",
+  );
+  assert.equal(
+    evaluateGuestAccess({
+      pathname: "/selvi-8ee10db5/secret.webp",
+      searchParams: new URLSearchParams(),
+      method: "GET",
+      hasTourInviteGate: false,
+      tourGuestSessionIds: [],
+    }).action,
+    "deny_api",
+  );
+
   // Paylaşılan dokümantasyon ve sanal tur davetiyesi sınırlı erişimde kalmaya devam eder
   assert.equal(
     evaluateGuestAccess({

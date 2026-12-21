@@ -1,60 +1,217 @@
+/* ============================================================================
+   GİRİŞ EKRANI — MİMARİ PAFTA & ETKİLEŞİMLİ MAVİ KOPYA (BLUEPRINT) ANİMASYONLARI
+   GPU-hızlandırmalı, CLS=0, sıfır boşta CPU tüketimi
+   ============================================================================ */
+
+.loginSurface {
+  --login-paper: #f5f5f1;
+  --login-grid-dot: #d3d3cb;
+  --login-blueprint: #4353ff;
+  background-color: var(--login-paper);
+  background-image: radial-gradient(circle at 1px 1px, var(--login-grid-dot) 1px, transparent 0);
+  background-size: 18px 18px;
+}
+
+.blueDots {
+  background-image: radial-gradient(
+    circle at 1px 1px,
+    rgba(67, 83, 255, 0.34) 1px,
+    transparent 0
+  );
+  background-size: 18px 18px;
+}
+
 @keyframes loginFadeUp {
   from {
     opacity: 0;
-    transform: translateY(14px);
+    transform: translate3d(0, 12px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes loginStepIn {
+  from {
+    opacity: 0;
+    transform: translate3d(10px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes loginShake {
   0%, 100% {
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
   }
   20% {
-    transform: translateX(-6px);
+    transform: translate3d(-5px, 0, 0);
   }
   40% {
-    transform: translateX(6px);
+    transform: translate3d(5px, 0, 0);
   }
   60% {
-    transform: translateX(-4px);
+    transform: translate3d(-3px, 0, 0);
   }
   80% {
-    transform: translateX(4px);
+    transform: translate3d(3px, 0, 0);
   }
 }
 
-@keyframes wireReveal {
-  from {
-    opacity: 0.25;
-    stroke-dashoffset: 380;
+@keyframes sketchReveal {
+  0% {
+    clip-path: inset(100% 0 0 0);
   }
-  to {
+  100% {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes sketchScan {
+  0% {
+    top: 100%;
+    opacity: 0;
+  }
+  8% {
     opacity: 1;
-    stroke-dashoffset: 0;
   }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    top: 0%;
+    opacity: 0;
+  }
+}
+
+.topBarEnter {
+  animation: loginFadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.02s both;
+}
+
+.hintEnter {
+  animation: loginFadeUp 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.16s both;
 }
 
 .cardEnter {
-  animation: loginFadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: loginFadeUp 0.58s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both;
+}
+
+.stepEnter {
+  animation: loginStepIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .cardShake {
-  animation: loginShake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  animation: loginShake 0.34s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
-.wireReveal {
-  stroke-dasharray: 380;
-  animation: wireReveal 1.3s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+/* Mimari çizim alttan üste hızlı tarama ortaya çıkışı */
+.sketchStage[data-loaded="false"] .sketchReveal {
+  clip-path: inset(100% 0 0 0);
+}
+
+.sketchStage[data-loaded="true"] .sketchReveal {
+  animation: sketchReveal 1.35s cubic-bezier(0.65, 0.05, 0.25, 1) 0.06s both;
+}
+
+.sketchScan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 2px;
+  opacity: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(67, 83, 255, 0.72) 18%,
+    #4353ff 50%,
+    rgba(67, 83, 255, 0.72) 82%,
+    transparent 100%
+  );
+  box-shadow:
+    0 0 18px 2px rgba(67, 83, 255, 0.55),
+    0 18px 36px 8px rgba(67, 83, 255, 0.16);
+}
+
+.sketchStage[data-loaded="true"] .sketchScan {
+  animation: sketchScan 1.35s cubic-bezier(0.65, 0.05, 0.25, 1) 0.06s both;
+}
+
+/* İmleç / dokunmatik takipli elektrik mavisi mavi kopya merceği */
+.lensLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: mask-position, -webkit-mask-position, opacity;
+
+  -webkit-mask-image:
+    linear-gradient(90deg, transparent 0%, #000 7%, #000 93%, transparent 100%),
+    linear-gradient(180deg, transparent 0%, #000 7%, #000 93%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: var(--lw, 296px) var(--lh, 224px);
+  -webkit-mask-position: calc(var(--lx, 320px) - var(--lw, 296px) / 2)
+    calc(var(--ly, 260px) - var(--lh, 224px) / 2);
+
+  mask-image:
+    linear-gradient(90deg, transparent 0%, #000 7%, #000 93%, transparent 100%),
+    linear-gradient(180deg, transparent 0%, #000 7%, #000 93%, transparent 100%);
+  mask-composite: intersect;
+  mask-repeat: no-repeat;
+  mask-size: var(--lw, 296px) var(--lh, 224px);
+  mask-position: calc(var(--lx, 320px) - var(--lw, 296px) / 2)
+    calc(var(--ly, 260px) - var(--lh, 224px) / 2);
+}
+
+.sketchStage[data-lens-ready="true"] .lensLayer {
+  opacity: 1;
+}
+
+.lensFrame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--lw, 296px);
+  height: var(--lh, 224px);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(
+    calc(var(--lx, 320px) - var(--lw, 296px) / 2),
+    calc(var(--ly, 260px) - var(--lh, 224px) / 2),
+    0
+  );
+  transition: opacity 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+.sketchStage[data-lens-ready="true"] .lensFrame {
+  opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .topBarEnter,
+  .hintEnter,
   .cardEnter,
-  .cardShake,
-  .wireReveal {
+  .stepEnter,
+  .cardShake {
     animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .sketchStage[data-loaded="false"] .sketchReveal,
+  .sketchStage[data-loaded="true"] .sketchReveal {
+    clip-path: inset(0 0 0 0) !important;
+    animation: none !important;
+  }
+
+  .sketchScan {
+    display: none !important;
   }
 }

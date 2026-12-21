@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Instrument_Sans } from "next/font/google";
+import { Instrument_Sans, Syne } from "next/font/google";
 import { redirect } from "next/navigation";
 import { LoginScreen } from "@/components/site-auth/login-screen";
 import { sanitizeNextPath } from "@/lib/site-auth/policy";
@@ -9,6 +9,13 @@ const instrumentSans = Instrument_Sans({
   subsets: ["latin", "latin-ext"],
   weight: ["400", "500", "600", "700"],
   variable: "--font-login-sans",
+  display: "swap",
+});
+
+const syne = Syne({
+  subsets: ["latin", "latin-ext"],
+  weight: ["500", "600", "700"],
+  variable: "--font-login-heading",
   display: "swap",
 });
 
@@ -43,7 +50,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     <main
       id="main-content"
       tabIndex={-1}
-      className={`${instrumentSans.variable} font-[var(--font-login-sans),var(--font-sans),sans-serif] focus:outline-none`}
+      className={`${instrumentSans.variable} ${syne.variable} font-[var(--font-login-sans),var(--font-sans),sans-serif] focus:outline-none`}
     >
       <LoginScreen nextPath={nextPath} reason={params.reason} />
     </main>
