@@ -2,7 +2,6 @@
 
 import Image from "next/image";
 import {
-  useCallback,
   useEffect,
   useRef,
   useState,
@@ -28,11 +27,95 @@ import {
 import { markEphemeralTabSession } from "./site-auth-sync";
 import styles from "./login-screen.module.css";
 
-const SKETCH_SRC = "/home/architectural-colonnade-sketch.webp";
-const DESKTOP_LENS_W = 310;
-const DESKTOP_LENS_H = 232;
-const MOBILE_LENS_W = 192;
-const MOBILE_LENS_H = 144;
+const SKETCH_SRC = "/home/colosseum-login-sketch.webp";
+const SKETCH_WIDTH = 1016;
+const SKETCH_HEIGHT = 676;
+
+interface InspectionWaypoint {
+  /** Kolezyum çizimi içindeki göreli merkez X (0..1) */
+  rx: number;
+  /** Kolezyum çizimi içindeki göreli merkez Y (0..1) */
+  ry: number;
+  /** İnceleme çerçevesi göreli genişlik */
+  rw: number;
+  /** İnceleme çerçevesi göreli yükseklik */
+  rh: number;
+  /** Gerçek Kolezyum yapı katmanı etiketi */
+  zone: string;
+  /** Gerçek Kolezyum yüksekliğine göre kot (0..48.5 m) */
+  elevationM: number;
+  /** Duraklama / inceleme süresi (ms) */
+  dwellMs: number;
+  /** Bu duraktan sonra kısa sönüp başka bölgede belirsin mi */
+  breatheAfter?: boolean;
+}
+
+/**
+ * Roma Kolezyumu'nun gerçek mimari katmanları (Attika IV, Korint III, Kırık Kesit,
+ * İyonik II, Dorik Zemin Revakı, Valadier İç Halka) üzerinde otonom dolaşan odak noktaları.
+ */
+const COLOSSEUM_WAYPOINTS: InspectionWaypoint[] = [
+  {
+    rx: 0.29,
+    ry: 0.27,
+    rw: 0.22,
+    rh: 0.22,
+    zone: "ATTİKA · IV",
+    elevationM: 42.4,
+    dwellMs: 2800,
+  },
+  {
+    rx: 0.31,
+    ry: 0.46,
+    rw: 0.23,
+    rh: 0.23,
+    zone: "KORİNT · III",
+    elevationM: 31.2,
+    dwellMs: 2700,
+  },
+  {
+    rx: 0.47,
+    ry: 0.58,
+    rw: 0.23,
+    rh: 0.24,
+    zone: "KESİT GEÇİŞİ",
+    elevationM: 22.8,
+    dwellMs: 2900,
+    breatheAfter: true,
+  },
+  {
+    rx: 0.22,
+    ry: 0.65,
+    rw: 0.24,
+    rh: 0.23,
+    zone: "İYONİK · II",
+    elevationM: 18.6,
+    dwellMs: 2700,
+  },
+  {
+    rx: 0.37,
+    ry: 0.81,
+    rw: 0.25,
+    rh: 0.21,
+    zone: "DORİK REVAK · I",
+    elevationM: 6.4,
+    dwellMs: 2800,
+  },
+  {
+    rx: 0.59,
+    ry: 0.72,
+    rw: 0.22,
+    rh: 0.23,
+    zone: "İÇ HALKA",
+    elevationM: 12.1,
+    dwellMs: 2800,
+    breatheAfter: true,
+  },
+];
+
+function easeInOutQuart(t: number): number {
+  return t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2;
+}
 
 interface LoginScreenProps {
   nextPath: string;
@@ -66,23 +149,18 @@ export function LoginScreen({ nextPath, reason }: LoginScreenProps) {
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resending, setResending] = useState(false);
 
-  // Mavi kopya (blueprint) çizim ve 60 FPS GPU mercek durumu
+  // Tam ekran Kolezyum ve otonom mavi detay inceleyici referansları (sıfır re-render)
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const cardRef = useRef<HTMLDivElement | null>(null);
   const sketchImgRef = useRef<HTMLImageElement | null>(null);
+  const zoneRef = useRef<HTMLSpanElement | null>(null);
   const coordRef = useRef<HTMLSpanElement | null>(null);
   const [sketchLoaded, setSketchLoaded] = useState(false);
   const [lensReady, setLensReady] = useState(false);
 
-  const targetRef = useRef({ x: 0, y: 0, initialized: false });
-  const currentRef = useRef({ x: 0, y: 0 });
-  const sizeRef = useRef({ w: DESKTOP_LENS_W, h: DESKTOP_LENS_H });
-  const rafRef = useRef<number | null>(null);
-
   const usernameRef = useRef<HTMLInputElement>(null);
   const otpRefs = useRef<Array<HTMLInputElement | null>>([null, null, null, null]);
 
-  // Form odagi
+  // Form odağı
   useEffect(() => {
     if (!otpChallenge) {
       usernameRef.current?.focus();
@@ -111,119 +189,198 @@ export function LoginScreen({ nextPath, reason }: LoginScreenProps) {
       const frameId = requestAnimationFrame(() => setSketchLoaded(true));
       return () => cancelAnimationFrame(frameId);
     }
-    // Emniyet zaman aşımı: görsel yükleme olayı gecikse bile çizimi görünür tut
-    const fallback = window.setTimeout(() => setSketchLoaded(true), 600);
+    const fallback = window.setTimeout(() => setSketchLoaded(true), 550);
     return () => window.clearTimeout(fallback);
   }, []);
 
-  const applyLensVars = useCallback(
-    (x: number, y: number, rectW: number, rectH: number) => {
-      const el = stageRef.current;
-      if (!el) return;
-      el.style.setProperty("--lx", `${x.toFixed(1)}px`);
-      el.style.setProperty("--ly", `${y.toFixed(1)}px`);
-      el.style.setProperty("--lw", `${sizeRef.current.w}px`);
-      el.style.setProperty("--lh", `${sizeRef.current.h}px`);
-
-      if (coordRef.current && rectW > 0 && rectH > 0) {
-        const metersX = Math.max(0, Math.min(188, (x / rectW) * 188));
-        const metersH = Math.max(0, Math.min(48.5, (1 - y / rectH) * 48.5));
-        coordRef.current.textContent = `X ${metersX.toFixed(1)} m  H ${metersH.toFixed(1)} m`;
-      }
-    },
-    [],
-  );
-
-  const syncDefaultFocus = useCallback(() => {
-    const el = stageRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-
-    const isCompact = window.innerWidth < 768;
-    sizeRef.current = isCompact
-      ? { w: MOBILE_LENS_W, h: MOBILE_LENS_H }
-      : { w: DESKTOP_LENS_W, h: DESKTOP_LENS_H };
-
-    if (!targetRef.current.initialized) {
-      // Kemerli cephenin sol-orta odak noktası (sağdaki giriş paftasıyla çakışmaz)
-      const initX = rect.width * 0.36;
-      const initY = rect.height * 0.5;
-      targetRef.current = { x: initX, y: initY, initialized: true };
-      currentRef.current = { x: initX, y: initY };
-    }
-    applyLensVars(currentRef.current.x, currentRef.current.y, rect.width, rect.height);
-  }, [applyLensVars]);
-
-  // Tarama çizgisi biterken mavi kopya merceğini yumuşakça devreye al
+  // Açılış tarama çizgisi biterken otonom inceleyiciyi başlat
   useEffect(() => {
     if (!sketchLoaded) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const delayMs = reduced ? 0 : 1020;
-    const timer = window.setTimeout(() => {
-      syncDefaultFocus();
-      setLensReady(true);
-    }, delayMs);
+    const delayMs = reduced ? 0 : 1080;
+    const timer = window.setTimeout(() => setLensReady(true), delayMs);
     return () => window.clearTimeout(timer);
-  }, [sketchLoaded, syncDefaultFocus]);
+  }, [sketchLoaded]);
 
+  // Otonom Kolezyum mavi detay inceleme döngüsü (fare takibi yok, kendi kendine dolaşır ve inceler)
   useEffect(() => {
-    syncDefaultFocus();
-    const onResize = () => syncDefaultFocus();
-    window.addEventListener("resize", onResize, { passive: true });
-    return () => {
-      window.removeEventListener("resize", onResize);
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    };
-  }, [syncDefaultFocus]);
+    if (!lensReady) return;
+    const stage = stageRef.current;
+    if (!stage) return;
 
-  const scheduleTick = useCallback(() => {
-    if (rafRef.current !== null) return;
-    const step = () => {
-      const el = stageRef.current;
-      if (!el) {
-        rafRef.current = null;
-        return;
-      }
-      const rect = el.getBoundingClientRect();
-      const dx = targetRef.current.x - currentRef.current.x;
-      const dy = targetRef.current.y - currentRef.current.y;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-      currentRef.current.x += dx * 0.18;
-      currentRef.current.y += dy * 0.18;
-
-      applyLensVars(currentRef.current.x, currentRef.current.y, rect.width, rect.height);
-
-      if (Math.abs(dx) > 0.25 || Math.abs(dy) > 0.25) {
-        rafRef.current = requestAnimationFrame(step);
-      } else {
-        currentRef.current.x = targetRef.current.x;
-        currentRef.current.y = targetRef.current.y;
-        applyLensVars(currentRef.current.x, currentRef.current.y, rect.width, rect.height);
-        rafRef.current = null;
-      }
-    };
-    rafRef.current = requestAnimationFrame(step);
-  }, [applyLensVars]);
-
-  const updatePointerTarget = useCallback(
-    (clientX: number, clientY: number) => {
-      const el = stageRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
+    const applyFrame = (
+      rx: number,
+      ry: number,
+      rw: number,
+      rh: number,
+      alpha: number,
+      zoneLabel: string,
+      elevationM: number,
+      scanning: boolean,
+    ) => {
+      const rect = stage.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
 
-      const marginX = Math.min(sizeRef.current.w * 0.28, rect.width * 0.25);
-      const marginY = Math.min(sizeRef.current.h * 0.28, rect.height * 0.25);
-      const clampedX = Math.max(marginX, Math.min(rect.width - marginX, clientX - rect.left));
-      const clampedY = Math.max(marginY, Math.min(rect.height - marginY, clientY - rect.top));
+      const lx = rx * rect.width;
+      const ly = ry * rect.height;
+      const lw = Math.max(132, Math.min(312, rw * rect.width));
+      const lh = Math.max(98, Math.min(234, rh * rect.height));
 
-      targetRef.current = { x: clampedX, y: clampedY, initialized: true };
-      if (!lensReady && sketchLoaded) setLensReady(true);
-      scheduleTick();
-    },
-    [lensReady, sketchLoaded, scheduleTick],
-  );
+      stage.style.setProperty("--lx", `${lx.toFixed(1)}px`);
+      stage.style.setProperty("--ly", `${ly.toFixed(1)}px`);
+      stage.style.setProperty("--lw", `${lw.toFixed(1)}px`);
+      stage.style.setProperty("--lh", `${lh.toFixed(1)}px`);
+      stage.style.setProperty("--lens-alpha", alpha.toFixed(3));
+      stage.dataset.scanning = scanning ? "true" : "false";
+
+      if (zoneRef.current && zoneRef.current.textContent !== zoneLabel) {
+        zoneRef.current.textContent = zoneLabel;
+      }
+      if (coordRef.current) {
+        const nextText = `+${elevationM.toFixed(1)} m`;
+        if (coordRef.current.textContent !== nextText) {
+          coordRef.current.textContent = nextText;
+        }
+      }
+    };
+
+    if (reducedMotion) {
+      const first = COLOSSEUM_WAYPOINTS[0];
+      applyFrame(first.rx, first.ry, first.rw, first.rh, 1, first.zone, first.elevationM, false);
+      const onResize = () =>
+        applyFrame(first.rx, first.ry, first.rw, first.rh, 1, first.zone, first.elevationM, false);
+      window.addEventListener("resize", onResize, { passive: true });
+      return () => window.removeEventListener("resize", onResize);
+    }
+
+    type Phase = "dwell" | "glide" | "fade_out" | "rest" | "fade_in";
+    let index = 0;
+    let phase: Phase = "fade_in";
+    let phaseStart = performance.now();
+    let rafId: number | null = null;
+    let pausedAt: number | null = null;
+
+    const FADE_IN_MS = 650;
+    const FADE_OUT_MS = 600;
+    const REST_MS = 950;
+    const GLIDE_MS = 1650;
+
+    const tick = (now: number) => {
+      const current = COLOSSEUM_WAYPOINTS[index];
+      const nextIndex = (index + 1) % COLOSSEUM_WAYPOINTS.length;
+      const next = COLOSSEUM_WAYPOINTS[nextIndex];
+      const elapsed = now - phaseStart;
+
+      if (phase === "fade_in") {
+        const p = Math.min(1, elapsed / FADE_IN_MS);
+        applyFrame(
+          current.rx,
+          current.ry,
+          current.rw,
+          current.rh,
+          easeInOutQuart(p),
+          current.zone,
+          current.elevationM,
+          false,
+        );
+        if (p >= 1) {
+          phase = "dwell";
+          phaseStart = now;
+        }
+      } else if (phase === "dwell") {
+        // İnceleme sırasında çok hafif, zarif nefes alan odak kayması (±0.004)
+        const breathe = Math.sin((elapsed / current.dwellMs) * Math.PI * 2) * 0.0035;
+        applyFrame(
+          current.rx + breathe,
+          current.ry - breathe * 0.6,
+          current.rw,
+          current.rh,
+          1,
+          current.zone,
+          current.elevationM,
+          true,
+        );
+        if (elapsed >= current.dwellMs) {
+          phase = current.breatheAfter ? "fade_out" : "glide";
+          phaseStart = now;
+        }
+      } else if (phase === "glide") {
+        const p = Math.min(1, elapsed / GLIDE_MS);
+        const e = easeInOutQuart(p);
+        const rx = current.rx + (next.rx - current.rx) * e;
+        const ry = current.ry + (next.ry - current.ry) * e;
+        const rw = current.rw + (next.rw - current.rw) * e;
+        const rh = current.rh + (next.rh - current.rh) * e;
+        const elev = current.elevationM + (next.elevationM - current.elevationM) * e;
+        applyFrame(rx, ry, rw, rh, 1, p < 0.55 ? current.zone : next.zone, elev, false);
+        if (p >= 1) {
+          index = nextIndex;
+          phase = "dwell";
+          phaseStart = now;
+        }
+      } else if (phase === "fade_out") {
+        const p = Math.min(1, elapsed / FADE_OUT_MS);
+        applyFrame(
+          current.rx,
+          current.ry,
+          current.rw,
+          current.rh,
+          1 - easeInOutQuart(p),
+          current.zone,
+          current.elevationM,
+          false,
+        );
+        if (p >= 1) {
+          index = nextIndex;
+          phase = "rest";
+          phaseStart = now;
+        }
+      } else if (phase === "rest") {
+        applyFrame(
+          current.rx,
+          current.ry,
+          current.rw,
+          current.rh,
+          0,
+          current.zone,
+          current.elevationM,
+          false,
+        );
+        if (elapsed >= REST_MS) {
+          phase = "fade_in";
+          phaseStart = now;
+        }
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        pausedAt = performance.now();
+      } else if (rafId === null) {
+        if (pausedAt !== null) {
+          phaseStart += performance.now() - pausedAt;
+          pausedAt = null;
+        }
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    rafId = requestAnimationFrame(tick);
+
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
+  }, [lensReady]);
 
   const reasonBanner =
     reason === "session_ended"
@@ -476,181 +633,139 @@ export function LoginScreen({ nextPath, reason }: LoginScreenProps) {
 
   return (
     <div
-      onPointerMove={(event) => {
-        if (event.pointerType === "touch") return;
-        const card = cardRef.current;
-        if (card && card.contains(event.target as Node)) return;
-        updatePointerTarget(event.clientX, event.clientY);
-      }}
-      className={`${styles.loginSurface} relative flex min-h-[100dvh] w-full flex-col justify-between overflow-x-hidden text-[#121212]`}
+      className={`${styles.loginSurface} relative flex min-h-[100dvh] w-full flex-col overflow-x-clip text-[#121212]`}
     >
-      {/* ÜST MİNİMAL MİMARİ BAR */}
+      {/* MİNİMAL MARKA İMZASI (Yalnızca temiz logo + başlık) */}
       <header
-        className={`${styles.topBarEnter} relative z-20 mx-auto flex w-full max-w-[1440px] items-center justify-between px-5 pt-5 sm:px-8 sm:pt-7 lg:px-12`}
+        className={`${styles.brandEnter} relative z-20 flex w-full items-center px-5 pt-5 sm:px-8 sm:pt-7 lg:absolute lg:left-0 lg:top-0 lg:px-10 lg:pt-8`}
       >
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center border border-[#121212] bg-[#121212] font-mono text-[12px] font-semibold tracking-wider text-white">
+          <div className="flex h-9 w-9 items-center justify-center bg-[#121212] font-mono text-[12px] font-semibold tracking-wider text-white">
             İB
           </div>
-          <div>
+          <div className="leading-tight">
             <div
               className="text-[15px] font-semibold tracking-[-0.02em] text-[#121212]"
               style={{ fontFamily: "var(--font-login-heading), var(--font-login-sans), sans-serif" }}
             >
               İnşa Blog
             </div>
-            <div className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#66665f]">
-              MÜHENDİS &amp; MİMAR PORTALI
+            <div className="text-[11px] font-medium tracking-[0.01em] text-[#6a6a63]">
+              Mühendis &amp; Mimar Portalı
             </div>
           </div>
-        </div>
-
-        <div className="hidden items-center gap-2.5 border border-[#dcdcd5] bg-white/75 px-3 py-1.5 backdrop-blur-sm sm:inline-flex">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#4353ff]" aria-hidden="true" />
-          <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#5c5c56]">
-            ÖZEL ÇALIŞMA ALANI · 1:200
-          </span>
         </div>
       </header>
 
-      {/* ANA SAHNE — SOL/ALT ANITSAL MİMARİ ÇİZİM & MAVİ KOPYA MERCEĞİ + SAĞDA GİRİŞ PAFTASI */}
-      <div className="relative flex flex-1 flex-col justify-between lg:justify-center">
-        {/* Etkileşimli anıtsal el çizimi + mavi kopya merceği (masaüstünde tam sahneye yaslı, mobilde formun altında) */}
-        <div className="pointer-events-none order-2 mt-4 w-full overflow-hidden lg:pointer-events-auto lg:absolute lg:inset-x-0 lg:bottom-0 lg:order-none lg:mt-0">
-          <div className="mx-auto w-full max-w-[1540px]">
-            <div
-              className={`${styles.hintEnter} mb-2 hidden pl-12 lg:flex lg:items-center lg:gap-2`}
-            >
-              <span className="font-mono text-[10px] uppercase tracking-[0.26em] text-[#787870]">
-                ( MAVİ KOPYAYI GÖRMEK İÇİN ÇİZİM ÜZERİNDE GEZİN )
-              </span>
-            </div>
+      {/* ANA TAM EKRAN MİMARİ SAHNE */}
+      <div className="relative flex flex-1 flex-col justify-between lg:min-h-[100dvh] lg:justify-center">
+        {/* DEVASA ANITSAL ROMA KOLEZYUMU + OTONOM MAVİ DETAY İNCELEYİCİSİ (stacking isolation yok -> mix-blend-multiply kusursuz kaynaşır) */}
+        <div className="pointer-events-none relative w-full px-2 pt-2 sm:px-6 lg:absolute lg:inset-0 lg:flex lg:items-end lg:justify-start lg:px-0 lg:pb-[3vh] lg:pt-[6vh]">
+          <div
+            ref={stageRef}
+            data-testid="login-blueprint-stage"
+            data-loaded={sketchLoaded ? "true" : "false"}
+            data-lens-ready={lensReady ? "true" : "false"}
+            data-scanning="false"
+            className={`${styles.sketchStage} relative mx-auto w-full max-w-[680px] select-none lg:mx-0 lg:-ml-[2.5vw] lg:w-[min(1540px,86vw)] lg:max-w-[min(1540px,calc(91dvh*1.503))]`}
+            style={{ aspectRatio: `${SKETCH_WIDTH} / ${SKETCH_HEIGHT}` }}
+          >
+            {/* 1. Ana ultra-detaylı Roma Kolezyumu el çizimi — kâğıda kesintisiz kaynaşır */}
+            <div className={`${styles.sketchReveal} relative h-full w-full mix-blend-multiply`}>
+              <Image
+                ref={sketchImgRef}
+                src={SKETCH_SRC}
+                alt="Roma Kolezyumu mimari el çizimi perspektifi"
+                width={SKETCH_WIDTH}
+                height={SKETCH_HEIGHT}
+                priority
+                unoptimized
+                draggable={false}
+                onLoad={() => setSketchLoaded(true)}
+                className="block h-full w-full select-none object-contain"
+              />
 
-            <div
-              ref={stageRef}
-              data-testid="login-blueprint-stage"
-              data-loaded={sketchLoaded ? "true" : "false"}
-              data-lens-ready={lensReady ? "true" : "false"}
-              onPointerDown={(event) => {
-                if (event.pointerType === "touch") {
-                  updatePointerTarget(event.clientX, event.clientY);
-                }
-              }}
-              className={`${styles.sketchStage} pointer-events-auto relative -ml-[10%] w-[132%] select-none sm:-ml-[6%] sm:w-[116%] lg:-ml-[6%] lg:w-[82%] xl:w-[78%]`}
-            >
-              {/* 1. Ana el çizimi katmanı — mix-blend-multiply ile kâğıt nokta ızgarasına kesintisiz kaynaşır */}
-              <div className={`${styles.sketchReveal} relative w-full mix-blend-multiply`}>
-                <Image
-                  ref={sketchImgRef}
-                  src={SKETCH_SRC}
-                  alt="El çizimi klasik kemerli mimari yapı perspektifi"
-                  width={1344}
-                  height={756}
-                  priority
-                  unoptimized
-                  draggable={false}
-                  onLoad={() => setSketchLoaded(true)}
-                  className="block h-auto w-full select-none"
-                />
-
-                {/* 2. İmleç takipli elektrik mavisi mavi kopya (blueprint) katmanı */}
-                <div aria-hidden="true" className={styles.lensLayer}>
-                  <div className="relative isolate h-full w-full bg-white">
-                    <Image
-                      src={SKETCH_SRC}
-                      alt=""
-                      width={1344}
-                      height={756}
-                      unoptimized
-                      draggable={false}
-                      className="block h-auto w-full select-none"
-                    />
-                    <div className="absolute inset-0 bg-[#4353ff] mix-blend-lighten" />
-                    <div className={`${styles.blueDots} absolute inset-0 opacity-70`} />
-                  </div>
+              {/* 2. Otonom elektrik mavisi inceleme katmanı */}
+              <div aria-hidden="true" className={styles.lensLayer}>
+                <div className="relative isolate h-full w-full bg-white">
+                  <Image
+                    src={SKETCH_SRC}
+                    alt=""
+                    width={SKETCH_WIDTH}
+                    height={SKETCH_HEIGHT}
+                    unoptimized
+                    draggable={false}
+                    className="block h-full w-full select-none object-contain"
+                  />
+                  <div className="absolute inset-0 bg-[#4353ff] mix-blend-lighten" />
+                  <div className={`${styles.blueDots} absolute inset-0 opacity-70`} />
                 </div>
               </div>
+            </div>
 
-              {/* 3. İlk açılışta alttan üste taranan elektrik mavisi ışık çizgisi */}
-              <div aria-hidden="true" className={styles.sketchScan} />
+            {/* 3. İlk açılışta alttan üste taranan elektrik mavisi ışık çizgisi */}
+            <div aria-hidden="true" className={styles.sketchScan} />
 
-              {/* 4. CAD Nişangâh Çerçevesi (4 L-köşe + merkez artısı + DETAY A + canlı X/H koordinatı) */}
-              <div aria-hidden="true" className={styles.lensFrame}>
-                <span className="absolute left-0 top-0 h-4 w-4 border-l-[1.5px] border-t-[1.5px] border-[#4353ff]" />
-                <span className="absolute right-0 top-0 h-4 w-4 border-r-[1.5px] border-t-[1.5px] border-[#4353ff]" />
-                <span className="absolute bottom-0 left-0 h-4 w-4 border-b-[1.5px] border-l-[1.5px] border-[#4353ff]" />
-                <span className="absolute bottom-0 right-0 h-4 w-4 border-b-[1.5px] border-r-[1.5px] border-[#4353ff]" />
+            {/* 4. Otonom mimari inceleme nişangâhı */}
+            <div aria-hidden="true" className={styles.lensFrame}>
+              {/* 4 keskin elektrik mavisi köşe */}
+              <span className="absolute left-0 top-0 h-4 w-4 border-l-[1.5px] border-t-[1.5px] border-[#4353ff]" />
+              <span className="absolute right-0 top-0 h-4 w-4 border-r-[1.5px] border-t-[1.5px] border-[#4353ff]" />
+              <span className="absolute bottom-0 left-0 h-4 w-4 border-b-[1.5px] border-l-[1.5px] border-[#4353ff]" />
+              <span className="absolute bottom-0 right-0 h-4 w-4 border-b-[1.5px] border-r-[1.5px] border-[#4353ff]" />
 
-                <span className="absolute inset-0 border border-[#4353ff]/20" />
+              {/* İnce çerçeve kılavuzu */}
+              <span className="absolute inset-0 border border-[#4353ff]/20" />
 
-                <span className="absolute left-1/2 top-1/2 h-px w-4 -translate-x-1/2 -translate-y-1/2 bg-[#4353ff]/80" />
-                <span className="absolute left-1/2 top-1/2 h-4 w-px -translate-x-1/2 -translate-y-1/2 bg-[#4353ff]/80" />
-
-                <span className="absolute left-2.5 top-2 font-mono text-[9.5px] font-medium uppercase tracking-[0.16em] text-[#4353ff]">
-                  DETAY A, 1:200
-                </span>
-
-                <span
-                  ref={coordRef}
-                  data-testid="login-blueprint-coordinates"
-                  className="absolute bottom-2 right-2 rounded-[3px] bg-[#4353ff] px-2 py-0.5 font-mono text-[10px] font-medium tracking-[0.06em] text-white shadow-[0_6px_16px_-4px_rgba(67,83,255,0.55)]"
-                >
-                  X 67.7 m  H 24.3 m
-                </span>
+              {/* Duraklamada süzülen ince tarama çizgisi */}
+              <div className={styles.inspectBeamWrap}>
+                <div className={styles.inspectBeam} />
               </div>
+
+              {/* Merkez hassas nişangâh */}
+              <span className="absolute left-1/2 top-1/2 h-px w-3.5 -translate-x-1/2 -translate-y-1/2 bg-[#4353ff]/75" />
+              <span className="absolute left-1/2 top-1/2 h-3.5 w-px -translate-x-1/2 -translate-y-1/2 bg-[#4353ff]/75" />
+
+              {/* Sol üst yapı katmanı */}
+              <span
+                ref={zoneRef}
+                data-testid="login-blueprint-zone"
+                className="absolute left-2 top-2 rounded-[2px] bg-[#f5f5f1]/90 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.16em] text-[#4353ff] backdrop-blur-[2px]"
+              >
+                ATTİKA · IV
+              </span>
+
+              {/* Sağ alt gerçek yapı kotu */}
+              <span
+                ref={coordRef}
+                data-testid="login-blueprint-coordinates"
+                className="absolute bottom-2 right-2 rounded-[3px] bg-[#4353ff] px-2 py-0.5 font-mono text-[9.5px] font-medium tracking-[0.06em] text-white shadow-[0_6px_16px_-4px_rgba(67,83,255,0.5)]"
+              >
+                +42.4 m
+              </span>
             </div>
           </div>
         </div>
 
-        {/* ÖN PLAN — SAĞDA SADE, KESKİN BEYAZ MİMARİ GİRİŞ PAFTASI */}
-        <div className="relative z-10 order-1 mx-auto flex w-full max-w-[1440px] flex-1 items-center justify-center px-5 py-6 sm:px-8 lg:order-none lg:justify-end lg:px-12 lg:py-8">
+        {/* SAĞDA SADE, RAFİNE VE HIZLI GİRİŞ KARTI */}
+        <div className="relative z-10 mx-auto flex w-full max-w-[1640px] flex-1 items-center justify-center px-5 pb-10 pt-4 sm:px-8 lg:justify-end lg:px-14 lg:py-8">
           <div
-            ref={cardRef}
             key={shakeKey > 0 ? `card-${shakeKey}` : "card-initial"}
-            className={`relative w-full max-w-[440px] border border-[#dcdcd5] bg-white/95 p-7 shadow-[0_28px_72px_-32px_rgba(18,18,18,0.22),0_2px_8px_rgba(18,18,18,0.04)] backdrop-blur-md sm:p-9 ${
+            className={`relative w-full max-w-[408px] border border-[#dcdcd4] bg-white/92 p-7 shadow-[0_32px_80px_-34px_rgba(18,18,18,0.22),0_2px_10px_rgba(18,18,18,0.04)] backdrop-blur-md sm:p-8 ${
               shakeKey > 0 ? styles.cardShake : styles.cardEnter
             }`}
           >
-            {/* Üst elektrik mavisi ince mimari vurgu çizgisi */}
+            {/* Üst ince mavi vurgu çizgisi */}
             <span
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-[#4353ff]"
             />
-            {/* 4 teknik pafta köşe nişangâhı */}
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-3 h-2.5 w-2.5 border-l border-t border-[#4353ff]/45"
-            />
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute right-3 top-3 h-2.5 w-2.5 border-r border-t border-[#4353ff]/45"
-            />
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute bottom-3 left-3 h-2.5 w-2.5 border-b border-l border-[#dcdcd5]"
-            />
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute bottom-3 right-3 h-2.5 w-2.5 border-b border-r border-[#dcdcd5]"
-            />
 
             {!otpChallenge ? (
               <div className={styles.stepEnter}>
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="h-[1px] w-4 bg-[#4353ff]" aria-hidden="true" />
-                      <span className="font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-[#4353ff]">
-                        GİRİŞ KAPISI
-                      </span>
-                    </div>
-                    <span className="font-mono text-[10px] tracking-[0.14em] text-[#86867f]">
-                      PAFTA 00
-                    </span>
-                  </div>
-
+                <div className="space-y-1.5">
                   <h1
-                    className="text-[30px] font-semibold leading-[1.08] tracking-[-0.03em] text-[#121212] sm:text-[34px]"
+                    className="text-[28px] font-semibold leading-[1.1] tracking-[-0.03em] text-[#121212] sm:text-[31px]"
                     style={{
                       fontFamily:
                         "var(--font-login-heading), var(--font-login-sans), sans-serif",
@@ -658,12 +773,12 @@ export function LoginScreen({ nextPath, reason }: LoginScreenProps) {
                   >
                     Oturum aç
                   </h1>
-                  <p className="text-[14px] leading-relaxed text-[#5c5c56]">
-                    Portala devam etmek için bilgilerini gir.
+                  <p className="text-[13.5px] leading-relaxed text-[#62625b]">
+                    Devam etmek için hesap bilgilerini gir.
                   </p>
                 </div>
 
-                <form onSubmit={handleCredentialsSubmit} className="mt-6 space-y-4.5" noValidate>
+                <form onSubmit={handleCredentialsSubmit} className="mt-6 space-y-4" noValidate>
                   {reasonBanner && !error ? (
                     <div
                       role="status"
@@ -814,7 +929,7 @@ export function LoginScreen({ nextPath, reason }: LoginScreenProps) {
                     type="submit"
                     disabled={submitting}
                     data-testid="login-submit"
-                    className="group mt-1 flex h-12 w-full items-center justify-center gap-2 rounded-[6px] bg-[#121212] px-5 text-[14px] font-medium text-white shadow-[0_14px_30px_-14px_rgba(18,18,18,0.65)] transition-all duration-200 hover:bg-[#4353ff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4353ff] disabled:cursor-not-allowed disabled:opacity-65 cursor-pointer"
+                    className="group mt-1 flex h-11.5 w-full items-center justify-center gap-2 rounded-[6px] bg-[#121212] px-5 text-[14px] font-medium text-white shadow-[0_14px_30px_-14px_rgba(18,18,18,0.65)] transition-all duration-200 hover:bg-[#4353ff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4353ff] disabled:cursor-not-allowed disabled:opacity-65 cursor-pointer"
                   >
                     {submitting ? (
                       <>
@@ -850,7 +965,7 @@ export function LoginScreen({ nextPath, reason }: LoginScreenProps) {
                   </div>
 
                   <h1
-                    className="text-[28px] font-semibold leading-[1.08] tracking-[-0.03em] text-[#121212] sm:text-[32px]"
+                    className="text-[27px] font-semibold leading-[1.08] tracking-[-0.03em] text-[#121212] sm:text-[30px]"
                     style={{
                       fontFamily:
                         "var(--font-login-heading), var(--font-login-sans), sans-serif",
@@ -876,8 +991,8 @@ export function LoginScreen({ nextPath, reason }: LoginScreenProps) {
                     <Mail className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
                     <span>
                       {otpChallenge.delivery === "provider_not_configured"
-                        ? "E-posta gönderici henüz Vercel'de yapılandırılmamış. Yönetici hesabından /ayarlar paneline girerek aktif 4 haneli kodu anında görebilir veya e-posta gönderimini açabilirsin."
-                        : "E-posta iletiminde gecikme oldu. Kodu tekrar gönderebilir veya yönetici /ayarlar panelindeki canlı kod kutusundan okuyabilirsin."}
+                        ? "E-posta gönderici henüz yapılandırılmamış. Yönetici hesabından /ayarlar paneline girerek aktif 4 haneli kodu anında görebilirsin."
+                        : "E-posta iletiminde gecikme oldu. Kodu tekrar gönderebilir veya yönetici /ayarlar panelinden okuyabilirsin."}
                     </span>
                   </div>
                 ) : null}
@@ -929,7 +1044,7 @@ export function LoginScreen({ nextPath, reason }: LoginScreenProps) {
                     type="submit"
                     disabled={submitting || otpDigits.join("").length !== 4}
                     data-testid="otp-submit"
-                    className="group flex h-12 w-full items-center justify-center gap-2 rounded-[6px] bg-[#121212] px-5 text-[14px] font-medium text-white shadow-[0_14px_30px_-14px_rgba(18,18,18,0.65)] transition-all duration-200 hover:bg-[#4353ff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4353ff] disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer"
+                    className="group flex h-11.5 w-full items-center justify-center gap-2 rounded-[6px] bg-[#121212] px-5 text-[14px] font-medium text-white shadow-[0_14px_30px_-14px_rgba(18,18,18,0.65)] transition-all duration-200 hover:bg-[#4353ff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4353ff] disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer"
                   >
                     {submitting ? (
                       <>

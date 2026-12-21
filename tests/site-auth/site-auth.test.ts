@@ -239,7 +239,17 @@ test("Erişim politikası: kapalı site, /ayarlar koruması ve sınırlı payla�
   });
   assert.equal(verifyOtpPublic.action, "allow");
 
-  // Giriş ekranı mimari el çizimi herkese açık, diğer özel görseller kapalı olmalı
+  // Giriş ekranı Roma Kolezyumu ve mimari el çizimi herkese açık, diğer özel görseller kapalı olmalı
+  assert.equal(
+    evaluateGuestAccess({
+      pathname: "/home/colosseum-login-sketch.webp",
+      searchParams: new URLSearchParams(),
+      method: "GET",
+      hasTourInviteGate: false,
+      tourGuestSessionIds: [],
+    }).action,
+    "allow",
+  );
   assert.equal(
     evaluateGuestAccess({
       pathname: "/home/architectural-colonnade-sketch.webp",

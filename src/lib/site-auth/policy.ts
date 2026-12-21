@@ -43,6 +43,7 @@ const PUBLIC_VIEWER_PREFIXES = [
 const PUBLIC_EXACT_PATHS = new Set([
   "/giris",
   "/home/architectural-colonnade-sketch.webp",
+  "/home/colosseum-login-sketch.webp",
   "/favicon.ico",
   "/icon.svg",
   "/robots.txt",
