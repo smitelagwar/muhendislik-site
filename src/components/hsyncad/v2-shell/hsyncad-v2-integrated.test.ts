@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import fs from "node:fs";
 import moduleApi from "node:module";
 import test from "node:test";
 
 import {
   computeDocumentHashes,
   createEmptyDocumentV2,
+  isHsyncadDocumentV2Payload,
   migrateCadModelV1ToDocumentV2,
+  parseHsyncadDocumentV2Json,
+  recomputeDocumentHashesV2,
+  serializeHsyncadDocumentV2Json,
+  validateHsyncadDocumentV2,
   type HsyncadDocumentV2,
 } from "../../../lib/hsyncad/document-v2";
 import {
@@ -1343,4 +1349,421 @@ test("T-F7.2A (Test B — N3 E2E & Uyarı Sınırları): aynı DXF 2. kez aktar�
   assert.equal(emptyAttempt.ok, false);
   assert.equal(second.store.getHashes().documentHash, hashesSecond.documentHash);
   assert.equal(second.store.getDocument().revision, revFirst);
+});
+
+// ============================================================================
+// WP-2: V2 .hsyncad.json Serileştirme/Doğrulama, Dosya Açma ve V2↔V1 Veri Koruma
+// ============================================================================
+
+test("WP-2 (serialization): web-cli-export-bridge .hsyncad.json çıktısı parseHsyncadDocumentV2Json ile kayıpsız geri okunur ve tüm hash'ler eşleşir", async () => {
+  const { createSampleParityBuildingDoc } = await loadIntegrated();
+
+  const doc = createSampleParityBuildingDoc();
+  const originalHashes = computeDocumentHashes(doc);
+
+  const bundle = exportDocumentBundleForDownload(doc, {
+    target: "hsyncad",
+    strictLossless: true,
+    fixedTimestamp: DEFAULT_WEB_CLI_EXPORT_TIMESTAMP,
+  });
+  assert.equal(bundle.ok, true);
+  assert.ok(bundle.hsyncadBackup !== null);
+
+  const jsonText = new TextDecoder().decode(bundle.hsyncadBackup.bytes);
+  const parsedRaw = JSON.parse(jsonText) as unknown;
+  assert.equal(isHsyncadDocumentV2Payload(parsedRaw), true);
+
+  const restored = parseHsyncadDocumentV2Json(jsonText);
+  const restoredHashes = recomputeDocumentHashesV2(restored);
+  assert.deepEqual(restoredHashes, originalHashes);
+  assert.equal(restored.schemaVersion, 2);
+  assert.equal(restored.documentId, doc.documentId);
+  assert.equal(restored.graph.floors.length, doc.graph.floors.length);
+  assert.equal(restored.graph.columns.length, doc.graph.columns.length);
+  assert.equal(restored.graph.beams.length, doc.graph.beams.length);
+  assert.equal(restored.graph.slabs.length, doc.graph.slabs.length);
+
+  // Zarf (envelope) biçimi ve bütünlük hash doğrulaması
+  const wrapped = {
+    format: "hsyncad-v2",
+    document: JSON.parse(serializeHsyncadDocumentV2Json(doc)) as unknown,
+    hashes: originalHashes,
+  };
+  assert.equal(isHsyncadDocumentV2Payload(wrapped), true);
+  const unwrapped = validateHsyncadDocumentV2(wrapped);
+  assert.deepEqual(recomputeDocumentHashesV2(unwrapped), originalHashes);
+
+  // Denetim kanıtındaki gerçek .hsyncad.json dosyası varsa doğrula
+  const sampleDiskPath =
+    "D:\\HsyncadIdeCadParite\\04-kanit-ve-durum\\2026-12-21-kod-denetimi\\web-hsyncad-v2-ornek-2-katli-betonarme-bina-c25-30.hsyncad.json";
+  if (fs.existsSync(sampleDiskPath)) {
+    const diskText = fs.readFileSync(sampleDiskPath, "utf8");
+    const diskDoc = parseHsyncadDocumentV2Json(diskText);
+    assert.equal(diskDoc.schemaVersion, 2);
+    assert.deepEqual(recomputeDocumentHashesV2(diskDoc), computeDocumentHashes(diskDoc));
+  }
+});
+
+test("WP-2 (serialization negatif sınırlar): bozuk veya eksik schemaVersion:2 JSON anlaşılır Türkçe hatayla reddedilir", async () => {
+  const { createSampleParityBuildingDoc } = await loadIntegrated();
+  const validDoc = createSampleParityBuildingDoc();
+  const validHashes = computeDocumentHashes(validDoc);
+
+  assert.equal(isHsyncadDocumentV2Payload(null), false);
+  assert.equal(isHsyncadDocumentV2Payload([]), false);
+  assert.equal(isHsyncadDocumentV2Payload({ schemaVersion: 1 }), false);
+  assert.equal(isHsyncadDocumentV2Payload({ schemaVersion: 2 }), false);
+
+  assert.throws(
+    () => parseHsyncadDocumentV2Json("   "),
+    /boş/i,
+  );
+  assert.throws(
+    () => parseHsyncadDocumentV2Json("{bozuk-json"),
+    /geçerli JSON değil/i,
+  );
+  assert.throws(
+    () => parseHsyncadDocumentV2Json(JSON.stringify({ schemaVersion: 3, graph: {} })),
+    /schemaVersion/i,
+  );
+  assert.throws(
+    () => {
+      const broken = structuredClone(validDoc) as unknown as Record<string, unknown>;
+      const g = broken.graph as Record<string, unknown>;
+      g.floors = [];
+      validateHsyncadDocumentV2(broken);
+    },
+    /graph\.floors/i,
+  );
+  assert.throws(
+    () => {
+      const broken = structuredClone(validDoc) as unknown as Record<string, unknown>;
+      const g = broken.graph as Record<string, unknown>;
+      delete g.beams;
+      validateHsyncadDocumentV2(broken);
+    },
+    /graph\.beams/i,
+  );
+  assert.throws(
+    () => {
+      const broken = structuredClone(validDoc) as unknown as Record<string, unknown>;
+      broken.revision = -1;
+      validateHsyncadDocumentV2(broken);
+    },
+    /revision/i,
+  );
+  assert.throws(
+    () => {
+      const broken = structuredClone(validDoc) as unknown as Record<string, unknown>;
+      const g = broken.graph as Record<string, unknown>;
+      delete g.rcParameters;
+      validateHsyncadDocumentV2(broken);
+    },
+    /graph\.rcParameters/i,
+  );
+  assert.throws(
+    () => {
+      validateHsyncadDocumentV2({
+        document: validDoc,
+        hashes: { ...validHashes, physicsHash: "0".repeat(64) },
+      });
+    },
+    /physicsHash uyuşmuyor/i,
+  );
+});
+
+test("WP-2 (openV2ProjectFromFileData + kabuk kontratı): V2 .hsyncad.json, V1 .hsyncad ve .ide11/.ide10 doğrudan açılır; ideProject ve V2↔V1 koruma bağlıdır", async () => {
+  const {
+    createSampleParityBuildingDoc,
+    openV2ProjectFromFileData,
+  } = await loadIntegrated();
+
+  const sampleDoc = createSampleParityBuildingDoc();
+  const sampleHashes = computeDocumentHashes(sampleDoc);
+
+  // 1) V2 .hsyncad.json
+  const v2Json = serializeHsyncadDocumentV2Json(sampleDoc);
+  const openedV2 = openV2ProjectFromFileData("proje.hsyncad.json", { text: v2Json });
+  assert.equal(openedV2.sourceKind, "hsyncad-v2");
+  assert.deepEqual(computeDocumentHashes(openedV2.document), sampleHashes);
+
+  // 2) V1 .hsyncad -> V2 göç
+  const v1Model = createDemoModel();
+  const openedV1 = openV2ProjectFromFileData("eski.hsyncad", {
+    text: JSON.stringify(v1Model),
+  });
+  assert.equal(openedV1.sourceKind, "hsyncad-v1");
+  assert.ok(openedV1.document.graph.columns.length > 0);
+  assert.ok(openedV1.document.graph.beams.length > 0);
+
+  // 3) .ide11 / .ide10 ikili dosya -> parseIde10 + importIdeWorkspace + migrateCadModelV1ToDocumentV2(ideProject)
+  const compiled11 = compileDocumentToIde11(sampleDoc, {
+    strictLossless: true,
+    fixedTimestamp: DEFAULT_WEB_CLI_EXPORT_TIMESTAMP,
+  });
+  assert.equal(compiled11.ok, true);
+  assert.ok(compiled11.bytes !== null);
+  const openedIde = openV2ProjectFromFileData("ornek.ide11", { bytes: compiled11.bytes });
+  assert.equal(openedIde.sourceKind, "ide-native");
+  assert.ok(openedIde.ideProject !== null);
+  assert.equal(openedIde.document.graph.floors.length, sampleDoc.graph.floors.length);
+
+  // 4) Desteklenmeyen sürüm reddi
+  assert.throws(
+    () => openV2ProjectFromFileData("bilinmeyen.hsyncad.json", { text: JSON.stringify({ schemaVersion: 99 }) }),
+    /Desteklenmeyen belge sürümü/i,
+  );
+
+  // 5) Statik kabuk sözleşme kontrolleri (workbench.tsx & hsyncad-v2-integrated.tsx)
+  const workbenchSrc = fs.readFileSync(
+    new URL("../workbench.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(workbenchSrc, /\\\.hsyncad\(\?:\\\.json\)\?\$/i);
+  assert.match(workbenchSrc, /isHsyncadDocumentV2Payload\(data\)/);
+  assert.match(workbenchSrc, /validateHsyncadDocumentV2\(data\)/);
+  assert.match(workbenchSrc, /v2SourceModelRef\.current === model/);
+  assert.match(workbenchSrc, /ideProject=\{resolveActiveModelIdeProject\(model, ideSourceSession\?\.project\) \?\? null\}/);
+  assert.match(workbenchSrc, /onDocumentChange=\{setV2MigratedDoc\}/);
+  assert.match(workbenchSrc, /onExitToClassicV1=\{handleExitToClassicV1\}/);
+
+  const integratedSrc = fs.readFileSync(
+    new URL("./hsyncad-v2-integrated.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(integratedSrc, /data-testid="v2-file-input"/);
+  assert.match(integratedSrc, /data-testid="v2-open-file-btn"/);
+  assert.match(integratedSrc, /initialDocumentV2\?: HsyncadDocumentV2/);
+  assert.match(integratedSrc, /ideProject\?: IdeProject \| null/);
+  assert.match(integratedSrc, /onExitToClassicV1\(latestDoc\)/);
+});
+
+test("WP-2R (BULGU-1): handleMigrateFromV1 çapraz proje kirlenmesini engeller (activeIdeProjectRef okumaz, V1 kaynağını ve null sıfırlamayı uygular)", async () => {
+  const {
+    createSampleParityBuildingDoc,
+    openV2ProjectFromFileData,
+    resolveV1MigrationIdeProject,
+  } = await loadIntegrated();
+
+  // Proje B (.ide11) yükle — kendi ideProject verisine sahiptir
+  const sampleDoc = createSampleParityBuildingDoc();
+  const compiledB = compileDocumentToIde11(sampleDoc, {
+    strictLossless: true,
+    fixedTimestamp: DEFAULT_WEB_CLI_EXPORT_TIMESTAMP,
+  });
+  assert.equal(compiledB.ok, true);
+  assert.ok(compiledB.bytes !== null);
+  const projectB = openV2ProjectFromFileData("projeB.ide11", { bytes: compiledB.bytes }).ideProject;
+  assert.ok(projectB !== null);
+
+  // Proje A (ideImport taşımayan saf V1 model)
+  const v1ModelA = createDemoModel();
+  assert.equal(resolveV1MigrationIdeProject(null, v1ModelA), undefined);
+  assert.equal(resolveV1MigrationIdeProject(undefined, v1ModelA), undefined);
+
+  // Proje A'nın kendi ideProject kaynağı varsa o önceliklidir
+  assert.equal(resolveV1MigrationIdeProject(projectB, v1ModelA), projectB);
+  const v1ModelWithIdeA = {
+    ...v1ModelA,
+    ideImport: {
+      source: { ...projectB, filename: "projeA.ide11" },
+      mappedIds: [],
+      references: [],
+    },
+  };
+  assert.equal(
+    resolveV1MigrationIdeProject(null, v1ModelWithIdeA)?.filename,
+    "projeA.ide11",
+  );
+
+  // Statik sözleşme: handleMigrateFromV1 activeIdeProjectRef.current OKUMAZ, yalnızca göç sonrası yazar
+  const integratedSrc = fs.readFileSync(
+    new URL("./hsyncad-v2-integrated.tsx", import.meta.url),
+    "utf8",
+  );
+  const migrateMatch = integratedSrc.match(
+    /const handleMigrateFromV1 = useCallback\([\s\S]*?\}, \[[^\]]*\]\);/,
+  );
+  assert.ok(migrateMatch !== null, "handleMigrateFromV1 bloğu bulunamadı");
+  const migrateBody = migrateMatch[0];
+  assert.match(migrateBody, /resolveV1MigrationIdeProject\(\s*ideProject,\s*v1SourceModel,\s*\)/);
+  assert.doesNotMatch(migrateBody, /activeIdeProjectRef\.current\s*\?\?/);
+  assert.match(migrateBody, /activeIdeProjectRef\.current\s*=\s*resolvedIdeProject\s*\?\?\s*null;/);
+  assert.match(migrateBody, /onMigratedFromV1Ref\.current\?\.\(migrated\.document\);/);
+  assert.match(migrateBody, /\[v1SourceModel,\s*ideProject,\s*resetStoreWithDocument\]/);
+});
+
+test("WP-2R (BULGU-2): store re-subscribe ve callback yıkımı önlenir (stabil callback'ler ve ref izolasyonu)", () => {
+  const workbenchSrc = fs.readFileSync(
+    new URL("../workbench.tsx", import.meta.url),
+    "utf8",
+  );
+  // Inline arrow prop'ları kaldırılmış olmalıdır
+  assert.doesNotMatch(workbenchSrc, /onDocumentChange=\{\(/);
+  assert.doesNotMatch(workbenchSrc, /onExitToClassicV1=\{\(/);
+  assert.match(workbenchSrc, /onDocumentChange=\{setV2MigratedDoc\}/);
+  assert.match(workbenchSrc, /onExternalDocumentOpened=\{handleV2ExternalDocumentOpened\}/);
+  assert.match(workbenchSrc, /onMigratedFromV1=\{handleV2MigratedFromV1\}/);
+  assert.match(workbenchSrc, /onExitToClassicV1=\{handleExitToClassicV1\}/);
+  assert.match(workbenchSrc, /const handleV2ExternalDocumentOpened = useCallback\(/);
+  assert.match(workbenchSrc, /const handleV2MigratedFromV1 = useCallback\(/);
+  assert.match(workbenchSrc, /const handleExitToClassicV1 = useCallback\(/);
+
+  const integratedSrc = fs.readFileSync(
+    new URL("./hsyncad-v2-integrated.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(integratedSrc, /const onDocumentChangeRef = useRef\(onDocumentChange\);/);
+  assert.match(integratedSrc, /const notifyDocumentChange = useCallback\(/);
+  assert.match(integratedSrc, /onDocumentChangeRef\.current\?\.\(nextDoc\);/);
+  assert.match(integratedSrc, /onDocumentChange=\{notifyDocumentChange\}/);
+
+  // Store aboneliği yalnız [storeEpoch] bağımlılığına sahip olmalıdır
+  const subscribeEffectMatch = integratedSrc.match(
+    /store\.subscribe\(\(\) => \{[\s\S]*?\}\);\s*\}, \[[^\]]*\]\);/,
+  );
+  assert.ok(subscribeEffectMatch !== null, "store.subscribe useEffect bloğu bulunamadı");
+  assert.match(subscribeEffectMatch[0], /\}, \[storeEpoch\]\);$/);
+
+  // resetStoreWithDocument, handleRunPreAnalysis ve handleDialogCommit bağımlılık dizilerinde onDocumentChange olmamalıdır
+  const resetMatch = integratedSrc.match(
+    /const resetStoreWithDocument = useCallback\([\s\S]*?\n  \);/,
+  );
+  assert.ok(resetMatch !== null);
+  assert.match(resetMatch[0], /\},\s*\[initialTheme\],\s*\);$/);
+
+  const preAnalysisMatch = integratedSrc.match(
+    /const handleRunPreAnalysis = useCallback\([\s\S]*?\n  \);/,
+  );
+  assert.ok(preAnalysisMatch !== null);
+  assert.match(preAnalysisMatch[0], /\},\s*\[\],\s*\);$/);
+
+  const dialogCommitMatch = integratedSrc.match(
+    /const handleDialogCommit = useCallback\([\s\S]*?\n  \);/,
+  );
+  assert.ok(dialogCommitMatch !== null);
+  assert.match(dialogCommitMatch[0], /\},\s*\[\],\s*\);$/);
+});
+
+test("WP-2R (BULGU-3): v2DirectDocLoadedRef openV2ParityMode içinde korunur ve harici V2 açılış/göç olayları senkronlanır", () => {
+  const workbenchSrc = fs.readFileSync(
+    new URL("../workbench.tsx", import.meta.url),
+    "utf8",
+  );
+  const openFnMatch = workbenchSrc.match(
+    /const openV2ParityMode = \(\) => \{[\s\S]*?\n  \};/,
+  );
+  assert.ok(openFnMatch !== null, "openV2ParityMode bloğu bulunamadı");
+  const openBody = openFnMatch[0];
+
+  const directGuardIdx = openBody.indexOf("if (v2DirectDocLoadedRef.current && v2MigratedDoc)");
+  const modelMatchIdx = openBody.indexOf("if (v2MigratedDoc && v2SourceModelRef.current === model)");
+  assert.ok(directGuardIdx >= 0, "v2DirectDocLoadedRef koruması eksik");
+  assert.ok(modelMatchIdx >= 0, "v2SourceModelRef kontrolü eksik");
+  assert.ok(
+    directGuardIdx < modelMatchIdx,
+    "v2DirectDocLoadedRef koruması v2SourceModelRef kontrolünden önce olmalıdır",
+  );
+  assert.match(
+    openBody,
+    /Açık V2 çalışma dosyası korundu; V1 modelini aktarmak için V2 içindeki 'V1 Projeyi V2'ye Aktar' butonunu kullanın\./,
+  );
+
+  // replaceModel hâlâ doğrudan V2 bayrağını sıfırlamalıdır
+  const replaceMatch = workbenchSrc.match(
+    /function replaceModel\([\s\S]*?\n  \}/,
+  );
+  assert.ok(replaceMatch !== null);
+  assert.match(replaceMatch[0], /v2DirectDocLoadedRef\.current = false;/);
+
+  // handleV2ExternalDocumentOpened ve handleV2MigratedFromV1 bayrakları doğru yönetmelidir
+  const externalOpenMatch = workbenchSrc.match(
+    /const handleV2ExternalDocumentOpened = useCallback\([\s\S]*?\}, \[\]\);/,
+  );
+  assert.ok(externalOpenMatch !== null);
+  assert.match(externalOpenMatch[0], /v2DirectDocLoadedRef\.current = true;/);
+
+  const migratedFromV1Match = workbenchSrc.match(
+    /const handleV2MigratedFromV1 = useCallback\([\s\S]*?\n  \);/,
+  );
+  assert.ok(migratedFromV1Match !== null);
+  assert.match(migratedFromV1Match[0], /v2DirectDocLoadedRef\.current = false;/);
+  assert.match(migratedFromV1Match[0], /v2SourceModelRef\.current = model;/);
+
+  // hsyncad-v2-integrated.tsx harici dosya açıldığında üst bileşene bildirmelidir
+  const integratedSrc = fs.readFileSync(
+    new URL("./hsyncad-v2-integrated.tsx", import.meta.url),
+    "utf8",
+  );
+  const fileChangeMatch = integratedSrc.match(
+    /const handleV2FileChange = useCallback\([\s\S]*?\n  \);/,
+  );
+  assert.ok(fileChangeMatch !== null);
+  assert.match(fileChangeMatch[0], /onExternalDocumentOpenedRef\.current\?\.\(opened\.document\);/);
+});
+
+test("WP-5 (Kusur #1): bayat K5 ideSourceSession, ideImport içermeyen yeni modele sızmaz (resolveActiveModelIdeProject + replaceModel)", async () => {
+  const { resolveActiveModelIdeProject } = await import("../workbench");
+  const { openV2ProjectFromFileData } = await loadIntegrated();
+
+  const k5Path = "D:\\HsyncadIdeCadParite\\04-kanit-ve-durum\\2026-12-21-kod-denetimi\\k5-v2-strict.ide11";
+  assert.ok(fs.existsSync(k5Path), `K5 test dosyası bulunamadı: ${k5Path}`);
+  const k5Bytes = new Uint8Array(fs.readFileSync(k5Path));
+  const k5SessionProject = openV2ProjectFromFileData("k5-v2-strict.ide11", { bytes: k5Bytes }).ideProject;
+  assert.ok(k5SessionProject !== null);
+
+  // Negatif regresyon: K5 sessionProject bellekte dururken ideImport içermeyen 4x4m demo model açılır
+  const demoModel = createDemoModel();
+  assert.equal(demoModel.ideImport, undefined);
+
+  const resolved = resolveActiveModelIdeProject(demoModel, k5SessionProject);
+  assert.equal(resolved, undefined);
+
+  const migrated = migrateCadModelV1ToDocumentV2(demoModel, { ideProject: resolved });
+  assert.equal(migrated.document.graph.floors.length, 1);
+  assert.equal(migrated.document.graph.foundations.length, 0);
+  assert.equal(migrated.document.graph.stairs.length, 0);
+  assert.equal(migrated.document.graph.analysisSettings.tabs.tbdySeismic.ss.value, null);
+  assert.equal(migrated.document.nativeEnvelope, null);
+  assert.equal(migrated.report.warnings.length, 0);
+
+  // Pozitif durum: model.ideImport.source mevcutsa yalnız kendi kaynağı döner (bayat K5 yerine modelinki)
+  const sampleDoc = createEmptyDocumentV2();
+  const demoWithOwnSource = {
+    ...demoModel,
+    ideImport: {
+      source: { ...k5SessionProject, filename: "kendi-kaynagi.ide11" },
+      mappedIds: [],
+      references: [],
+    },
+  };
+  assert.equal(
+    resolveActiveModelIdeProject(demoWithOwnSource, k5SessionProject)?.filename,
+    "kendi-kaynagi.ide11",
+  );
+  assert.equal(
+    resolveActiveModelIdeProject(demoWithOwnSource, demoWithOwnSource.ideImport.source),
+    demoWithOwnSource.ideImport.source,
+  );
+  assert.equal(sampleDoc.schemaVersion, 2);
+
+  // Statik sözleşme: replaceModel !next.ideImport olduğunda ideSourceSession & idePickedSource sıfırlar
+  const workbenchSrc = fs.readFileSync(
+    new URL("../workbench.tsx", import.meta.url),
+    "utf8",
+  );
+  const replaceMatch = workbenchSrc.match(/function replaceModel\([\s\S]*?\n  \}/);
+  assert.ok(replaceMatch !== null, "replaceModel bloğu bulunamadı");
+  assert.match(replaceMatch[0], /if \(!next\.ideImport\)/);
+  assert.match(replaceMatch[0], /setIdeSourceSession\(null\)/);
+  assert.match(replaceMatch[0], /setIdePickedSource\(null\)/);
+  assert.match(replaceMatch[0], /sourceRestoreId\.current\+\+/);
+  assert.match(
+    workbenchSrc,
+    /const activeIdeProject = resolveActiveModelIdeProject\(model, ideSourceSession\?\.project\);/,
+  );
+  assert.match(
+    workbenchSrc,
+    /ideProject=\{resolveActiveModelIdeProject\(model, ideSourceSession\?\.project\) \?\? null\}/,
+  );
 });

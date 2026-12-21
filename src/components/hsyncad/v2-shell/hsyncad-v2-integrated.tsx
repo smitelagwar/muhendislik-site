@@ -8,8 +8,10 @@ import {
   createEmptyDocumentV2,
   createStandardConcreteMaterialV2,
   createStandardSteelMaterialV2,
+  isHsyncadDocumentV2Payload,
   knownFact,
   migrateCadModelV1ToDocumentV2,
+  validateHsyncadDocumentV2,
   type AnalysisSettingsV2,
   type AnyGraphEntityV2,
   type AxisEntityV2,
@@ -32,7 +34,9 @@ import {
   type SlabEntityV2,
   type TieBeamFoundationV2,
 } from "../../../lib/hsyncad/document-v2";
-import type { CadModel } from "../../../lib/hsyncad/model";
+import { validateModel, type CadModel } from "../../../lib/hsyncad/model";
+import { parseIde10, type IdeProject } from "../../../lib/hsyncad/ide-import";
+import { importIdeWorkspace } from "../../../lib/hsyncad/ide-workspace";
 import {
   DEFAULT_WEB_CLI_EXPORT_TIMESTAMP,
   exportDocumentBundleForDownload,
@@ -2041,31 +2045,158 @@ export function applyDxfImportToStore(
 // 6. HsyncadV2IntegratedWorkbench — Tam Entegre Faz 6 Kabuk Sarmalayıcı
 // ============================================================================
 
+export interface V2OpenedFileResult {
+  readonly document: HsyncadDocumentV2;
+  readonly ideProject: IdeProject | null;
+  readonly sourceKind: "hsyncad-v2" | "hsyncad-v1" | "ide-native";
+  readonly warningCount: number;
+  readonly statusMessageTr: string;
+}
+
+/**
+ * V2 kabuğundan doğrudan açılan `.hsyncad.json` (V2), `.hsyncad`/`.json` (V1→V2 göç)
+ * veya `.ide10`/`.ide11`/`.ide11trial` dosyalarını doğrular ve `HsyncadDocumentV2` üretir.
+ */
+export function openV2ProjectFromFileData(
+  fileName: string,
+  payload: { readonly text?: string; readonly bytes?: ArrayBuffer | Uint8Array },
+): V2OpenedFileResult {
+  const safeName = fileName.trim() || "proje";
+
+  if (/\.(ide\d*(?:trial)?|cde)$/i.test(safeName)) {
+    if (!payload.bytes) {
+      throw new Error(`"${safeName}" için ikili dosya içeriği okunamadı.`);
+    }
+    const arrayBuffer =
+      payload.bytes instanceof Uint8Array
+        ? payload.bytes.slice().buffer
+        : payload.bytes;
+    const ideProject = parseIde10(arrayBuffer, safeName);
+    const v1Model = importIdeWorkspace(ideProject);
+    const migrated = migrateCadModelV1ToDocumentV2(v1Model, { ideProject });
+    const warnCount = migrated.report.warnings.length;
+    const warnSuffix = warnCount > 0 ? ` (${warnCount} aktarım uyarısı)` : "";
+    return {
+      document: migrated.document,
+      ideProject,
+      sourceKind: "ide-native",
+      warningCount: warnCount,
+      statusMessageTr: `"${safeName}" V2 kabuğunda açıldı: ${migrated.report.migratedCounts.floors} kat, ${migrated.report.migratedCounts.columns} kolon, ${migrated.report.migratedCounts.beams} kiriş${warnSuffix}.`,
+    };
+  }
+
+  const rawText = payload.text ?? "";
+  if (!rawText.trim()) {
+    throw new Error(`"${safeName}" dosyası boş.`);
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "söz dizimi hatası";
+    throw new Error(`"${safeName}" geçerli JSON değil: ${detail}`);
+  }
+
+  if (isHsyncadDocumentV2Payload(parsed)) {
+    const v2Doc = validateHsyncadDocumentV2(parsed);
+    return {
+      document: v2Doc,
+      ideProject: null,
+      sourceKind: "hsyncad-v2",
+      warningCount: 0,
+      statusMessageTr: `"${v2Doc.name}" V2 çalışma dosyası açıldı.`,
+    };
+  }
+
+  if (
+    typeof parsed === "object" &&
+    parsed !== null &&
+    "schemaVersion" in parsed &&
+    (parsed as Record<string, unknown>).schemaVersion !== 1 &&
+    (parsed as Record<string, unknown>).schemaVersion !== 2
+  ) {
+    throw new Error(
+      `Desteklenmeyen belge sürümü: schemaVersion=${String((parsed as Record<string, unknown>).schemaVersion)}. Yalnızca V1 veya V2 (.hsyncad.json) desteklenir.`,
+    );
+  }
+
+  const v1Model = validateModel(parsed);
+  const v1IdeProject = v1Model.ideImport?.source ?? null;
+  const migrated = migrateCadModelV1ToDocumentV2(v1Model, {
+    ideProject: v1IdeProject ?? undefined,
+  });
+  const warnCount = migrated.report.warnings.length;
+  const warnSuffix = warnCount > 0 ? ` (${warnCount} göç uyarısı)` : "";
+  return {
+    document: migrated.document,
+    ideProject: v1IdeProject,
+    sourceKind: "hsyncad-v1",
+    warningCount: warnCount,
+    statusMessageTr: `"${safeName}" V1 dosyasından V2'ye aktarıldı${warnSuffix}.`,
+  };
+}
+
+export function resolveV1MigrationIdeProject(
+  ideProject: IdeProject | null | undefined,
+  v1SourceModel: CadModel,
+): IdeProject | undefined {
+  return ideProject ?? v1SourceModel.ideImport?.source ?? undefined;
+}
+
 export interface HsyncadV2IntegratedWorkbenchProps {
   readonly initialDocument?: HsyncadDocumentV2;
+  readonly initialDocumentV2?: HsyncadDocumentV2;
   readonly initialTheme?: ThemeModeV2;
   readonly v1SourceModel?: CadModel | null;
-  readonly onExitToClassicV1?: () => void;
+  readonly ideProject?: IdeProject | null;
+  readonly onExitToClassicV1?: (latestDoc: HsyncadDocumentV2) => void;
   readonly onDocumentChange?: (document: HsyncadDocumentV2) => void;
+  readonly onExternalDocumentOpened?: (document: HsyncadDocumentV2) => void;
+  readonly onMigratedFromV1?: (document: HsyncadDocumentV2) => void;
   readonly onImportDxf?: (dxfText: string, fileName: string) => void;
 }
 
 export function HsyncadV2IntegratedWorkbench({
   initialDocument,
+  initialDocumentV2,
   initialTheme = "dark",
   v1SourceModel = null,
+  ideProject = null,
   onExitToClassicV1,
   onDocumentChange,
+  onExternalDocumentOpened,
+  onMigratedFromV1,
   onImportDxf,
 }: HsyncadV2IntegratedWorkbenchProps): React.ReactElement {
+  const onDocumentChangeRef = useRef(onDocumentChange);
+  onDocumentChangeRef.current = onDocumentChange;
+  const onExternalDocumentOpenedRef = useRef(onExternalDocumentOpened);
+  onExternalDocumentOpenedRef.current = onExternalDocumentOpened;
+  const onMigratedFromV1Ref = useRef(onMigratedFromV1);
+  onMigratedFromV1Ref.current = onMigratedFromV1;
+  const notifyDocumentChange = useCallback((nextDoc: HsyncadDocumentV2) => {
+    onDocumentChangeRef.current?.(nextDoc);
+  }, []);
+
   const [storeEpoch, setStoreEpoch] = useState<number>(0);
   const storeRef = useRef<HsyncadV2Store | null>(null);
+  const v2FileInputRef = useRef<HTMLInputElement | null>(null);
   const dxfInputRef = useRef<HTMLInputElement | null>(null);
   const dwgSnapshotRef = useRef<DwgImportSnapshot | null>(null);
+  const activeIdeProjectRef = useRef<IdeProject | null>(
+    ideProject ?? v1SourceModel?.ideImport?.source ?? null,
+  );
   const lastDxfImportSeqRef = useRef<number>(0);
+  const effectiveInitialDoc = initialDocument ?? initialDocumentV2;
   if (!storeRef.current) {
     storeRef.current = new HsyncadV2Store(
-      initialDocument ?? createSampleParityBuildingDoc(),
+      effectiveInitialDoc ??
+        (v1SourceModel
+          ? migrateCadModelV1ToDocumentV2(v1SourceModel, {
+              ideProject: activeIdeProjectRef.current ?? undefined,
+            }).document
+          : createSampleParityBuildingDoc()),
       initialTheme,
     );
   }
@@ -2095,9 +2226,9 @@ export function HsyncadV2IntegratedWorkbench({
       setCtrlQPreAnalysis(undefined);
       setBannerNote(statusTr);
       setStoreEpoch((e) => e + 1);
-      onDocumentChange?.(nextDoc);
+      onDocumentChangeRef.current?.(nextDoc);
     },
-    [initialTheme, onDocumentChange],
+    [initialTheme],
   );
 
   const handleLoadSampleParityDoc = useCallback(() => {
@@ -2119,9 +2250,37 @@ export function HsyncadV2IntegratedWorkbench({
     );
   }, [resetStoreWithDocument]);
 
+  useEffect(() => {
+    if (ideProject) {
+      activeIdeProjectRef.current = ideProject;
+    } else if (v1SourceModel?.ideImport?.source) {
+      activeIdeProjectRef.current = v1SourceModel.ideImport.source;
+    }
+  }, [ideProject, v1SourceModel]);
+
+  useEffect(() => {
+    const store = storeRef.current;
+    if (!store) return;
+    let prevDoc = store.getDocument();
+    return store.subscribe(() => {
+      const nextDoc = store.getDocument();
+      if (nextDoc !== prevDoc) {
+        prevDoc = nextDoc;
+        onDocumentChangeRef.current?.(nextDoc);
+      }
+    });
+  }, [storeEpoch]);
+
   const handleMigrateFromV1 = useCallback(() => {
     if (!v1SourceModel) return;
-    const migrated = migrateCadModelV1ToDocumentV2(v1SourceModel);
+    const resolvedIdeProject = resolveV1MigrationIdeProject(
+      ideProject,
+      v1SourceModel,
+    );
+    const migrated = migrateCadModelV1ToDocumentV2(v1SourceModel, {
+      ideProject: resolvedIdeProject,
+    });
+    activeIdeProjectRef.current = resolvedIdeProject ?? null;
     const warnSuffix =
       migrated.report.warnings.length > 0
         ? ` (${migrated.report.warnings.length} göç uyarısı)`
@@ -2130,7 +2289,8 @@ export function HsyncadV2IntegratedWorkbench({
       migrated.document,
       `V1 proje kayıpsız aktarıldı: ${migrated.report.migratedCounts.floors} kat, ${migrated.report.migratedCounts.columns} kolon, ${migrated.report.migratedCounts.beams} kiriş${warnSuffix}.`,
     );
-  }, [v1SourceModel, resetStoreWithDocument]);
+    onMigratedFromV1Ref.current?.(migrated.document);
+  }, [v1SourceModel, ideProject, resetStoreWithDocument]);
 
   const handleRunPreAnalysis = useCallback(
     (doc: HsyncadDocumentV2) => {
@@ -2147,7 +2307,7 @@ export function HsyncadV2IntegratedWorkbench({
           modalFrequenciesHz: [...mapped.modalFrequenciesHz],
           source: "hsyncad_preanalysis",
         });
-        onDocumentChange?.(nextDoc);
+        onDocumentChangeRef.current?.(nextDoc);
       }
       store?.setStatusMessage(
         report.solveBlocked
@@ -2155,7 +2315,7 @@ export function HsyncadV2IntegratedWorkbench({
           : `Hızlı 3B Ön Analiz tamamlandı (${report.elapsedMs.toFixed(1)} ms): ${report.summaryCounts.yeterli} yeterli, ${report.summaryCounts.uyari} uyarı, ${report.summaryCounts.yetersiz} yetersiz.`,
       );
     },
-    [onDocumentChange],
+    [],
   );
 
   const handleExportFormat = useCallback(
@@ -2215,12 +2375,12 @@ export function HsyncadV2IntegratedWorkbench({
         setPreAnalysisSummary(null);
         setCtrlQPreAnalysis(undefined);
         setStoreEpoch((e) => e + 1);
-        onDocumentChange?.(applied.document);
+        onDocumentChangeRef.current?.(applied.document);
       } else if (!applied.idempotentNoOp) {
-        onDocumentChange?.(applied.document);
+        onDocumentChangeRef.current?.(applied.document);
       }
     },
-    [onImportDxf, onDocumentChange],
+    [onImportDxf],
   );
 
   const handleDxfFileChange = useCallback(
@@ -2241,6 +2401,36 @@ export function HsyncadV2IntegratedWorkbench({
       }
     },
     [handleDxfImport],
+  );
+
+  const handleV2FileChange = useCallback(
+    async (event: React.ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      event.target.value = "";
+      if (!file) return;
+      try {
+        if (/\.dxf$/i.test(file.name)) {
+          const text = await file.text();
+          handleDxfImport(text, file.name);
+          return;
+        }
+        const isBinaryIde = /\.(ide\d*(?:trial)?|cde)$/i.test(file.name);
+        const opened = isBinaryIde
+          ? openV2ProjectFromFileData(file.name, { bytes: await file.arrayBuffer() })
+          : openV2ProjectFromFileData(file.name, { text: await file.text() });
+        activeIdeProjectRef.current = opened.ideProject;
+        resetStoreWithDocument(opened.document, opened.statusMessageTr);
+        onExternalDocumentOpenedRef.current?.(opened.document);
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? `Dosya açılamadı: ${err.message}`
+            : "Dosya açılamadı: Geçersiz biçim.";
+        storeRef.current?.setStatusMessage(msg);
+        setBannerNote(msg);
+      }
+    },
+    [handleDxfImport, resetStoreWithDocument],
   );
 
   const handleDialogCommit = useCallback(
@@ -2264,11 +2454,11 @@ export function HsyncadV2IntegratedWorkbench({
         return;
       }
       if (res.committed) {
-        onDocumentChange?.(store.getDocument());
+        onDocumentChangeRef.current?.(store.getDocument());
       }
       ctx.closeModal();
     },
-    [onDocumentChange],
+    [],
   );
 
   const renderModalSlot = useCallback(
@@ -2295,7 +2485,7 @@ export function HsyncadV2IntegratedWorkbench({
             onToggleRebarLockDS={(row: CtrlQTableRow) => {
               if (!store) return;
               commitCtrlQToggleLockDS(store, row);
-              onDocumentChange?.(store.getDocument());
+              onDocumentChangeRef.current?.(store.getDocument());
             }}
             onSelectEntity={(entityId) => {
               store?.setSelection([entityId]);
@@ -2350,7 +2540,7 @@ export function HsyncadV2IntegratedWorkbench({
             onApply={(selection) => {
               if (store) {
                 commitTbdyWizardSelectionToStore(store, selection);
-                onDocumentChange?.(store.getDocument());
+                onDocumentChangeRef.current?.(store.getDocument());
               }
               ctx.closeModal();
             }}
@@ -2407,7 +2597,7 @@ export function HsyncadV2IntegratedWorkbench({
         />
       );
     },
-    [ctrlQPreAnalysis, selectedRcParamKey, handleDialogCommit, onDocumentChange],
+    [ctrlQPreAnalysis, selectedRcParamKey, handleDialogCommit],
   );
 
   const activeTheme = storeRef.current.getUiState().theme;
@@ -2436,6 +2626,24 @@ export function HsyncadV2IntegratedWorkbench({
       <div style={launcherStyle} aria-label="Hsyncad V2 Parite Başlatıcı ve Geçiş Çubuğu">
         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
           <strong>Hsyncad V2 · ideCAD Parite</strong>
+          <button
+            type="button"
+            className={styles.quickBtn}
+            data-testid="v2-open-file-btn"
+            onClick={() => v2FileInputRef.current?.click()}
+            title="V2 çalışma dosyası (.hsyncad.json), V1 (.hsyncad/.json), ideCAD (.ide10/.ide11/.ide11trial) veya mimari DXF (.dxf) aç"
+          >
+            Aç (.hsyncad / .ide)
+          </button>
+          <input
+            ref={v2FileInputRef}
+            type="file"
+            accept=".hsyncad,.json,.ide10,.ide11,.ide11trial,.dxf,.DXF,application/json"
+            data-testid="v2-file-input"
+            aria-label="Hsyncad V2, V1, ideCAD veya DXF dosyası aç"
+            style={{ display: "none" }}
+            onChange={handleV2FileChange}
+          />
           <button
             type="button"
             className={styles.quickBtn}
@@ -2505,7 +2713,12 @@ export function HsyncadV2IntegratedWorkbench({
               type="button"
               className={styles.quickBtn}
               data-testid="hsyncad-exit-v2-to-v1"
-              onClick={onExitToClassicV1}
+              onClick={() => {
+                const latestDoc = storeRef.current?.getDocument();
+                if (latestDoc) {
+                  onExitToClassicV1(latestDoc);
+                }
+              }}
             >
               ← Klasik V1 Görünüme Dön
             </button>
@@ -2651,7 +2864,7 @@ export function HsyncadV2IntegratedWorkbench({
           preAnalysisSummary={preAnalysisSummary}
           onRunPreAnalysis={handleRunPreAnalysis}
           onExportFormat={handleExportFormat}
-          onDocumentChange={onDocumentChange}
+          onDocumentChange={notifyDocumentChange}
           renderModalSlot={renderModalSlot}
         />
       </div>

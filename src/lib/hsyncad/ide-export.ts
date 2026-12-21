@@ -12,8 +12,8 @@ export interface IdePlanExportOptions {
 
 export const IDE_SNAPSHOT_KIND = "hsyncad-ide-viewer";
 const MAX_SNAPSHOT_CHARACTERS = 250 * 1024 * 1024;
-const TYPES = new Set<IdeElementType>(["column", "beam", "wall", "slab", "stair", "band", "section", "axis", "slabEdge", "line", "unknown"]);
-const COLORS: Record<string, string> = { column: "#8d8db7", beam: "#00ed00", wall: "#9292bb", slab: "#dfedef", stair: "#666699", band: "#6060c0", section: "#565656", axis: "#ff6536", slabEdge: "#53538e", line: "#b6b2a5", unknown: "#8b8b8b" };
+const TYPES = new Set<IdeElementType>(["column", "beam", "wall", "wallOpening", "slab", "stair", "band", "section", "axis", "slabEdge", "line", "unknown"]);
+const COLORS: Record<string, string> = { column: "#8d8db7", beam: "#00ed00", wall: "#9292bb", wallOpening: "#d97706", slab: "#dfedef", stair: "#666699", band: "#6060c0", section: "#565656", axis: "#ff6536", slabEdge: "#53538e", line: "#b6b2a5", unknown: "#8b8b8b" };
 const INVALID = "Geçerli bir hsynCAD IDE görüntüleme dosyası değil.";
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= 1e12;
 const integer = (n: unknown, maximum = 512 * 1024 * 1024): n is number => finite(n) && Number.isInteger(n) && n >= 0 && n <= maximum;
@@ -61,6 +61,15 @@ export function validateIdeProjectSnapshot(value: unknown): asserts value is Ide
     for (const name of ["foundation", "structural", "planOnly"] as const) if (e[name] !== undefined) assert(typeof e[name] === "boolean");
     if (e.nativeTopOffset !== undefined) assert(["column", "wall"].includes(e.type) && object(e.nativeTopOffset) && finite(e.nativeTopOffset.value) && Math.abs(e.nativeTopOffset.value) <= 100 && integer(e.nativeTopOffset.sourceOffset));
     if (e.circleSection !== undefined) assert(e.type === "column" && object(e.circleSection) && point(e.circleSection.center) && finite(e.circleSection.radius) && e.circleSection.radius > 0 && e.circleSection.radius <= 50 && integer(e.circleSection.sourceOffset));
+    if (e.wallOpening !== undefined) {
+      assert(e.type === "wallOpening" && object(e.wallOpening));
+      const wo = e.wallOpening;
+      assert(wo.hostNativeId === null || integer(wo.hostNativeId, 0xffffffff));
+      assert(finite(wo.sillElevationM) && finite(wo.widthM) && wo.widthM >= 0 && finite(wo.heightM) && wo.heightM >= 0);
+      assert(wo.centerOffsetM === null || finite(wo.centerOffsetM));
+      assert(wo.alignMode === null || integer(wo.alignMode, 10));
+      if (wo.hostThicknessM !== undefined) assert(finite(wo.hostThicknessM) && wo.hostThicknessM >= 0);
+    }
     if (e.mesh !== undefined) {
       assert(object(e.mesh) && ["native-analysis-mesh", "parametric-derived"].includes(String(e.mesh.source)));
       assert(Array.isArray(e.mesh.positions) && e.mesh.positions.length > 0 && e.mesh.positions.length % 3 === 0 && e.mesh.positions.length <= 3_000_000);

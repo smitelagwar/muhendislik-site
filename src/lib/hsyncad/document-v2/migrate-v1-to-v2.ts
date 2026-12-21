@@ -1,11 +1,12 @@
 import type { CadModel, ElementConnections, Point } from "../model";
 import type { PhysicalObject, Source as V1Source, StructuralProject, Value as V1Value } from "../structural/project-schema";
-import type { IdeProject } from "../ide-import";
+import type { IdeElement, IdeProject } from "../ide-import";
 import { computeDocumentHashes, sha256Hex } from "./hashes";
 import { EXACT_TF_TO_KN } from "./units-4layer";
 import {
   CONCRETE_GRADE_CATALOG,
   createEmptyDocumentV2,
+  createShearWallOpeningV2,
   createStandardConcreteMaterialV2,
   createStandardSteelMaterialV2,
   knownFact,
@@ -19,13 +20,17 @@ import {
   type DraftingItemV2,
   type Fact,
   type FloorV2,
+  type FoundationEntityV2,
   type HsyncadDocumentV2,
+  type HorizontalOpeningEntityV2,
   type KnownFactSource,
   type LoadEntityV2,
   type MaterialV2,
   type MemberAlignV2,
   type MigrationConflictV2,
+  type OpeningEntityV2,
   type PartitionWallEntityV2,
+  type RaftFoundationV2,
   type ShearWallEntityV2,
   type SlabEntityV2,
   type StairEntityV2,
@@ -59,7 +64,9 @@ export interface MigrationReportV2 {
     shearWalls: number;
     partitionWalls: number;
     slabs: number;
+    foundations: number;
     stairs: number;
+    openings: number;
     loads: number;
     drafting: number;
   };
@@ -142,6 +149,70 @@ function isCorruptedConcreteTemplate(name: string, unitWeightTfM3?: number | nul
   return hasTestMarker || hasAbnormalGamma;
 }
 
+const VALID_EXPOSURE_CLASSES: ReadonlySet<string> = new Set([
+  "XO", "X0",
+  "XC1", "XC2", "XC3", "XC4",
+  "XS1", "XS2", "XS3",
+  "XD1", "XD2", "XD3",
+  "XF1", "XF2", "XF3", "XF4",
+  "XA1", "XA2", "XA3",
+]);
+
+function stripClosingVertex(points: readonly Point[]): Point[] {
+  if (points.length > 2) {
+    const first = points[0]!;
+    const last = points[points.length - 1]!;
+    if (Math.hypot(first.x - last.x, first.y - last.y) < 1e-8) {
+      return points.slice(0, -1).map((p) => ({ x: p.x, y: p.y }));
+    }
+  }
+  return points.map((p) => ({ x: p.x, y: p.y }));
+}
+
+function pointToSegmentDistance2D(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-12) {
+    return Math.hypot(p.x - a.x, p.y - a.y);
+  }
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+function computePolygonMinEdgeClearanceM(
+  holeContour: readonly Point[],
+  outerContour: readonly Point[],
+): number {
+  if (holeContour.length < 3 || outerContour.length < 3) return 0;
+  let minDist = Number.POSITIVE_INFINITY;
+  for (const p of holeContour) {
+    for (let i = 0; i < outerContour.length; i++) {
+      const a = outerContour[i]!;
+      const b = outerContour[(i + 1) % outerContour.length]!;
+      const d = pointToSegmentDistance2D(p, a, b);
+      if (d < minDist) minDist = d;
+    }
+  }
+  for (const p of outerContour) {
+    for (let i = 0; i < holeContour.length; i++) {
+      const a = holeContour[i]!;
+      const b = holeContour[(i + 1) % holeContour.length]!;
+      const d = pointToSegmentDistance2D(p, a, b);
+      if (d < minDist) minDist = d;
+    }
+  }
+  if (!Number.isFinite(minDist)) return 0;
+  return minDist === 0 ? 0 : Math.max(0, minDist);
+}
+
+function cloneFactOrUnknown(fact: Fact<number>, fallbackSource: KnownFactSource): Fact<number> {
+  if (fact.state === "known") {
+    return knownFact(fact.value, fact.source, fact.decision, fact.evidenceRefs);
+  }
+  return unknownFact<number>(fallbackSource);
+}
+
 function deriveDeterministicDocumentId(
   cad: CadModel,
   structural?: StructuralProject,
@@ -164,7 +235,7 @@ export function migrateCadModelV1ToDocumentV2(
   options: MigrateV1ToV2Options = {},
 ): MigrationResultV2 {
   const structural = options.structuralProject ?? cad.structural;
-  const ide = options.ideProject;
+  const ide = options.ideProject ?? cad.ideImport?.source;
 
   const warnings: string[] = [];
   const conflicts: MigrationConflictV2[] = [];
@@ -355,15 +426,52 @@ export function migrateCadModelV1ToDocumentV2(
 
   if (ide?.seismicSoil) {
     const ss = ide.seismicSoil;
-    if (tbdy.ss.state === "unknown" && ss.ss !== null) tbdy.ss = knownFact(ss.ss, "native", "accepted");
-    if (tbdy.s1.state === "unknown" && ss.s1 !== null) tbdy.s1 = knownFact(ss.s1, "native", "accepted");
-    if (tbdy.sds.state === "unknown" && ss.sds !== null) tbdy.sds = knownFact(ss.sds, "native", "accepted");
-    if (tbdy.sd1.state === "unknown" && ss.sd1 !== null) tbdy.sd1 = knownFact(ss.sd1, "native", "accepted");
-    if (fndSoil.qtKnM2.state === "unknown" && ss.bearingCapacityQtTfM2 !== null) {
+    if (tbdy.ss.state === "unknown" && ss.ss !== null && Number.isFinite(ss.ss)) {
+      tbdy.ss = knownFact(ss.ss, "native", "accepted");
+    }
+    if (tbdy.s1.state === "unknown" && ss.s1 !== null && Number.isFinite(ss.s1)) {
+      tbdy.s1 = knownFact(ss.s1, "native", "accepted");
+    }
+    if (tbdy.sds.state === "unknown" && ss.sds !== null && Number.isFinite(ss.sds)) {
+      tbdy.sds = knownFact(ss.sds, "native", "accepted");
+    }
+    if (tbdy.sd1.state === "unknown" && ss.sd1 !== null && Number.isFinite(ss.sd1)) {
+      tbdy.sd1 = knownFact(ss.sd1, "native", "accepted");
+    }
+    if (fndSoil.qtKnM2.state === "unknown" && ss.bearingCapacityQtTfM2 !== null && Number.isFinite(ss.bearingCapacityQtTfM2)) {
       fndSoil.qtKnM2 = knownFact(ss.bearingCapacityQtTfM2 * EXACT_TF_TO_KN, "native", "accepted");
     }
-    if (fndSoil.koKnM3.state === "unknown" && ss.subgradeKoTfM3 !== null) {
+    if (fndSoil.koKnM3.state === "unknown" && ss.subgradeKoTfM3 !== null && Number.isFinite(ss.subgradeKoTfM3)) {
       fndSoil.koKnM3 = knownFact(ss.subgradeKoTfM3 * EXACT_TF_TO_KN, "native", "accepted");
+    }
+    if (tbdy.rCoefficientX.state === "unknown" && ss.rEntered !== null && Number.isFinite(ss.rEntered)) {
+      tbdy.rCoefficientX = knownFact(ss.rEntered, "native", "accepted");
+    }
+    if (tbdy.rCoefficientY.state === "unknown" && ss.rEntered !== null && Number.isFinite(ss.rEntered)) {
+      tbdy.rCoefficientY = knownFact(ss.rEntered, "native", "accepted");
+    }
+    if (tbdy.importanceI.state === "unknown" && ss.importanceI !== null && Number.isFinite(ss.importanceI)) {
+      tbdy.importanceI = knownFact(ss.importanceI, "native", "accepted");
+    }
+    if (tbdy.liveLoadParticipationN.state === "unknown" && ss.liveLoadFactorN !== null && Number.isFinite(ss.liveLoadFactorN)) {
+      tbdy.liveLoadParticipationN = knownFact(ss.liveLoadFactorN, "native", "accepted");
+    }
+    if (tbdy.spectrumId.state === "unknown" && typeof ss.spectrumId === "string" && ss.spectrumId.trim()) {
+      tbdy.spectrumId = knownFact(ss.spectrumId.trim(), "native", "accepted");
+    }
+    if (tbdy.latitude.state === "unknown" && typeof ss.latitude === "number" && Number.isFinite(ss.latitude)) {
+      tbdy.latitude = knownFact(ss.latitude, "native", "accepted");
+    }
+    if (tbdy.longitude.state === "unknown" && typeof ss.longitude === "number" && Number.isFinite(ss.longitude)) {
+      tbdy.longitude = knownFact(ss.longitude, "native", "accepted");
+    }
+    const coverExposure = doc.graph.rcParameters.dialogs.coverExposure;
+    if (coverExposure.exposureClass.state === "unknown" && typeof ss.exposureClass === "string") {
+      const normalizedExposure = ss.exposureClass.trim().toUpperCase();
+      const canonicalExposure = normalizedExposure === "X0" ? "XO" : normalizedExposure;
+      if (VALID_EXPOSURE_CLASSES.has(canonicalExposure)) {
+        coverExposure.exposureClass = knownFact(canonicalExposure, "native", "accepted");
+      }
     }
   }
 
@@ -380,6 +488,28 @@ export function migrateCadModelV1ToDocumentV2(
   const physicalById = new Map<string, PhysicalObject>(
     (structural?.objects ?? []).map((o) => [o.elementId, o]),
   );
+  const ideById = new Map<string, IdeElement>((ide?.elements ?? []).map((e) => [e.id, e]));
+  const ideFoundationIds = new Set<string>(
+    (ide?.elements ?? [])
+      .filter((e) => e.type === "slab" && e.foundation === true)
+      .map((e) => e.id),
+  );
+  const materialIdSet = new Set(materials.map((m) => m.id));
+  const materialIdByIdeIndex = new Map<number, string>();
+  if (ide?.materials) {
+    for (const im of ide.materials) {
+      const candidateId = `ide-mat-${im.id}`;
+      if (materialIdSet.has(candidateId)) {
+        materialIdByIdeIndex.set(im.id, candidateId);
+      }
+    }
+  }
+  const resolveIdeMaterialId = (el: IdeElement): string =>
+    (el.materialIndex !== undefined ? materialIdByIdeIndex.get(el.materialIndex) : undefined) ??
+    defaultMaterialId;
+
+  const floorById = new Map<string, FloorV2>(floors.map((f) => [f.id, f]));
+  const migratedIdeIds = new Set<string>();
 
   const axes: AxisEntityV2[] = [];
   const columns: ColumnEntityV2[] = [];
@@ -388,15 +518,63 @@ export function migrateCadModelV1ToDocumentV2(
   const shearWalls: ShearWallEntityV2[] = [];
   const partitionWalls: PartitionWallEntityV2[] = [];
   const slabs: SlabEntityV2[] = [];
+  const foundations: FoundationEntityV2[] = [];
   const stairs: StairEntityV2[] = [];
+  const openings: OpeningEntityV2[] = [];
   const loads: LoadEntityV2[] = [];
   const drafting: DraftingItemV2[] = [];
 
+  const existingOpeningIds = new Set<string>();
+  const appendHorizontalOpeningsForHost = (
+    hostEl: IdeElement,
+    ownerKind: "slab" | "raft",
+    outerContourOverride?: readonly Point[],
+  ): string[] => {
+    const openingIds: string[] = [];
+    const outerContour = stripClosingVertex(outerContourOverride ?? hostEl.footprint ?? hostEl.points);
+    const holes = hostEl.holes ?? [];
+    for (let idx = 0; idx < holes.length; idx++) {
+      const polygonM = stripClosingVertex(holes[idx]!);
+      if (polygonM.length < 3) continue;
+      const openingId = `opening-${ownerKind}-${hostEl.id}-${idx}`;
+      if (existingOpeningIds.has(openingId)) {
+        openingIds.push(openingId);
+        continue;
+      }
+      existingOpeningIds.add(openingId);
+      const holeEntity: HorizontalOpeningEntityV2 = {
+        id: openingId,
+        nativeId: null,
+        kind: "opening",
+        ownerKind,
+        name: `${hostEl.name} Boşluk ${idx + 1}`,
+        floorId: hostEl.floorId,
+        hostId: hostEl.id,
+        polygonM,
+        minEdgeClearanceM: computePolygonMinEdgeClearanceM(polygonM, outerContour),
+        affectsPunchingPerimeter: ownerKind === "raft",
+        openingRebar: {
+          enabled: true,
+          barDiameterMm: 14,
+          barCountPerSide: 2,
+          anchorageLengthM: 0.6,
+          diagonalBarsEnabled: true,
+        },
+        dwgProvenance: null,
+      };
+      openings.push(holeEntity);
+      openingIds.push(openingId);
+    }
+    return openingIds;
+  };
+
   for (const el of cad.elements) {
     const phys = physicalById.get(el.id);
-    const nativeId = phys?.nativeId ? Number(phys.nativeId) || null : null;
+    const ideEl = ideById.get(el.id);
+    const nativeId = ideEl?.nativeId ?? (phys?.nativeId ? Number(phys.nativeId) || null : null);
 
     if (el.type === "axis") {
+      if (ideEl) migratedIdeIds.add(el.id);
       axes.push({
         id: el.id,
         nativeId,
@@ -423,6 +601,7 @@ export function migrateCadModelV1ToDocumentV2(
     }
 
     if (el.type === "column") {
+      if (ideEl) migratedIdeIds.add(el.id);
       const sectionKind =
         el.section === "circle" ? "circle" : el.section === "polygon" ? "polygon" : "rect";
       columns.push({
@@ -469,6 +648,7 @@ export function migrateCadModelV1ToDocumentV2(
     }
 
     if (el.type === "beam") {
+      if (ideEl) migratedIdeIds.add(el.id);
       if (phys?.role === "band_beam") {
         bandBeams.push({
           id: el.id,
@@ -521,6 +701,7 @@ export function migrateCadModelV1ToDocumentV2(
     }
 
     if (el.type === "wall") {
+      if (ideEl) migratedIdeIds.add(el.id);
       if (phys?.role === "infill_wall") {
         partitionWalls.push({
           id: el.id,
@@ -569,6 +750,39 @@ export function migrateCadModelV1ToDocumentV2(
     }
 
     if (el.type === "slab") {
+      if (ideEl) migratedIdeIds.add(el.id);
+
+      if (ideFoundationIds.has(el.id)) {
+        const raftContour = stripClosingVertex(el.points);
+        const openingIds = ideEl?.holes?.length
+          ? appendHorizontalOpeningsForHost(ideEl, "raft", raftContour)
+          : [];
+        const raft: RaftFoundationV2 = {
+          id: el.id,
+          nativeId,
+          kind: "foundation",
+          foundationKind: "raft",
+          name: el.name,
+          floorId: el.floorId,
+          materialId: el.materialId,
+          layer: "Radye Döşeme",
+          contour: raftContour,
+          thicknessM: el.thickness,
+          ampatmanM: 0,
+          meshTargetM: 0.5,
+          momentAngleDeg: 0,
+          subgradeReactionKoKnM3: cloneFactOrUnknown(fndSoil.koKnM3, "native"),
+          bearingCapacityQtKnM2: cloneFactOrUnknown(fndSoil.qtKnM2, "native"),
+          isBeamSupported: false,
+          designAxisIds: [],
+          openingIds,
+          rebarLockDS: { mode: phys?.designConstraints?.lockedReinforcement ? "locked" : "auto" },
+          dwgProvenance: null,
+        };
+        foundations.push(raft);
+        continue;
+      }
+
       const deadFact =
         typeof el.finishLoad === "number"
           ? knownFact(el.finishLoad, "document", "accepted")
@@ -577,7 +791,13 @@ export function migrateCadModelV1ToDocumentV2(
         typeof el.liveLoad === "number"
           ? knownFact(el.liveLoad, "document", "accepted")
           : unknownFact<number>("document");
+      const slabContour = el.points.map((p: Point) => ({ x: p.x, y: p.y }));
+      const openingIds = ideEl?.holes?.length
+        ? appendHorizontalOpeningsForHost(ideEl, "slab", slabContour)
+        : [];
 
+      // Döşeme sabit kaplama (G) ve hareketli (Q) yükleri yalnızca SlabEntityV2 üzerinde yaşar;
+      // serbest `loads[]` içine route:"area" olarak kopyalanıp çiftlenmez (S-3 / UNVERIFIED_FREE_LOAD_WRITER).
       slabs.push({
         id: el.id,
         nativeId,
@@ -587,7 +807,7 @@ export function migrateCadModelV1ToDocumentV2(
         floorId: el.floorId,
         materialId: el.materialId,
         layer: el.layer,
-        contour: el.points.map((p: Point) => ({ x: p.x, y: p.y })),
+        contour: slabContour,
         boundaryElementIds: el.boundary ? [...el.boundary.elementIds] : [],
         thicknessM: el.thickness,
         topOffsetM: el.topOffset ?? 0,
@@ -595,43 +815,15 @@ export function migrateCadModelV1ToDocumentV2(
         deadFinishLoadKnM2: deadFact,
         liveLoadKnM2: liveFact,
         designAxisIds: [],
-        openingIds: [],
+        openingIds,
         rebarLockDS: { mode: phys?.designConstraints?.lockedReinforcement ? "locked" : "auto" },
         dwgProvenance: null,
       });
-
-      if (typeof el.finishLoad === "number") {
-        loads.push({
-          id: `load-v1-slab-g-${el.id}`,
-          kind: "load",
-          name: `${el.name} Kaplama Yükü (G)`,
-          floorId: el.floorId,
-          route: "area",
-          causeId: `v1-slab-finish:${el.id}`,
-          loadCase: "G",
-          targetEntityId: el.id,
-          magnitudeSI: knownFact(el.finishLoad, "document", "accepted"),
-          unitSI: "kN/m²",
-        });
-      }
-      if (typeof el.liveLoad === "number") {
-        loads.push({
-          id: `load-v1-slab-q-${el.id}`,
-          kind: "load",
-          name: `${el.name} Hareketli Yük (Q)`,
-          floorId: el.floorId,
-          route: "area",
-          causeId: `v1-slab-live:${el.id}`,
-          loadCase: "Q",
-          targetEntityId: el.id,
-          magnitudeSI: knownFact(el.liveLoad, "document", "accepted"),
-          unitSI: "kN/m²",
-        });
-      }
       continue;
     }
 
     if (el.type === "slabEdge") {
+      if (ideEl) migratedIdeIds.add(el.id);
       drafting.push({
         id: `slabEdge-${el.id}`,
         floorId: el.floorId,
@@ -645,14 +837,90 @@ export function migrateCadModelV1ToDocumentV2(
     }
   }
 
-  // 5. IdeProject birinci sınıf merdiven ve bant kiriş (Δ=0) aktarımı + opak zarf + F9 önbelleği
+  // 5. IdeProject birinci sınıf radye, boşluklu döşeme, Tip-13 boşluk, Tip-18 perde boşluğu,
+  //    Tip-40 merdiven ve bant kiriş (Δ=0) aktarımı + opak zarf + F9 önbelleği + şeffaf uyarılar
   const existingBandIds = new Set(bandBeams.map((b) => b.id));
   const existingStairIds = new Set(stairs.map((s) => s.id));
+  const existingSlabIds = new Set(slabs.map((s) => s.id));
+  const existingFoundationIds = new Set(foundations.map((f) => f.id));
 
   if (ide) {
     for (const el of ide.elements) {
-      if (el.type === "stair" && !existingStairIds.has(el.id)) {
+      if (el.type === "slab" && el.foundation === true && !existingFoundationIds.has(el.id)) {
+        const contour = stripClosingVertex(el.footprint ?? el.points);
+        if (contour.length >= 3) {
+          existingFoundationIds.add(el.id);
+          migratedIdeIds.add(el.id);
+          const openingIds = el.holes?.length
+            ? appendHorizontalOpeningsForHost(el, "raft", contour)
+            : [];
+          const raft: RaftFoundationV2 = {
+            id: el.id,
+            nativeId: el.nativeId,
+            kind: "foundation",
+            foundationKind: "raft",
+            name: el.name,
+            floorId: el.floorId,
+            materialId: resolveIdeMaterialId(el),
+            layer: "Radye Döşeme",
+            contour,
+            thicknessM: el.thickness ?? 0.5,
+            ampatmanM: 0,
+            meshTargetM: 0.5,
+            momentAngleDeg: 0,
+            subgradeReactionKoKnM3: cloneFactOrUnknown(fndSoil.koKnM3, "native"),
+            bearingCapacityQtKnM2: cloneFactOrUnknown(fndSoil.qtKnM2, "native"),
+            isBeamSupported: false,
+            designAxisIds: [],
+            openingIds,
+            rebarLockDS: { mode: "auto" },
+            dwgProvenance: null,
+          };
+          foundations.push(raft);
+        }
+      } else if (el.type === "slab" && !el.foundation && !existingSlabIds.has(el.id)) {
+        const contour = stripClosingVertex(el.footprint ?? el.points);
+        if (contour.length >= 3) {
+          existingSlabIds.add(el.id);
+          migratedIdeIds.add(el.id);
+          const floor = floorById.get(el.floorId);
+          const rawTopOffset =
+            el.top !== undefined && floor
+              ? el.top - (floor.elevationM + floor.heightM)
+              : el.nativeZ;
+          const topOffsetM = Math.abs(rawTopOffset) < 1e-9 ? 0 : rawTopOffset;
+          const openingIds = el.holes?.length
+            ? appendHorizontalOpeningsForHost(el, "slab", contour)
+            : [];
+          slabs.push({
+            id: el.id,
+            nativeId: el.nativeId,
+            kind: "slab",
+            slabSystem: "plate",
+            name: el.name,
+            floorId: el.floorId,
+            materialId: resolveIdeMaterialId(el),
+            layer: "Döşemeler",
+            contour,
+            boundaryElementIds: [],
+            thicknessM: el.thickness ?? 0.15,
+            topOffsetM,
+            cantileverEdges: [],
+            deadFinishLoadKnM2: el.slabLoads
+              ? knownFact(el.slabLoads.finishTfM2 * EXACT_TF_TO_KN, "native", "accepted")
+              : unknownFact<number>("native"),
+            liveLoadKnM2: el.slabLoads
+              ? knownFact(el.slabLoads.liveTfM2 * EXACT_TF_TO_KN, "native", "accepted")
+              : unknownFact<number>("native"),
+            designAxisIds: [],
+            openingIds,
+            rebarLockDS: { mode: "auto" },
+            dwgProvenance: null,
+          });
+        }
+      } else if (el.type === "stair" && !existingStairIds.has(el.id)) {
         existingStairIds.add(el.id);
+        migratedIdeIds.add(el.id);
         const origin = el.points[0] ?? { x: 0, y: 0 };
         stairs.push({
           id: el.id,
@@ -660,11 +928,11 @@ export function migrateCadModelV1ToDocumentV2(
           kind: "stair",
           name: el.name,
           floorId: el.floorId,
-          materialId: defaultMaterialId,
+          materialId: resolveIdeMaterialId(el),
           layer: "Merdiven",
           creationMode: "stmTemplate",
           stmTemplateName: null,
-          routePolygonM: el.footprint ? el.footprint.map((p) => ({ x: p.x, y: p.y })) : null,
+          routePolygonM: el.footprint ? stripClosingVertex(el.footprint) : null,
           origin: { x: origin.x, y: origin.y },
           rotationRad: el.rotation,
           slabThicknessM: el.thickness ?? 0.15,
@@ -688,6 +956,7 @@ export function migrateCadModelV1ToDocumentV2(
         });
       } else if (el.type === "band" && !existingBandIds.has(el.id)) {
         existingBandIds.add(el.id);
+        migratedIdeIds.add(el.id);
         const start = el.points[0] ?? { x: 0, y: 0 };
         const end = el.points[1] ?? { x: start.x + 1, y: start.y };
         const height =
@@ -701,7 +970,7 @@ export function migrateCadModelV1ToDocumentV2(
           bandType: "outer",
           name: el.name,
           floorId: el.floorId,
-          materialId: defaultMaterialId,
+          materialId: resolveIdeMaterialId(el),
           layer: "Kirişler",
           start: { x: start.x, y: start.y },
           end: { x: end.x, y: end.y },
@@ -712,6 +981,105 @@ export function migrateCadModelV1ToDocumentV2(
           dwgProvenance: null,
         });
       }
+    }
+
+    // İkinci geçiş: Tip-18 perde boşluklarını sahip perdelere (floorId + nativeId) bağla
+    const shearWallByFloorAndNativeId = new Map<string, ShearWallEntityV2>();
+    for (const wall of shearWalls) {
+      if (wall.nativeId !== null) {
+        shearWallByFloorAndNativeId.set(`${wall.floorId}:${wall.nativeId}`, wall);
+      }
+    }
+
+    for (const el of ide.elements) {
+      if (el.type !== "wallOpening") continue;
+      if (existingOpeningIds.has(el.id)) {
+        migratedIdeIds.add(el.id);
+        continue;
+      }
+      const meta = el.wallOpening;
+      if (!meta || meta.hostNativeId === null) {
+        warnings.push(
+          `Perde boşluğu aktarılamadı [${el.id}] (${el.name}): sahip perde kimliği (hostNativeId) eksik.`,
+        );
+        continue;
+      }
+      const hostWall = shearWallByFloorAndNativeId.get(`${el.floorId}:${meta.hostNativeId}`);
+      if (!hostWall) {
+        warnings.push(
+          `Perde boşluğu aktarılamadı [${el.id}] (${el.name}): sahip perde bulunamadı (kat=${el.floorId}, hostNativeId=${meta.hostNativeId}).`,
+        );
+        continue;
+      }
+      const fallbackWidth =
+        el.points.length >= 2
+          ? Math.hypot(el.points[1]!.x - el.points[0]!.x, el.points[1]!.y - el.points[0]!.y)
+          : 0;
+      const widthM = meta.widthM > 0 ? meta.widthM : fallbackWidth;
+      const heightM = meta.heightM;
+      if (!Number.isFinite(widthM) || widthM <= 0 || !Number.isFinite(heightM) || heightM <= 0) {
+        warnings.push(
+          `Perde boşluğu aktarılamadı [${el.id}] (${el.name}): geçersiz boyutlar (genişlik=${widthM}, yükseklik=${heightM}).`,
+        );
+        continue;
+      }
+
+      const dx = hostWall.end.x - hostWall.start.x;
+      const dy = hostWall.end.y - hostWall.start.y;
+      const wallLen = Math.hypot(dx, dy);
+      let uOffsetM = 0;
+      if (wallLen >= 1e-8) {
+        const ux = dx / wallLen;
+        const uy = dy / wallLen;
+        if (el.points.length >= 2) {
+          const p0 = el.points[0]!;
+          const p1 = el.points[1]!;
+          const proj0 = (p0.x - hostWall.start.x) * ux + (p0.y - hostWall.start.y) * uy;
+          const proj1 = (p1.x - hostWall.start.x) * ux + (p1.y - hostWall.start.y) * uy;
+          uOffsetM = Math.max(0, Math.min(proj0, proj1));
+        } else if (meta.centerOffsetM !== null && Number.isFinite(meta.centerOffsetM)) {
+          uOffsetM = Math.max(0, wallLen / 2 + meta.centerOffsetM - widthM / 2);
+        }
+      }
+      if (Math.abs(uOffsetM) < 1e-9) uOffsetM = 0;
+
+      const rawSill = meta.sillElevationM;
+      const vBottomM = !Number.isFinite(rawSill) || Math.abs(rawSill) < 1e-6 || rawSill < 0 ? 0 : rawSill;
+      if (Number.isFinite(rawSill) && rawSill < -1e-6) {
+        warnings.push(
+          `Perde boşluğu [${el.id}] (${el.name}) negatif denizlik kotu (${rawSill} m) 0 m olarak sınırlandırıldı.`,
+        );
+      }
+
+      const wallOpeningEntity = createShearWallOpeningV2({
+        id: el.id,
+        nativeId: el.nativeId,
+        name: el.name,
+        floorId: el.floorId,
+        hostId: hostWall.id,
+        uOffsetM,
+        vBottomM,
+        widthM,
+        heightM,
+      });
+      existingOpeningIds.add(el.id);
+      openings.push(wallOpeningEntity);
+      migratedIdeIds.add(el.id);
+    }
+
+    // Şeffaf kayıp bildirimi: V2 koleksiyonlarına taşınamayan hiçbir eleman sessizce düşürülmez.
+    for (const el of ide.elements) {
+      if (!migratedIdeIds.has(el.id) && el.type !== "wallOpening") {
+        warnings.push(`Aktarılamayan IDE elemanı [${el.id}] (${el.name}, tür=${el.type})`);
+      }
+    }
+    if (ide.coverage.unsupportedRecords > 0) {
+      const details = Object.entries(ide.coverage.unsupportedTypes)
+        .map(([k, v]) => `${k}: ${v}`)
+        .join(", ");
+      warnings.push(
+        `IDE dosyasında çözümlenemeyen ${ide.coverage.unsupportedRecords} kayıt var${details ? ` (${details})` : ""}.`,
+      );
     }
 
     const mappedFormat: "ide10-201094" | "ide11-211220" | "ide11trial" =
@@ -737,7 +1105,9 @@ export function migrateCadModelV1ToDocumentV2(
   doc.graph.shearWalls = shearWalls;
   doc.graph.partitionWalls = partitionWalls;
   doc.graph.slabs = slabs;
+  doc.graph.foundations = foundations;
   doc.graph.stairs = stairs;
+  doc.graph.openings = openings;
   doc.graph.loads = loads;
   doc.graph.conflicts = conflicts;
   doc.drafting = drafting;
@@ -769,7 +1139,9 @@ export function migrateCadModelV1ToDocumentV2(
       shearWalls: shearWalls.length,
       partitionWalls: partitionWalls.length,
       slabs: slabs.length,
+      foundations: foundations.length,
       stairs: stairs.length,
+      openings: openings.length,
       loads: loads.length,
       drafting: drafting.length,
     },

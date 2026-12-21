@@ -1,9 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { createDemoModel, type CadModel } from "../model";
 import { createStructuralProject, type StructuralProject } from "../structural/project-schema";
-import type { IdeProject } from "../ide-import";
+import { parseIde10, type IdeProject } from "../ide-import";
+import { importIdeWorkspace } from "../ide-workspace";
+import { validateIdeProjectSnapshot } from "../ide-export";
+import {
+  compileDocumentToIde10,
+  compileDocumentToIde11,
+  exportDocumentBundleForDownload,
+} from "../authoring";
+import { runGeometryCheck15 } from "../qa-and-takeoff";
 import {
   EXACT_TF_TO_KN,
   LAYER_3_FORBIDDEN_PROFILE_KEYS,
@@ -961,6 +971,11 @@ test("T22: v1 -> v2 göçü aynı girdi üzerinde 2. kez çalıştırıldığın
     run1.document.graph.beams.map((b) => b.id),
     run2.document.graph.beams.map((b) => b.id),
   );
+  // S-3: Döşeme G/Q yükleri yalnızca SlabEntityV2 üzerinde yaşar, serbest area yüküne çiftlenmez.
+  const migratedLoadedSlab = run1.document.graph.slabs.find((s) => s.id === "slab-loaded");
+  assert.equal(migratedLoadedSlab?.deadFinishLoadKnM2.value, 1.2);
+  assert.equal(migratedLoadedSlab?.liveLoadKnM2.value, 2.0);
+  assert.equal(run1.document.graph.loads.length, 0);
   assert.equal(run1.document.graph.loads.length, run2.document.graph.loads.length);
 });
 
@@ -1355,4 +1370,560 @@ test("T26 (F5-C1): Aynı rota içinde (causeId, loadCase) G+Q çifti geçerlidir
       }),
     /Çift yük hatası.*çapraz rota.*partition-wall-d01/i,
   );
+});
+
+function buildSyntheticK5LikeDoc() {
+  const doc = createEmptyDocumentV2({
+    documentId: "synth-k5-roundtrip",
+    name: "Sentetik K5 3 Katli",
+  });
+  doc.graph.floors = [
+    {
+      id: "floor-0",
+      nativeId: null,
+      name: "Zemin Kat",
+      index: 0,
+      elevationM: 0,
+      heightM: 3.2,
+      architecturalOffsetM: 0,
+      isRigidX: false,
+      isRigidY: false,
+      isBasement: false,
+      isElevatorMachineRoom: false,
+      liveLoadParticipationN: knownFact(0.3, "user", "accepted"),
+    },
+    {
+      id: "floor-1",
+      nativeId: null,
+      name: "1. Normal Kat",
+      index: 1,
+      elevationM: 3.2,
+      heightM: 3.0,
+      architecturalOffsetM: 0,
+      isRigidX: false,
+      isRigidY: false,
+      isBasement: false,
+      isElevatorMachineRoom: false,
+      liveLoadParticipationN: knownFact(0.3, "user", "accepted"),
+    },
+    {
+      id: "floor-2",
+      nativeId: null,
+      name: "2. Normal Kat",
+      index: 2,
+      elevationM: 6.2,
+      heightM: 3.0,
+      architecturalOffsetM: 0,
+      isRigidX: false,
+      isRigidY: false,
+      isBasement: false,
+      isElevatorMachineRoom: false,
+      liveLoadParticipationN: knownFact(0.3, "user", "accepted"),
+    },
+  ];
+  const tbdy = doc.graph.analysisSettings.tabs.tbdySeismic;
+  tbdy.ss = knownFact(1.15, "user", "accepted");
+  tbdy.s1 = knownFact(0.31, "user", "accepted");
+  tbdy.sds = knownFact(1.196, "user", "accepted");
+  tbdy.sd1 = knownFact(0.6169, "user", "accepted");
+  tbdy.soilClass = knownFact("ZC", "user", "accepted");
+  tbdy.rCoefficientX = knownFact(6, "user", "accepted");
+  tbdy.rCoefficientY = knownFact(6, "user", "accepted");
+  tbdy.importanceI = knownFact(1.0, "user", "accepted");
+  tbdy.liveLoadParticipationN = knownFact(0.3, "user", "accepted");
+  tbdy.spectrumId = knownFact("DSF1", "user", "accepted");
+  tbdy.latitude = knownFact(38.4237, "user", "accepted");
+  tbdy.longitude = knownFact(27.1428, "user", "accepted");
+  const fndSoil = doc.graph.analysisSettings.tabs.foundationSoil;
+  fndSoil.koKnM3 = knownFact(2400 * EXACT_TF_TO_KN, "user", "accepted");
+  fndSoil.qtKnM2 = knownFact(22 * EXACT_TF_TO_KN, "user", "accepted");
+  doc.graph.rcParameters.dialogs.coverExposure.exposureClass = knownFact("XC2", "user", "accepted");
+
+  for (let fi = 0; fi < 3; fi++) {
+    const floorId = `floor-${fi}`;
+    doc.graph.axes.push(
+      {
+        id: `ax-x-${fi}`,
+        nativeId: null,
+        kind: "axis",
+        name: "A",
+        floorId,
+        layer: "Akslar",
+        geometryKind: "line",
+        start: { x: 0, y: 0 },
+        end: { x: 6, y: 0 },
+        orientation: "horizontal",
+        labelSide: "both",
+        extensionStartM: 0,
+        extensionEndM: 0,
+        isMinor: false,
+        dwgProvenance: null,
+      },
+      {
+        id: `ax-y-${fi}`,
+        nativeId: null,
+        kind: "axis",
+        name: "1",
+        floorId,
+        layer: "Akslar",
+        geometryKind: "line",
+        start: { x: 0, y: 0 },
+        end: { x: 0, y: 4 },
+        orientation: "vertical",
+        labelSide: "both",
+        extensionStartM: 0,
+        extensionEndM: 0,
+        isMinor: false,
+        dwgProvenance: null,
+      },
+    );
+    const cols: [string, number, number][] = [
+      ["S1", 0, 0],
+      ["S2", 6, 0],
+      ["S3", 6, 4],
+      ["S4", 0, 4],
+    ];
+    for (const [cname, x, y] of cols) {
+      doc.graph.columns.push({
+        ...createBaseColumn({
+          id: `col-${fi}-${cname}`,
+          floorId,
+          name: cname,
+          position: { x, y },
+          bM: 0.4,
+          hM: 0.4,
+          eccentricityXM: 0,
+          eccentricityYM: 0,
+          worldLockedFaces: null,
+          anchorMode: "center",
+        }),
+      });
+    }
+    doc.graph.beams.push(
+      createBaseBeam({ id: `bm-${fi}-1`, floorId, name: "K1", start: { x: 0, y: 0 }, end: { x: 6, y: 0 }, bM: 0.25, hM: 0.5 }),
+      createBaseBeam({ id: `bm-${fi}-2`, floorId, name: "K2", start: { x: 6, y: 0 }, end: { x: 6, y: 4 }, bM: 0.25, hM: 0.5 }),
+      createBaseBeam({ id: `bm-${fi}-3`, floorId, name: "K3", start: { x: 6, y: 4 }, end: { x: 0, y: 4 }, bM: 0.25, hM: 0.5 }),
+    );
+    const wallId = `wall-${fi}`;
+    doc.graph.shearWalls.push({
+      ...createBaseWall(wallId, floorId),
+      name: "P1",
+      start: { x: 0, y: 0 },
+      end: { x: 0, y: 4 },
+      thicknessM: 0.25,
+    });
+    // Alt katta v=0 kapı çentiği, üst katlarda v>0 pencere iç halkası
+    doc.graph.openings.push(
+      createShearWallOpeningV2({
+        id: `op-wall-${fi}`,
+        name: fi === 0 ? "KP1" : "PN1",
+        floorId,
+        hostId: wallId,
+        uOffsetM: 1.5,
+        vBottomM: fi === 0 ? 0 : 1.1,
+        widthM: 0.8,
+        heightM: fi === 0 ? 2.1 : 0.9,
+      }),
+    );
+    const slabId = `slab-${fi}`;
+    doc.graph.slabs.push({
+      ...createBaseSlab(slabId, floorId),
+      name: "D2",
+      deadFinishLoadKnM2: knownFact(1.5, "user", "accepted"),
+      liveLoadKnM2: knownFact(2.0, "user", "accepted"),
+      openingIds: [`hole-slab-${fi}`],
+    });
+    doc.graph.openings.push({
+      id: `hole-slab-${fi}`,
+      nativeId: null,
+      kind: "opening",
+      ownerKind: "slab",
+      name: "DB1",
+      floorId,
+      hostId: slabId,
+      polygonM: [
+        { x: 2.0, y: 1.0 },
+        { x: 3.2, y: 1.0 },
+        { x: 3.2, y: 2.2 },
+        { x: 2.0, y: 2.2 },
+      ],
+      minEdgeClearanceM: 1.0,
+      affectsPunchingPerimeter: false,
+      openingRebar: {
+        enabled: true,
+        barDiameterMm: 14,
+        barCountPerSide: 2,
+        anchorageLengthM: 0.6,
+        diagonalBarsEnabled: true,
+      },
+      dwgProvenance: null,
+    });
+    doc.graph.stairs.push({
+      id: `stair-${fi}`,
+      nativeId: null,
+      kind: "stair",
+      name: "MRD1",
+      floorId,
+      materialId: "mat-c25",
+      layer: "Merdiven",
+      creationMode: "stmTemplate",
+      stmTemplateName: null,
+      routePolygonM: null,
+      origin: { x: 8.5, y: 1.5 },
+      rotationRad: 0,
+      slabThicknessM: 0.15,
+      mainBarDiaMm: 14,
+      smartConnect2323: false,
+      analysisMode: "withStructure",
+      areas: [],
+      edgeSupports: [],
+      designAxisIds: [],
+      rebarLockDS: { mode: "auto" },
+      dwgProvenance: null,
+    });
+  }
+  doc.graph.foundations.push({
+    id: "raft-rd1",
+    nativeId: null,
+    kind: "foundation",
+    foundationKind: "raft",
+    name: "RD1",
+    floorId: "floor-0",
+    materialId: "mat-c25",
+    layer: "Radye Döşeme",
+    contour: [
+      { x: -0.5, y: -0.5 },
+      { x: 6.5, y: -0.5 },
+      { x: 6.5, y: 4.5 },
+      { x: -0.5, y: 4.5 },
+    ],
+    thicknessM: 0.55,
+    ampatmanM: 0.5,
+    meshTargetM: 0.5,
+    momentAngleDeg: 0,
+    subgradeReactionKoKnM3: knownFact(2400 * EXACT_TF_TO_KN, "user", "accepted"),
+    bearingCapacityQtKnM2: knownFact(22 * EXACT_TF_TO_KN, "user", "accepted"),
+    isBeamSupported: false,
+    designAxisIds: [],
+    openingIds: ["raft-hole-1"],
+    rebarLockDS: { mode: "auto" },
+    dwgProvenance: null,
+  });
+  doc.graph.openings.push({
+    id: "raft-hole-1",
+    nativeId: null,
+    kind: "opening",
+    ownerKind: "raft",
+    name: "RD_BOSLUK",
+    floorId: "floor-0",
+    hostId: "raft-rd1",
+    polygonM: [
+      { x: 4.0, y: 1.5 },
+      { x: 5.0, y: 1.5 },
+      { x: 5.0, y: 2.5 },
+      { x: 4.0, y: 2.5 },
+    ],
+    minEdgeClearanceM: 0.5,
+    affectsPunchingPerimeter: true,
+    openingRebar: {
+      enabled: true,
+      barDiameterMm: 14,
+      barCountPerSide: 2,
+      anchorageLengthM: 0.6,
+      diagonalBarsEnabled: true,
+    },
+    dwgProvenance: null,
+  });
+  return doc;
+}
+
+test("T27 (WP-3 S-2/S-3/S-5): Sentetik 3 katlı (radye+boşluk, boşluklu döşeme, kapı/pencere perde boşluğu, merdiven) .ide11/.ide10 tam round-trip göçü", () => {
+  const sourceDoc = buildSyntheticK5LikeDoc();
+  const targets: Array<"ide11" | "ide10"> = ["ide11", "ide10"];
+
+  for (const fmt of targets) {
+    const compiled =
+      fmt === "ide11"
+        ? compileDocumentToIde11(sourceDoc, { strictLossless: true })
+        : compileDocumentToIde10(sourceDoc, { strictLossless: true });
+    assert.equal(compiled.ok, true, `${fmt} ilk derleme başarısız`);
+    const bytes = compiled.bytes!;
+    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+
+    const ide = parseIde10(ab, `synth-k5.${fmt}`);
+    const cad = importIdeWorkspace(ide);
+    // S-2: options.ideProject geçmeden cad.ideImport?.source fallback'i çalışmalı!
+    const { document: migrated, report } = migrateCadModelV1ToDocumentV2(cad);
+
+    assert.equal(report.warnings.length, 0, `${fmt} beklenmeyen uyarı: ${report.warnings.join(" | ")}`);
+    assert.equal(migrated.graph.foundations.length, 1, `${fmt} foundations`);
+    assert.equal(migrated.graph.foundations[0]?.foundationKind, "raft");
+    assert.equal(migrated.graph.foundations[0]?.name, "RD1");
+    assert.equal(migrated.graph.stairs.length, 3, `${fmt} stairs`);
+    assert.equal(migrated.graph.slabs.length, 3, `${fmt} holed slabs`);
+    assert.equal(migrated.graph.openings.filter((o) => o.ownerKind === "slab").length, 3, `${fmt} slab holes`);
+    assert.equal(migrated.graph.openings.filter((o) => o.ownerKind === "raft").length, 1, `${fmt} raft holes`);
+    assert.equal(migrated.graph.openings.filter((o) => o.ownerKind === "shearWall").length, 3, `${fmt} wall openings`);
+    assert.equal(
+      migrated.graph.openings.some((o) => o.ownerKind === "shearWall" && o.boundaryKind === "bottomNotch_v0"),
+      true,
+      `${fmt} v=0 kapı çentiği korunmalı`,
+    );
+    assert.equal(
+      migrated.graph.openings.filter((o) => o.ownerKind === "shearWall" && o.boundaryKind === "interiorHole_vPos").length,
+      2,
+      `${fmt} v>0 pencere iç halkaları korunmalı`,
+    );
+    assert.equal(migrated.graph.loads.length, 0, `${fmt} sahte serbest area yükü olmamalı`);
+    assert.equal(migrated.graph.rcParameters.dialogs.coverExposure.exposureClass.value, "XC2");
+    assert.equal(migrated.graph.rcParameters.dialogs.coverExposure.exposureClass.source, "native");
+    assert.equal(migrated.graph.analysisSettings.tabs.tbdySeismic.rCoefficientX.value, 6);
+    assert.equal(migrated.graph.analysisSettings.tabs.tbdySeismic.rCoefficientY.value, 6);
+    assert.equal(migrated.graph.analysisSettings.tabs.tbdySeismic.importanceI.value, 1);
+    assert.equal(migrated.graph.analysisSettings.tabs.tbdySeismic.liveLoadParticipationN.value, 0.3);
+    assert.equal(migrated.nativeEnvelope?.sourceFilename, `synth-k5.${fmt}`);
+
+    // Göç edilen belge hem .ide11 hem .ide10 hedefinde strictLossless: true ile yeniden derlenmeli!
+    const reExport11 = compileDocumentToIde11(migrated, { strictLossless: true });
+    const reExport10 = compileDocumentToIde10(migrated, { strictLossless: true });
+    assert.equal(reExport11.ok, true, `${fmt}->ide11 strictLossless başarısız: ${JSON.stringify(reExport11.diagnostics)}`);
+    assert.equal(reExport10.ok, true, `${fmt}->ide10 strictLossless başarısız: ${JSON.stringify(reExport10.diagnostics)}`);
+    assert.equal(reExport11.diagnostics.length, 0);
+    assert.equal(reExport10.diagnostics.length, 0);
+  }
+});
+
+test("T28 (WP-3 S-2): X0 çevre etki sınıfı XO olarak normalize edilir ve nativeEnvelope doludur", () => {
+  const cad = createDemoModel();
+  const ide: IdeProject = {
+    format: "ide11",
+    filename: "x0-test.ide11",
+    name: "X0 Test",
+    byteLength: 2048,
+    floors: [{ id: "floor-0", name: "Zemin kat", elevation: 0, height: 3, sourceOffset: 0, endOffset: 100 }],
+    elements: [],
+    coverage: {
+      candidateRecords: 0,
+      decodedRecords: 0,
+      unsupportedRecords: 0,
+      ignoredTemplateRecords: 0,
+      holeRecords: 0,
+      rejectedCandidates: 0,
+      byType: {},
+      unsupportedTypes: {},
+      limitations: [],
+    },
+    warnings: [],
+    seismicSoil: {
+      exposureClass: "X0",
+      rEntered: 7,
+      rSelectedRatio: 1,
+      liveLoadFactorN: 0.3,
+      subgradeKoTfM3: 3000,
+      bearingCapacityQtTfM2: 25,
+      importanceI: 1.2,
+      spectrumId: "DSF1",
+      ss: 0.85,
+      s1: 0.22,
+      sds: 1.02,
+      sd1: 0.33,
+      latitude: 39.9,
+      longitude: 32.85,
+    },
+  };
+  const { document } = migrateCadModelV1ToDocumentV2(cad, { ideProject: ide });
+  assert.equal(document.graph.rcParameters.dialogs.coverExposure.exposureClass.value, "XO");
+  assert.equal(document.graph.analysisSettings.tabs.tbdySeismic.rCoefficientX.value, 7);
+  assert.equal(document.graph.analysisSettings.tabs.tbdySeismic.rCoefficientY.value, 7);
+  assert.equal(document.graph.analysisSettings.tabs.tbdySeismic.importanceI.value, 1.2);
+  assert.equal(document.graph.analysisSettings.tabs.tbdySeismic.liveLoadParticipationN.value, 0.3);
+  assert.equal(document.graph.analysisSettings.tabs.tbdySeismic.spectrumId.value, "DSF1");
+  assert.equal(document.graph.analysisSettings.tabs.tbdySeismic.latitude.value, 39.9);
+  assert.equal(document.graph.analysisSettings.tabs.tbdySeismic.longitude.value, 32.85);
+  assert.equal(document.nativeEnvelope?.sourceFormat, "ide11-211220");
+  assert.equal(document.nativeEnvelope?.sourceFilename, "x0-test.ide11");
+});
+
+test("T29 (WP-3 S-5): Sahipsiz perde boşluğu, aktarılamayan eleman ve unsupportedRecords şeffaf warnings üretir", () => {
+  const cad = createDemoModel();
+  const ide: IdeProject = {
+    format: "ide10",
+    filename: "warn-test.ide10",
+    name: "Uyarı Test",
+    byteLength: 1024,
+    floors: [{ id: "floor-0", name: "Zemin kat", elevation: 0, height: 3, sourceOffset: 0, endOffset: 100 }],
+    elements: [
+      {
+        id: "floor-0:777",
+        nativeId: 777,
+        name: "PN-ORPHAN",
+        type: "wallOpening",
+        floorId: "floor-0",
+        points: [{ x: 0, y: 0 }, { x: 1, y: 0 }],
+        sourceOffset: 50,
+        primitiveType: 18,
+        layerId: 95,
+        nativeZ: 1.0,
+        lateralOffset: 0,
+        rotation: 0,
+        wallOpening: {
+          hostNativeId: 999999,
+          sillElevationM: 1.0,
+          widthM: 1.0,
+          heightM: 1.2,
+          centerOffsetM: 0,
+          alignMode: 2,
+        },
+      },
+      {
+        id: "floor-0:888",
+        nativeId: 888,
+        name: "BILINMEYEN-1",
+        type: "unknown",
+        floorId: "floor-0",
+        points: [{ x: 0, y: 0 }],
+        sourceOffset: 80,
+        primitiveType: 99,
+        layerId: 1,
+        nativeZ: 0,
+        lateralOffset: 0,
+        rotation: 0,
+      },
+    ],
+    coverage: {
+      candidateRecords: 3,
+      decodedRecords: 2,
+      unsupportedRecords: 1,
+      ignoredTemplateRecords: 0,
+      holeRecords: 0,
+      rejectedCandidates: 0,
+      byType: { wallOpening: 1, unknown: 1 },
+      unsupportedTypes: { "Tür 99": 1 },
+      limitations: [],
+    },
+    warnings: [],
+  };
+  const { report } = migrateCadModelV1ToDocumentV2(cad, { ideProject: ide });
+  assert.ok(report.warnings.some((w) => w.includes("floor-0:777") && w.includes("PN-ORPHAN")));
+  assert.ok(report.warnings.some((w) => w.includes("floor-0:888") && w.includes("BILINMEYEN-1")));
+  assert.ok(report.warnings.some((w) => w.includes("1 kayıt") && w.includes("Tür 99")));
+});
+
+test("T30 (WP-3): ide-export validateIdeProjectSnapshot wallOpening meta doğrulamasını uygular", () => {
+  const validProject: IdeProject = {
+    format: "ide11",
+    filename: "wo.ide11",
+    name: "WO",
+    byteLength: 512,
+    floors: [{ id: "ide-floor-0", name: "Zemin Kat", elevation: 0, height: 3, sourceOffset: 0, endOffset: 100 }],
+    elements: [
+      {
+        id: "ide-floor-0:10",
+        nativeId: 10,
+        name: "PN1",
+        type: "wallOpening",
+        floorId: "ide-floor-0",
+        points: [{ x: 0, y: 0 }, { x: 0.7, y: 0 }],
+        sourceOffset: 20,
+        primitiveType: 18,
+        layerId: 95,
+        nativeZ: 1.35,
+        lateralOffset: 0,
+        rotation: 0,
+        wallOpening: {
+          hostNativeId: 1,
+          sillElevationM: 1.35,
+          widthM: 0.7,
+          heightM: 0.55,
+          centerOffsetM: 0,
+          alignMode: 2,
+          hostThicknessM: 0.25,
+        },
+      },
+    ],
+    coverage: {
+      candidateRecords: 1,
+      decodedRecords: 1,
+      unsupportedRecords: 0,
+      ignoredTemplateRecords: 0,
+      holeRecords: 0,
+      rejectedCandidates: 0,
+      byType: { wallOpening: 1 },
+      unsupportedTypes: {},
+      limitations: [],
+    },
+    warnings: [],
+  };
+  assert.doesNotThrow(() => validateIdeProjectSnapshot(validProject));
+
+  const invalidProject = structuredClone(validProject);
+  invalidProject.elements[0]!.wallOpening!.widthM = -1;
+  assert.throws(() => validateIdeProjectSnapshot(invalidProject), /hsynCAD IDE/);
+});
+
+const AUDIT_FIXTURE_DIR = "D:\\HsyncadIdeCadParite\\04-kanit-ve-durum\\2026-12-21-kod-denetimi";
+const K5_IDE11 = path.join(AUDIT_FIXTURE_DIR, "k5-v2-strict.ide11");
+const K5_IDE10 = path.join(AUDIT_FIXTURE_DIR, "k5-v2-strict.ide10");
+const SAMPLE2_IDE11 = path.join(AUDIT_FIXTURE_DIR, "web-hsyncad-v2-ornek-2-katli-betonarme-bina-c25-30.ide11");
+const SAMPLE2_IDE10 = path.join(AUDIT_FIXTURE_DIR, "web-hsyncad-v2-ornek-2-katli-betonarme-bina-c25-30.ide10");
+const HAS_AUDIT_FIXTURES = [K5_IDE11, K5_IDE10, SAMPLE2_IDE11, SAMPLE2_IDE10].every((p) => fs.existsSync(p));
+
+test("T31 (WP-3 Gerçek Dosya): K5 (.ide11/.ide10) ve 2 katlı örnek (.ide11/.ide10) kayıpsız göç + strictLossless yeniden derleme", { skip: !HAS_AUDIT_FIXTURES }, () => {
+  const cases = [
+    { file: K5_IDE11, expectedFloors: 3, expectedSlabs: 18, expectedFoundations: 1, expectedStairs: 3, expectedOpenings: 9, expectedFormat: "ide11-211220" },
+    { file: K5_IDE10, expectedFloors: 3, expectedSlabs: 18, expectedFoundations: 1, expectedStairs: 3, expectedOpenings: 9, expectedFormat: "ide10-201094" },
+    { file: SAMPLE2_IDE11, expectedFloors: 2, expectedSlabs: 2, expectedFoundations: 0, expectedStairs: 0, expectedOpenings: 0, expectedFormat: "ide11-211220" },
+    { file: SAMPLE2_IDE10, expectedFloors: 2, expectedSlabs: 2, expectedFoundations: 0, expectedStairs: 0, expectedOpenings: 0, expectedFormat: "ide10-201094" },
+  ] as const;
+
+  for (const tc of cases) {
+    const fileName = path.basename(tc.file);
+    const buf = fs.readFileSync(tc.file);
+    const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
+    const ide = parseIde10(ab, fileName);
+    const cad = importIdeWorkspace(ide);
+    const { document, report } = migrateCadModelV1ToDocumentV2(cad);
+
+    assert.equal(report.warnings.length, 0, `${fileName} uyarılar: ${report.warnings.join(" | ")}`);
+    assert.equal(document.graph.floors.length, tc.expectedFloors, `${fileName} kat`);
+    assert.equal(document.graph.slabs.length, tc.expectedSlabs, `${fileName} döşeme`);
+    assert.equal(document.graph.foundations.length, tc.expectedFoundations, `${fileName} temel`);
+    assert.equal(document.graph.stairs.length, tc.expectedStairs, `${fileName} merdiven`);
+    assert.equal(document.graph.openings.length, tc.expectedOpenings, `${fileName} boşluk`);
+    assert.equal(document.graph.loads.length, 0, `${fileName} serbest yük`);
+    assert.equal(document.graph.rcParameters.dialogs.coverExposure.exposureClass.value, "XC2");
+    assert.equal(document.nativeEnvelope?.sourceFormat, tc.expectedFormat);
+
+    // WP-5 (Kusur #2): K5 Tip-13 D2 döşeme boşluklarında gerçek kenar açıklığı (~1.70 m) hesaplanır
+    // ve GK-15 sahte "0.0 cm < 5 cm" uyarısı üretilmez.
+    if (tc.expectedOpenings > 0) {
+      const slabOpenings = document.graph.openings.filter(
+        (o): o is HorizontalOpeningEntityV2 => o.ownerKind === "slab",
+      );
+      assert.equal(slabOpenings.length, 3, `${fileName} D2 döşeme boşluğu sayısı`);
+      for (const op of slabOpenings) {
+        assert.ok(
+          op.minEdgeClearanceM > 0.5 && Math.abs(op.minEdgeClearanceM - 1.7) < 0.05,
+          `${fileName} ${op.name} beklenmeyen minEdgeClearanceM=${op.minEdgeClearanceM}`,
+        );
+      }
+      const gk15 = runGeometryCheck15(document);
+      const fakeClearanceWarnings = gk15.items.filter(
+        (f) => f.checkIndex === 15 && f.message.includes("0.0 cm"),
+      );
+      assert.equal(
+        fakeClearanceWarnings.length,
+        0,
+        `${fileName} sahte GK-15 (0.0 cm) uyarısı bulundu: ${fakeClearanceWarnings.map((f) => f.message).join(" | ")}`,
+      );
+    }
+
+    const bundle = exportDocumentBundleForDownload(document, {
+      target: "both",
+      strictLossless: true,
+    });
+    assert.equal(bundle.ok, true, `${fileName} bundle.ok=false: ${JSON.stringify(bundle.disclosure.diagnostics)}`);
+    assert.deepEqual(bundle.disclosure.blockedFormats, []);
+    assert.equal(bundle.disclosure.crossVersionO4Summary.ok, true);
+  }
 });

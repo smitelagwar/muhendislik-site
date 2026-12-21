@@ -45,6 +45,7 @@ import NativeCoordinateBox from "./coordinate-box";
 import { useDrawingSession, type DrawingType, type Dimensions } from "./use-drawing-session";
 import PaftaViewer from "./pafta-viewer";
 import { readIdeFile, MAX_IDE_BYTES } from "@/lib/hsyncad/ide-reader-client";
+import type { IdeProject } from "@/lib/hsyncad/ide-import";
 import { collectIdeNativePatches, importIdeWorkspace, ideProjectAnalytics, ideReferenceElements, IDE_REFERENCE_LAYER } from "@/lib/hsyncad/ide-workspace";
 import { saveNativeIdeOutput } from "@/lib/hsyncad/ide-native-save";
 import { ideExportBasename } from "@/lib/hsyncad/ide-export";
@@ -58,12 +59,30 @@ import {
   type AnalysisViewMode,
   type DiagramForceType,
 } from "./analysis-controls";
-import { migrateCadModelV1ToDocumentV2, type HsyncadDocumentV2 } from "@/lib/hsyncad/document-v2";
+import {
+  isHsyncadDocumentV2Payload,
+  migrateCadModelV1ToDocumentV2,
+  validateHsyncadDocumentV2,
+  type HsyncadDocumentV2,
+} from "@/lib/hsyncad/document-v2";
 import { HsyncadV2IntegratedWorkbench } from "./v2-shell";
 
 const Scene3D = dynamic(() => import("./scene3d"), { ssr: false, loading: () => <div className="hcad-loading">3B görünüm hazırlanıyor…</div> });
 const STORAGE_KEY = "hsyncad.model.v1";
 const startingFloorId = (model: CadModel) => model.floors.reduce((lowest, floor) => floor.elevation < lowest.elevation ? floor : lowest).id;
+
+/**
+ * Yalnızca aktif `model.ideImport.source` mevcutsa IDE kaynağını döndürür;
+ * önceki projeden kalan bayat `ideSourceSession` yeni modele sızdırılmaz.
+ */
+export function resolveActiveModelIdeProject(
+  model: CadModel,
+  sessionProject?: IdeProject | null,
+): IdeProject | undefined {
+  const modelSource = model.ideImport?.source;
+  if (!modelSource) return undefined;
+  return sessionProject === modelSource ? sessionProject : modelSource;
+}
 
 // Formatting should not round 0.6314999999999999 downward because of
 // binary floating-point noise at decimal half-steps.
@@ -104,6 +123,8 @@ export default function HsynCadWorkbench() {
   const [paftaMode, setPaftaMode] = useState(false);
   const [v2ParityMode, setV2ParityMode] = useState(false);
   const [v2MigratedDoc, setV2MigratedDoc] = useState<HsyncadDocumentV2 | null>(null);
+  const v2SourceModelRef = useRef<CadModel | null>(null);
+  const v2DirectDocLoadedRef = useRef(false);
   const [activeViewMode, setActiveViewMode] = useState<AnalysisViewMode>("model");
   const [activeDiagramType, setActiveDiagramType] = useState<DiagramForceType>("M3");
   const [activeCombination, setActiveCombination] = useState("Zarf");
@@ -423,7 +444,17 @@ export default function HsynCadWorkbench() {
   }
   function cancel() { drawing.clearDraft(); references.clear(); setCoordinateLocks({ x: false, y: false }); setMessage("Geçerli çizim iptal edildi."); }
   function replaceModel(next: CadModel, success: string) {
-    if (commit(next, success, false)) { drawing.resetModel(); setCoordinateLocks({ x: false, y: false }); setDefaults(DEFAULTS); setSelectedId(null); drawing.clearDraft(); references.clear(); setFloorId(startingFloorId(next)); setHiddenLayers([]); setFitKey((n) => n + 1); }
+    if (commit(next, success, false)) {
+      v2DirectDocLoadedRef.current = false;
+      v2SourceModelRef.current = null;
+      setV2MigratedDoc(null);
+      if (!next.ideImport) {
+        setIdeSourceSession(null);
+        setIdePickedSource(null);
+        sourceRestoreId.current++;
+      }
+      drawing.resetModel(); setCoordinateLocks({ x: false, y: false }); setDefaults(DEFAULTS); setSelectedId(null); drawing.clearDraft(); references.clear(); setFloorId(startingFloorId(next)); setHiddenLayers([]); setFitKey((n) => n + 1);
+    }
   }
   /**
    * Yeni proje açıldığında kaynak oturumunu o projeye bağlar.
@@ -447,7 +478,7 @@ export default function HsynCadWorkbench() {
     const controller = providedController ?? new AbortController(); importRequest.current = controller;
     setImportProgress("Dosya hazırlanıyor…");
     try {
-      const hsyncadFile = /\.hsyncad$/i.test(file.name);
+      const hsyncadFile = /\.hsyncad(?:\.json)?$/i.test(file.name);
       if (/\.(ide\d*(?:trial)?|cde)$/i.test(file.name)) {
         const source = await readIdeFile(file, controller.signal, setImportProgress);
         if (controller.signal.aborted) return;
@@ -485,6 +516,26 @@ export default function HsynCadWorkbench() {
         restoreCachedSource(next);
         setDockOpen(true);
         return;
+      }
+      if (isHsyncadDocumentV2Payload(data)) {
+        const v2Doc = validateHsyncadDocumentV2(data);
+        v2SourceModelRef.current = model;
+        v2DirectDocLoadedRef.current = true;
+        setV2MigratedDoc(v2Doc);
+        setV2ParityMode(true);
+        setMessage(`"${v2Doc.name}" V2 çalışma dosyası açıldı.`);
+        return;
+      }
+      if (
+        typeof data === "object" &&
+        data !== null &&
+        "schemaVersion" in data &&
+        data.schemaVersion !== 1 &&
+        data.schemaVersion !== 2
+      ) {
+        throw new Error(
+          `Desteklenmeyen belge sürümü: schemaVersion=${String(data.schemaVersion)}. Yalnızca V1 veya V2 (.hsyncad.json) çalışma dosyaları desteklenir.`,
+        );
       }
       const nextModel = validateModel(data);
       replaceModel(nextModel, "Model açıldı. Önceki model Geri al ile geri getirilebilir.");
@@ -886,9 +937,54 @@ export default function HsynCadWorkbench() {
   }
   const instruction = draftingTool ? references.instruction : drawing.interactiveMode === "stair" ? (pending.length ? "Merdiven bitiş noktası bekleniyor" : "Merdiven başlangıç noktası bekleniyor") : drawing.interactiveMode === "footing" ? "Tekil temel için kolona tıklayın · Enter: tüm kolonlar" : tool === "select" ? "Eleman seçin" : tool === "pan" ? "Görünümü kaydırın" : tool === "move" ? (pending.length ? "Hedef noktası" : "Taşıma başlangıcı") : tool === "column" ? (pending.length ? "Döndürün ve onaylayın · Space: simetri" : "Kolon tutma noktasını sabitleyin") : tool === "slab" ? (drawing.labelDraft ? "Döşeme yazı konumunu belirleyin" : drawing.slabMode === "region" ? "Kapalı alana tıklayın · Ctrl: yazı yerini seç" : drawing.slabMode === "edge" ? (pending.length ? "Kenarın bitiş noktası" : "Kenarın başlangıç noktası") : pending.length + " köşe · Kapalı alan çizin") : tool === "axis" ? (axisOptions.direction === "free" ? (pending.length ? "Aks bitiş noktası" : "Aks başlangıç noktası") : "Aks noktası veya mesafe + Enter") : pending.length ? "Bitiş düğümü · Space: kaçıklık · Shift: dik" : "Başlangıç düğümü";
 
+  const handleV2ExternalDocumentOpened = useCallback((doc: HsyncadDocumentV2) => {
+    v2DirectDocLoadedRef.current = true;
+    setV2MigratedDoc(doc);
+  }, []);
+
+  const handleV2MigratedFromV1 = useCallback(
+    (doc: HsyncadDocumentV2) => {
+      v2DirectDocLoadedRef.current = false;
+      v2SourceModelRef.current = model;
+      setV2MigratedDoc(doc);
+    },
+    [model],
+  );
+
+  const handleExitToClassicV1 = useCallback((latestDoc?: HsyncadDocumentV2) => {
+    if (latestDoc) {
+      setV2MigratedDoc(latestDoc);
+    }
+    setV2ParityMode(false);
+    setMessage(
+      "Klasik editöre dönüldü; V2 oturumundaki değişiklikler bellekte korunuyor.",
+    );
+  }, []);
+
   const openV2ParityMode = () => {
-    const migrated = migrateCadModelV1ToDocumentV2(model);
+    if (v2DirectDocLoadedRef.current && v2MigratedDoc) {
+      setV2ParityMode(true);
+      setMessage(
+        "Açık V2 çalışma dosyası korundu; V1 modelini aktarmak için V2 içindeki 'V1 Projeyi V2'ye Aktar' butonunu kullanın.",
+      );
+      return;
+    }
+    if (v2MigratedDoc && v2SourceModelRef.current === model) {
+      setV2ParityMode(true);
+      return;
+    }
+    const activeIdeProject = resolveActiveModelIdeProject(model, ideSourceSession?.project);
+    const migrated = migrateCadModelV1ToDocumentV2(model, {
+      ideProject: activeIdeProject,
+    });
+    v2SourceModelRef.current = model;
+    v2DirectDocLoadedRef.current = false;
     setV2MigratedDoc(migrated.document);
+    if (migrated.report.warnings.length > 0) {
+      setMessage(
+        `V2'ye aktarıldı (${migrated.report.warnings.length} uyarı): ${migrated.report.warnings[0]}`,
+      );
+    }
     setV2ParityMode(true);
   };
 
@@ -898,7 +994,11 @@ export default function HsynCadWorkbench() {
         initialDocument={v2MigratedDoc ?? undefined}
         initialTheme={cadTheme}
         v1SourceModel={model}
-        onExitToClassicV1={() => setV2ParityMode(false)}
+        ideProject={resolveActiveModelIdeProject(model, ideSourceSession?.project) ?? null}
+        onDocumentChange={setV2MigratedDoc}
+        onExternalDocumentOpened={handleV2ExternalDocumentOpened}
+        onMigratedFromV1={handleV2MigratedFromV1}
+        onExitToClassicV1={handleExitToClassicV1}
       />
     );
   }

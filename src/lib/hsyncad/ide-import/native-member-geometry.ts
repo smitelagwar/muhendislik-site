@@ -32,7 +32,6 @@ export function readNativeMemberTopOffset(view: DataView, nameOffset: number, na
 /** 140adba70 sets bit 0x200 for the native circle family, retains its diameter,
  * and builds a polygon for display. Keep the original points separately. */
 export function readNativeCircleSection(view: DataView, nameOffset: number, name: string, end: number, points: IdePoint[]): { center: IdePoint; radius: number; sourceOffset: number } | undefined {
-  if (!hasIdeEncodedNumbers(view.buffer as ArrayBuffer)) return;
   const p = nameOffset + name.length + 1;
   if (p + 140 > Math.min(end, view.byteLength) || points.length < 8 || !(view.getUint32(p + 16, true) & 0x200) || view.getUint32(p + 20, true) !== 5) return;
   const radius = view.getFloat64(p + 108, true);

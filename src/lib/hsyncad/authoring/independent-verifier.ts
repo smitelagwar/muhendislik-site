@@ -3066,13 +3066,11 @@ export function verifyCompiledIdeBytes(
     }
     const parseIde10ExpectedCount = elements.filter(
       (e) =>
-        e.primitiveType !== 18 &&
         e.primitiveType !== 13 &&
         e.primitiveType !== 36 &&
         e.primitiveType !== 12 &&
         e.primitiveType !== 28 &&
-        e.primitiveType !== 15 &&
-        e.primitiveType !== 40,
+        e.primitiveType !== 15,
     ).length;
     const dioCount = elements.filter((e) => e.primitiveType === 18).length;
     const slabHoleCount = elements.filter((e) => e.primitiveType === 13).length;
@@ -3086,11 +3084,15 @@ export function verifyCompiledIdeBytes(
         message: `parseIde10 eleman sayısı (${parsed.elements.length}) bağımsız taramayla (${parseIde10ExpectedCount}) uyuşmuyor.`,
       });
     }
-    if (dioCount > 0 && (parsed.coverage.unsupportedTypes["Tür 18"] ?? 0) !== dioCount) {
-      issues.push({
-        code: "PARSE_IDE10_FAILED",
-        message: `parseIde10 Tip-18 (DIO) kayıt sayısı (${parsed.coverage.unsupportedTypes["Tür 18"] ?? 0}) bağımsız taramayla (${dioCount}) uyuşmuyor.`,
-      });
+    if (dioCount > 0) {
+      const parsedDioCount = parsed.elements.filter((e) => e.primitiveType === 18 && e.type === "wallOpening").length;
+      const unsupportedDioCount = parsed.coverage.unsupportedTypes["Tür 18"] ?? 0;
+      if (parsedDioCount !== dioCount || unsupportedDioCount !== 0) {
+        issues.push({
+          code: "PARSE_IDE10_FAILED",
+          message: `parseIde10 Tip-18 (DIO) kayıt sayısı (çözülen=${parsedDioCount}, desteklenmeyen=${unsupportedDioCount}) bağımsız taramayla (${dioCount}) uyuşmuyor.`,
+        });
+      }
     }
     if (slabHoleCount > 0 && parsed.coverage.holeRecords !== slabHoleCount) {
       issues.push({
@@ -3117,13 +3119,12 @@ export function verifyCompiledIdeBytes(
       });
     }
     if (stairCount > 0) {
-      const parsedStairTotal =
-        parsed.elements.filter((e) => e.primitiveType === 40).length +
-        (parsed.coverage.unsupportedTypes["Merdiven analiz ağı çözümlenemedi"] ?? 0);
-      if (parsedStairTotal !== stairCount) {
+      const parsedStairCount = parsed.elements.filter((e) => e.primitiveType === 40 && e.type === "stair").length;
+      const unsupportedStairCount = parsed.coverage.unsupportedTypes["Merdiven analiz ağı çözümlenemedi"] ?? 0;
+      if (parsedStairCount !== stairCount || unsupportedStairCount !== 0) {
         issues.push({
           code: "PARSE_IDE10_FAILED",
-          message: `parseIde10 Tip-40 merdiven aday sayısı (${parsedStairTotal}) bağımsız taramayla (${stairCount}) uyuşmuyor.`,
+          message: `parseIde10 Tip-40 merdiven kayıt sayısı (çözülen=${parsedStairCount}, desteklenmeyen=${unsupportedStairCount}) bağımsız taramayla (${stairCount}) uyuşmuyor.`,
         });
       }
     }
@@ -3131,13 +3132,11 @@ export function verifyCompiledIdeBytes(
     const msg = err instanceof Error ? err.message : String(err);
     const parseIde10ExpectedCountOnErr = elements.filter(
       (e) =>
-        e.primitiveType !== 18 &&
         e.primitiveType !== 13 &&
         e.primitiveType !== 36 &&
         e.primitiveType !== 12 &&
         e.primitiveType !== 28 &&
-        e.primitiveType !== 15 &&
-        e.primitiveType !== 40,
+        e.primitiveType !== 15,
     ).length;
     if (
       parseIde10ExpectedCountOnErr === 0 &&

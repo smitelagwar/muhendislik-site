@@ -36,7 +36,16 @@ export type {
   IdePrecomputedF9,
 } from "./ide-r1-r5";
 export type IdePoint = { x: number; y: number };
-export type IdeElementType = "column" | "beam" | "wall" | "slab" | "stair" | "band" | "section" | "axis" | "slabEdge" | "line" | "unknown";
+export type IdeElementType = "column" | "beam" | "wall" | "wallOpening" | "slab" | "stair" | "band" | "section" | "axis" | "slabEdge" | "line" | "unknown";
+export interface IdeWallOpeningMeta {
+  hostNativeId: number | null;
+  sillElevationM: number;
+  widthM: number;
+  heightM: number;
+  centerOffsetM: number | null;
+  alignMode: number | null;
+  hostThicknessM?: number;
+}
 export interface IdeMesh {
   /** Native world XYZ in metres; do not add the floor elevation again. */
   positions: number[];
@@ -90,7 +99,8 @@ export interface IdeElement {
   sectionLabel?: string;
   planAnnotation?: { section?: string; loads?: { dead: number; live: number; unit: "tf/m²"; sourceOffset: number }; designAxes?: { points: IdePoint[]; direction: "x" | "y"; sourceOffset: number }[] };
   foundation?: boolean;
-  verticalSource?: "storey-derived" | "native-analysis-mesh" | "native-wall-height" | "native-member-offset";
+  wallOpening?: IdeWallOpeningMeta;
+  verticalSource?: "storey-derived" | "native-analysis-mesh" | "native-wall-height" | "native-member-offset" | "parametric-stair-template";
   nativeHeightOffset?: number;
   nativeTopOffset?: { value: number; sourceOffset: number };
   circleSection?: { center: IdePoint; radius: number; sourceOffset: number };
@@ -138,12 +148,153 @@ type NativeGeometry = {
   rotation: number;
   lateralOffset: number;
   relations: number[];
+  hostRefs: number[];
 };
 const MAX_FILE_BYTES = 512 * 1024 * 1024;
 const MAX_POINTS = 2048;
 const MAX_REFS = 16384;
 const MAX_GEOMETRY_BYTES = MAX_POINTS * 16 + MAX_REFS * 4 + 512;
-const KNOWN_TYPES: Record<number, IdeElementType> = { 2: "wall", 4: "column", 5: "beam", 6: "axis", 7: "slab", 17: "wall", 40: "stair", 44: "line", 45: "slabEdge", 123: "section", 128: "band" };
+const KNOWN_TYPES: Record<number, IdeElementType> = { 2: "wall", 4: "column", 5: "beam", 6: "axis", 7: "slab", 17: "wall", 18: "wallOpening", 40: "stair", 44: "line", 45: "slabEdge", 123: "section", 128: "band" };
+const DIO_ANCHOR = ".\\DIO\\default.dio\0";
+const V11_DIO_TAIL_REL_END = { positionOffset: -536, positionAlignMode: -528, openingWidth: -524, openingHeight: -516, hostThickness: -484 } as const;
+const V10_DIO_TAIL_REL_END = { positionOffset: -423, positionAlignMode: -415, openingWidth: -411, openingHeight: -403, hostThickness: -371 } as const;
+const V11_STAIR_40_OFFSETS = { thicknessM: 644, axisCount: 5790, rotationDegFromPostAxes: 65, smartConnect2323FromPostAxes: 1003 } as const;
+const V10_STAIR_40_M131_OFFSETS = { thicknessM: 627, heightM: 667 } as const;
+const V10_STAIR_40_LEGACY_OFFSETS = { thicknessM: 611 } as const;
+
+function findAsciiBytes(bytes: Uint8Array, needle: string, start: number, end: number): number {
+  const n = needle.length;
+  const stop = Math.min(bytes.length, end) - n;
+  for (let i = Math.max(0, start); i <= stop; i++) {
+    let matched = true;
+    for (let j = 0; j < n; j++) {
+      if (bytes[i + j] !== needle.charCodeAt(j)) { matched = false; break; }
+    }
+    if (matched) return i;
+  }
+  return -1;
+}
+
+function readWallOpeningDioMeta(
+  bytes: Uint8Array,
+  view: DataView,
+  afterColor: number,
+  recordEnd: number,
+  encoded: boolean,
+  geometry: NativeGeometry,
+): IdeWallOpeningMeta {
+  const hostNativeId = geometry.hostRefs.length > 0 ? geometry.hostRefs[0] : null;
+  const sillElevationM = Math.abs(geometry.nativeZ) <= 1e-6 ? 0 : geometry.nativeZ;
+  const fallbackWidth = geometry.points.length >= 2
+    ? Math.hypot(geometry.points[1].x - geometry.points[0].x, geometry.points[1].y - geometry.points[0].y)
+    : 0;
+  let centerOffsetM: number | null = null;
+  let alignMode: number | null = null;
+  let widthM = fallbackWidth;
+  let heightM = 0;
+  let hostThicknessM: number | undefined = geometry.width > 0 ? geometry.width : undefined;
+
+  const limit = Math.min(bytes.length, recordEnd);
+  const readAtOffsets = (posAt: number, alignAt: number, wAt: number, hAt: number, tAt: number): boolean => {
+    if (posAt < afterColor || tAt + 8 > limit) return false;
+    const posOff = view.getFloat64(posAt, true);
+    const alignRaw = view.getUint32(alignAt, true);
+    const w = view.getFloat64(wAt, true);
+    const h = view.getFloat64(hAt, true);
+    const t = view.getFloat64(tAt, true);
+    if (!Number.isFinite(w) || w <= 0 || w > 50 || !Number.isFinite(h) || h <= 0 || h > 50) return false;
+    centerOffsetM = Number.isFinite(posOff) && Math.abs(posOff) <= 200 ? posOff : null;
+    alignMode = alignRaw <= 4 ? alignRaw : null;
+    widthM = w;
+    heightM = h;
+    if (Number.isFinite(t) && t > 0 && t <= 10) hostThicknessM = t;
+    return true;
+  };
+
+  const anchor = findAsciiBytes(bytes, DIO_ANCHOR, afterColor, Math.min(limit, afterColor + 45_000));
+  let decoded = false;
+  if (anchor >= 4 && view.getUint32(anchor - 4, true) === 18) {
+    const base = anchor - 4;
+    decoded = readAtOffsets(base - 145, base - 137, base - 133, base - 125, base - 93);
+  }
+  if (!decoded) {
+    const rel = encoded ? V11_DIO_TAIL_REL_END : V10_DIO_TAIL_REL_END;
+    readAtOffsets(
+      limit + rel.positionOffset,
+      limit + rel.positionAlignMode,
+      limit + rel.openingWidth,
+      limit + rel.openingHeight,
+      limit + rel.hostThickness,
+    );
+  }
+
+  return {
+    hostNativeId,
+    sillElevationM,
+    widthM,
+    heightM,
+    centerOffsetM,
+    alignMode,
+    ...(hostThicknessM !== undefined ? { hostThicknessM } : {}),
+  };
+}
+
+interface ParametricStairMeta {
+  thicknessM: number;
+  heightM?: number;
+  rotationRad: number;
+}
+
+function readParametricStairMeta(
+  bytes: Uint8Array,
+  view: DataView,
+  afterColor: number,
+  recordEnd: number,
+  encoded: boolean,
+  fallbackRotation: number,
+): ParametricStairMeta | undefined {
+  const limit = Math.min(bytes.length, recordEnd);
+  if (encoded) {
+    const o = V11_STAIR_40_OFFSETS;
+    if (afterColor + o.axisCount + 4 > limit) return;
+    const thicknessM = view.getFloat64(afterColor + o.thicknessM, true);
+    if (!Number.isFinite(thicknessM) || thicknessM <= 0 || thicknessM > 5) return;
+    const axisCount = view.getUint32(afterColor + o.axisCount, true);
+    if (axisCount > 32) return;
+    const postAxesStart = afterColor + o.axisCount + 4 + axisCount * 472;
+    if (postAxesStart + o.smartConnect2323FromPostAxes + 1 > limit) return;
+    const smartByte = bytes[postAxesStart + o.smartConnect2323FromPostAxes];
+    if (smartByte !== 0 && smartByte !== 1) return;
+    const rotationDeg = view.getFloat64(postAxesStart + o.rotationDegFromPostAxes, true);
+    if (!Number.isFinite(rotationDeg) || Math.abs(rotationDeg) > 3600) return;
+    return { thicknessM, rotationRad: (rotationDeg * Math.PI) / 180 };
+  }
+
+  if (afterColor + 3571 > limit) return;
+  const isM131 =
+    view.getUint32(afterColor + 593, true) === 6 &&
+    findAsciiBytes(bytes, "THICK\0", afterColor + 597, Math.min(limit, afterColor + 604)) === afterColor + 597;
+  const thicknessOffset = afterColor + (isM131 ? V10_STAIR_40_M131_OFFSETS.thicknessM : V10_STAIR_40_LEGACY_OFFSETS.thicknessM);
+  const thicknessM = view.getFloat64(thicknessOffset, true);
+  if (!Number.isFinite(thicknessM) || thicknessM <= 0 || thicknessM > 5) return;
+
+  let heightM: number | undefined;
+  if (isM131 && afterColor + V10_STAIR_40_M131_OFFSETS.heightM + 8 <= limit) {
+    const candidateHeight = view.getFloat64(afterColor + V10_STAIR_40_M131_OFFSETS.heightM, true);
+    if (Number.isFinite(candidateHeight) && candidateHeight > 0.5 && candidateHeight <= 10) heightM = candidateHeight;
+  }
+
+  let rotationRad = Number.isFinite(fallbackRotation) ? fallbackRotation : 0;
+  const descAnchor = findAsciiBytes(bytes, "merdiven\0", afterColor, limit);
+  if (descAnchor >= 0 && descAnchor + 17 <= limit) {
+    const rotationDeg = view.getFloat64(descAnchor + 9, true);
+    if (Number.isFinite(rotationDeg) && Math.abs(rotationDeg) <= 3600) {
+      rotationRad = (rotationDeg * Math.PI) / 180;
+    }
+  }
+
+  return { thicknessM, ...(heightM !== undefined ? { heightM } : {}), rotationRad };
+}
 
 function finiteCoordinate(n: number) { return Number.isFinite(n) && Math.abs(n) <= 1_000_000; }
 function increment(dict: Record<string, number>, key: string) { dict[key] = (dict[key] ?? 0) + 1; }
@@ -230,12 +381,14 @@ function readNativeGeometry(view: DataView, c: Candidate, encoded: boolean): Nat
     if (nativeId === 0 || !finiteCoordinate(nativeZ) || !Number.isFinite(width) || width < 0 || width > 1000 || layerId > 100000) continue;
     let cursor = tail + 24, valid = true, rotation = 0;
     const relations: number[] = [];
+    const hostRefs: number[] = [];
     for (let list = 0; list < 3; list++) {
       if (cursor + 4 > geometryEnd) { valid = false; break; }
       const length = view.getUint32(cursor, true);
       cursor += 4;
       if (length > MAX_REFS || cursor + length * 4 > geometryEnd) { valid = false; break; }
       if (list === 1) for (let j = 0; j < length; j++) relations.push(view.getUint32(cursor + j * 4, true));
+      if (list === 2) for (let j = 0; j < length; j++) hostRefs.push(view.getUint32(cursor + j * 4, true));
       cursor += length * 4;
       if (list === 0) {
         // The 211220 native writer adds four opaque u32 values after the
@@ -260,7 +413,7 @@ function readNativeGeometry(view: DataView, c: Candidate, encoded: boolean): Nat
     let spread = 0;
     for (const point of points) spread = Math.max(spread, Math.hypot(point.x - points[0].x, point.y - points[0].y));
     if (count > 0 && spread < 1e-8 && primitiveType !== 40) continue;
-    return { primitiveType, points, geometryOffset: p, nativeId, nativeZ, width, layerId, rotation, lateralOffset, relations };
+    return { primitiveType, points, geometryOffset: p, nativeId, nativeZ, width, layerId, rotation, lateralOffset, relations, hostRefs };
   }
 }
 
@@ -441,15 +594,41 @@ export function parseIde10(buffer: ArrayBuffer, filename: string): IdeProject {
     if (!type) { coverage.unsupportedRecords++; increment(coverage.unsupportedTypes, `Tür ${g.primitiveType}`); continue; }
     if (g.points.length === 0) { coverage.unsupportedRecords++; increment(coverage.unsupportedTypes, "Döşeme sınır noktaları boş"); continue; }
     if (type === "stair") {
+      const recordEnd = nextGeometryOffset(candidateIndex);
       const template = readIdeStairTemplate(bytes, view, c.nameOffset, c.name.length + 1);
-      const surface = template && c.bbox && readIdeStairAnalysisSurface(bytes, view, template.endOffset, nextGeometryOffset(candidateIndex), c.bbox, encoded);
-      if (!template || !surface) { coverage.unsupportedRecords++; increment(coverage.unsupportedTypes, "Merdiven analiz ağı çözümlenemedi"); continue; }
-      const plan = deriveIdeStairPlan(template, g.points[0], surface.mesh);
+      const surface = template && c.bbox && readIdeStairAnalysisSurface(bytes, view, template.endOffset, recordEnd, c.bbox, encoded);
+      if (template && surface) {
+        const plan = deriveIdeStairPlan(template, g.points[0], surface.mesh);
+        elements.push({
+          id: `${floor.id}:${g.nativeId}`, nativeId: g.nativeId, name: c.name || `Merdiven ${g.nativeId}`, type, floorId: floor.id, points: g.points,
+          sourceOffset: c.nameOffset, primitiveType: g.primitiveType, layerId: g.layerId, nativeZ: g.nativeZ, lateralOffset: g.lateralOffset, rotation: g.rotation,
+          mesh: surface.mesh, planPaths: [...surface.planPaths, ...(plan?.paths ?? [])], ...(plan ? { planTexts: plan.texts, planGeometrySource: plan.source } : {}), bottom: surface.bottom, top: surface.top, height: surface.top - surface.bottom, verticalSource: "native-analysis-mesh",
+          stairParameters: { variables: template.variables, areas: template.areas.map(area => ({ name: area.name, kind: area.kind, riserCountParameter: area.riserCountParameter, riseParameter: area.riseParameter, treadParameter: area.treadParameter })) },
+        });
+        coverage.decodedRecords++; increment(coverage.byType, type); continue;
+      }
+      const afterColor = c.nameOffset + c.name.length + 1 + 4;
+      const parametric = !compressed ? readParametricStairMeta(bytes, view, afterColor, recordEnd, encoded, g.rotation) : undefined;
+      if (!parametric) { coverage.unsupportedRecords++; increment(coverage.unsupportedTypes, "Merdiven analiz ağı çözümlenemedi"); continue; }
+      const footprint: IdePoint[] | undefined = c.bbox
+        ? [
+            { x: c.bbox[0], y: c.bbox[1] },
+            { x: c.bbox[2], y: c.bbox[1] },
+            { x: c.bbox[2], y: c.bbox[3] },
+            { x: c.bbox[0], y: c.bbox[3] },
+          ]
+        : undefined;
+      const bottom = floor.elevation + g.nativeZ;
+      const top = parametric.heightM !== undefined ? bottom + parametric.heightM : floor.elevation + floor.height;
       elements.push({
         id: `${floor.id}:${g.nativeId}`, nativeId: g.nativeId, name: c.name || `Merdiven ${g.nativeId}`, type, floorId: floor.id, points: g.points,
-        sourceOffset: c.nameOffset, primitiveType: g.primitiveType, layerId: g.layerId, nativeZ: g.nativeZ, lateralOffset: g.lateralOffset, rotation: g.rotation,
-        mesh: surface.mesh, planPaths: [...surface.planPaths, ...(plan?.paths ?? [])], ...(plan ? { planTexts: plan.texts, planGeometrySource: plan.source } : {}), bottom: surface.bottom, top: surface.top, height: surface.top - surface.bottom, verticalSource: "native-analysis-mesh",
-        stairParameters: { variables: template.variables, areas: template.areas.map(area => ({ name: area.name, kind: area.kind, riserCountParameter: area.riserCountParameter, riseParameter: area.riseParameter, treadParameter: area.treadParameter })) },
+        ...(footprint ? { footprint } : {}),
+        sourceOffset: c.nameOffset, primitiveType: g.primitiveType, layerId: g.layerId, nativeZ: g.nativeZ, lateralOffset: g.lateralOffset, rotation: parametric.rotationRad,
+        thickness: parametric.thicknessM,
+        planOnly: true,
+        bottom, top, height: top - bottom,
+        verticalSource: "parametric-stair-template",
+        ...(template ? { stairParameters: { variables: template.variables, areas: template.areas.map(area => ({ name: area.name, kind: area.kind, riserCountParameter: area.riserCountParameter, riseParameter: area.riseParameter, treadParameter: area.treadParameter })) } } : {}),
       });
       coverage.decodedRecords++; increment(coverage.byType, type); continue;
     }
@@ -470,9 +649,30 @@ export function parseIde10(buffer: ArrayBuffer, filename: string): IdeProject {
     };
 
     const recordEnd = nextGeometryOffset(candidateIndex);
+    if (type === "wallOpening") {
+      const afterColor = c.nameOffset + c.name.length + 1 + 4;
+      const wallOpening = readWallOpeningDioMeta(bytes, view, afterColor, recordEnd, encoded, g);
+      const openingFootprint = lineFootprint(g);
+      if (openingFootprint) element.footprint = openingFootprint;
+      element.width = g.width;
+      element.wallOpening = wallOpening;
+      element.bottom = floor.elevation + wallOpening.sillElevationM;
+      element.height = wallOpening.heightM;
+      element.top = element.bottom + wallOpening.heightM;
+      element.verticalSource = "storey-derived";
+      elements.push(element); coverage.decodedRecords++; increment(coverage.byType, type); continue;
+    }
     const section = type === "beam" ? element.sectionLabel : type === "wall" && element.structural ? readNativeWallPlanSection(bytes, view, c.nameOffset, element.name, recordEnd, g.points, g.width) : undefined;
     const attributes = c.nameOffset + c.name.length + 1;
-    const foundation = type === "slab" && (view.getUint32(attributes + 8, true) & 0x00200000) !== 0;
+    const isRaftBySlabKind =
+      type === "slab" &&
+      attributes + 470 <= Math.min(bytes.length, recordEnd) &&
+      view.getUint32(attributes + 466, true) === 43 &&
+      view.getUint32(attributes + 246, true) === 2 &&
+      view.getUint32(attributes + 250, true) <= 2;
+    const foundation =
+      type === "slab" &&
+      ((attributes + 12 <= bytes.length && (view.getUint32(attributes + 8, true) & 0x00200000) !== 0) || isRaftBySlabKind);
     const slabLoadDecoded = type === "slab" && !compressed ? readSlabPlanLoads(bytes, view, c, v11Schema) : undefined;
     const annotation = slabLoadDecoded?.annotation;
     if (slabLoadDecoded?.slabLoads) element.slabLoads = slabLoadDecoded.slabLoads;

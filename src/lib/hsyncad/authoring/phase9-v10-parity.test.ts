@@ -771,13 +771,15 @@ describe("Faz 9 Dalga-2B — 4 Yeni Kanıtlı Yerel .ide10 (201091) Yazıcısı 
     assert.equal(r10A.sha256, r10B.sha256, ".ide10 derlemesi deterministik olmalıdır.");
     assert.equal(r10A.coverageReport.omittedElements.length, 0);
 
-    // parseIde10 doğrudan geri-okuma (P01 perde + unsupportedTypes içindeki 12/18/40)
+    // parseIde10 doğrudan geri-okuma (P01 perde + Tip 18 DIO + Tip 40 merdiven çözüldü; Tür 12 unsupported)
     const ab = new ArrayBuffer(r10A.bytes.byteLength);
     new Uint8Array(ab).set(r10A.bytes);
     const parsed = parseIde10(ab, "v10_all4_combined.ide10");
-    assert.equal(parsed.elements.length, 1); // P01 perde
+    assert.equal(parsed.elements.length, 3); // P01 perde + Tip 18 wallOpening + Tip 40 stair
+    assert.equal(parsed.coverage.byType.wallOpening, 1);
+    assert.equal(parsed.coverage.byType.stair, 1);
     assert.equal(parsed.coverage.unsupportedTypes["Tür 12"], 1);
-    assert.equal(parsed.coverage.unsupportedTypes["Tür 18"], 1);
+    assert.equal(parsed.coverage.unsupportedTypes["Tür 18"] ?? 0, 0);
 
     const o4 = verifyCrossVersionEquivalence(r10A.bytes, r11.bytes);
     assert.equal(o4.ok, true, JSON.stringify(o4.mismatches));
