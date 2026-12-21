@@ -182,19 +182,13 @@ export function transformIdeF9Coord(x: number, y: number, z: number): { x: numbe
   return { x, y: -z, z: y };
 }
 
-/** R1: Extract global material dictionary anchored after `TEMEL TASARIM ZARFI\0` (+764 + 38).
- *
- * v10 (201094): 14 contiguous plain f64s per record (fck/fyk stored in tf/cm², E in tf/m²).
- * Encoded v11 (211220/211280, T-F5.1, measured on X11/B0/C1/D0): the record header
- * and the `+802` count anchor are identical, but the 13 numeric fields sit on an
- * encoded-f64 grid with four u32 separators (104/131/131/[150], semantics unestablished)
- * and a 128-byte stride: fck/fyk are stored already in MPa while fctk stays tf/cm² and
- * E stays tf/m² — the decoded values equal the v10 record after its unit conversions. */
-export function extractIdeMaterials(bytes: Uint8Array, view: DataView, v11Encoded = false): IdeMaterialRecord[] | undefined {
-  const zt = findAsciiBytes(bytes, "TEMEL TASARIM ZARFI\0");
-  if (zt < 0) return undefined;
-  const countOffset = zt + 764 + 38;
-  if (countOffset + 4 > bytes.length) return undefined;
+function parseIdeMaterialsAt(
+  bytes: Uint8Array,
+  view: DataView,
+  countOffset: number,
+  v11Encoded: boolean,
+): IdeMaterialRecord[] | undefined {
+  if (countOffset < 0 || countOffset + 4 > bytes.length) return undefined;
   const count = view.getUint32(countOffset, true);
   if (count < 1 || count > 64) return undefined;
 
@@ -260,6 +254,30 @@ export function extractIdeMaterials(bytes: Uint8Array, view: DataView, v11Encode
   return materials.length ? materials : undefined;
 }
 
+/** R1: `TEMEL TASARIM ZARFI\0` çapasından dinamik `zt + 104 + n * 20 + 18` ofsetiyle global malzeme sözlüğünü okur.
+ *
+ * `zt + 100` konumunda `u32` zarf kombinasyon sayısı `n` bulunur (boş şablonlar `n=18 -> +482`;
+ * analizli A0/MS1/X11 `n=34 -> +802`).
+ * v10 (201091/201094): kayıt başına 14 düz LE f64 (`fck/fyk` tf/cm², `E` tf/m²).
+ * Encoded v11 (211220/211280): 128 B Blowfish kodlu f64 ızgarası + 4 adet `u32` ayırıcı. */
+export function extractIdeMaterials(bytes: Uint8Array, view: DataView, v11Encoded = false): IdeMaterialRecord[] | undefined {
+  const zt = findAsciiBytes(bytes, "TEMEL TASARIM ZARFI\0");
+  if (zt < 0 || zt + 104 > bytes.length) return undefined;
+
+  const envelopeCount = view.getUint32(zt + 100, true);
+  if (envelopeCount >= 1 && envelopeCount <= 512) {
+    const dynamicOffset = zt + 104 + envelopeCount * 20 + 18;
+    const parsed = parseIdeMaterialsAt(bytes, view, dynamicOffset, v11Encoded);
+    if (parsed) return parsed;
+  }
+
+  // Sentetik sıfır-dolgulu (n=0) eski test tamponları için geriye dönük yedek çapa (+802)
+  if (envelopeCount === 0) {
+    return parseIdeMaterialsAt(bytes, view, zt + 764 + 38, v11Encoded);
+  }
+  return undefined;
+}
+
 /** R1: Resolve per-element `materialIndex` from `"CONTINUOUS"` (`0x941` inherit default concrete) or explicit material name. */
 export function resolveElementMaterialIndex(
   bytes: Uint8Array,
@@ -316,26 +334,36 @@ export function extractIdeSeismicAndSoil(
   let bearingCapacityQtTfM2: number | null = null;
   let importanceI: number | null = null;
 
-  const koAnchorDistance = v11Encoded ? (carrierVersion >= 211280 ? 561 : 677) : 568;
+  // Analizli projelerde v10=568, v11-211220=677, v11-211280=561;
+  // boş/yeni şablon tabanlı dosyalarda v10-201091=542, v11-211280=535 (OMURGA-SANITIZE §2e KANIT).
+  const koAnchorDistances = v11Encoded
+    ? (carrierVersion >= 211280 ? [561, 535] : [677, 561, 535])
+    : [568, 542];
   const preLimit = Math.min(bytes.length - 8, firstFloorOffset);
   for (let at = 24; at + 8 < preLimit; at++) {
     const slen = view.getUint32(at, true);
     if (slen < 3 || slen > 4 || at + 4 + slen > preLimit || bytes[at + 3 + slen] !== 0) continue;
     const candidate = decodeCp1254(bytes.subarray(at + 4, at + 3 + slen));
     if (!EXPOSURE_CLASSES.has(candidate)) continue;
-    const koOff = at + 4 - koAnchorDistance;
-    if (koOff < 49) continue;
-    const ko = readF64OrNull(view, koOff, 1, 1_000_000);
-    const nVal = readF64OrNull(view, koOff - 8, 0, 2);
-    if (ko === null || nVal === null) continue;
-    exposureClass = candidate;
-    rEntered = readF64OrNull(view, koOff - 49, 0.5, 20);
-    rSelectedRatio = readF64OrNull(view, koOff - 41, 0.5, 20);
-    liveLoadFactorN = nVal;
-    subgradeKoTfM3 = ko;
-    bearingCapacityQtTfM2 = readF64OrNull(view, koOff + 8, 0.1, 100_000);
-    importanceI = readF64OrNull(view, koOff + 34, 0.5, 5);
-    break;
+    let matched = false;
+    for (const koAnchorDistance of koAnchorDistances) {
+      const koOff = at + 4 - koAnchorDistance;
+      if (koOff < 49) continue;
+      const ko = readF64OrNull(view, koOff, 1, 1_000_000);
+      const nVal = readF64OrNull(view, koOff - 8, 0, 2);
+      const qtVal = readF64OrNull(view, koOff + 8, 0.1, 100_000);
+      if (ko === null || nVal === null || qtVal === null) continue;
+      exposureClass = candidate;
+      rEntered = readF64OrNull(view, koOff - 49, 0.5, 20);
+      rSelectedRatio = readF64OrNull(view, koOff - 41, 0.5, 20);
+      liveLoadFactorN = nVal;
+      subgradeKoTfM3 = ko;
+      bearingCapacityQtTfM2 = qtVal;
+      importanceI = readF64OrNull(view, koOff + 34, 0.5, 5);
+      matched = true;
+      break;
+    }
+    if (matched) break;
   }
 
   let spectrumId: string | undefined;

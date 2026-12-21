@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 import { decodeCp1254, encodeCp1254 } from "./cp1254";
+import { decodeIdeNumericBlock, encodeIdeFloat64 } from "./numeric-codec";
 import { inflateIde201094Stream, scanIde201094Streams } from "./ide-zlib";
 import {
   computeIdeMaterialHash,
@@ -315,4 +316,105 @@ test("SK real .ide10 extracts R1-R5 including column rebar and 1852B F9 frames",
   assert.equal(rows.length, 11 * 7);
   close(rows[0].n, -5.5476, 1e-3);
   close(rows[0].m3, 2.5012, 1e-3);
+});
+
+/**
+ * F2-C3 (K-0A.2): Farklı zarf kombinasyon sayısı `n` değerleri için sentetik R1 tamponu kurar.
+ * Dinamik çapa: `zt + 100` (`u32 n`), `zt + 104 + n * 20 + 18` (`u32 matCount`).
+ */
+function buildSyntheticR1Buffer(envelopeCount: number, v11Encoded: boolean, concreteName: string): { bytes: Uint8Array; view: DataView } {
+  const anchor = encodeCp1254("TEMEL TASARIM ZARFI\0");
+  const zt = 32;
+  const countOffset = zt + 104 + envelopeCount * 20 + 18;
+  const nameBytes = encodeCp1254(concreteName);
+  const floatsLen = v11Encoded ? 128 : 112;
+  const recLen = 13 + nameBytes.length + 1 + floatsLen;
+  const bytes = new Uint8Array(countOffset + 4 + recLen + 16);
+  const rawView = new DataView(bytes.buffer);
+  bytes.set(anchor, zt);
+  rawView.setUint32(zt + 100, envelopeCount, true);
+  rawView.setUint32(countOffset, 1, true);
+
+  const cur = countOffset + 4;
+  rawView.setUint32(cur, 1, true); // nativeId
+  rawView.setUint32(cur + 4, 0, true); // kind = concrete
+  bytes[cur + 8] = 0; // strFlag
+  rawView.setUint32(cur + 9, nameBytes.length + 1, true);
+  bytes.set(nameBytes, cur + 13);
+  bytes[cur + 13 + nameBytes.length] = 0;
+
+  const fOff = cur + 13 + nameBytes.length + 1;
+  const TF_CM2_TO_MPA = 0.0980665;
+  const TF_M2_TO_MPA = 0.00980665;
+  if (v11Encoded) {
+    bytes.set(encodeIdeFloat64(30), fOff + 0);
+    rawView.setUint32(fOff + 8, 104, true);
+    bytes.set(encodeIdeFloat64(420), fOff + 12);
+    rawView.setUint32(fOff + 20, 131, true);
+    bytes.set(encodeIdeFloat64(420), fOff + 24);
+    rawView.setUint32(fOff + 32, 131, true);
+    bytes.set(encodeIdeFloat64(1.917 / TF_CM2_TO_MPA), fOff + 36);
+    bytes.set(encodeIdeFloat64(0.85), fOff + 44);
+    bytes.set(encodeIdeFloat64(1.15), fOff + 52);
+    bytes.set(encodeIdeFloat64(1.5), fOff + 60);
+    bytes.set(encodeIdeFloat64(32000 / TF_M2_TO_MPA), fOff + 68);
+    bytes.set(encodeIdeFloat64(0.2), fOff + 76);
+    bytes.set(encodeIdeFloat64(2.5), fOff + 84);
+    // v11Encoded okuma için IdeEncodedDataView gerekir -> özel proxy view kullanırız
+    const decodedView = new Proxy(rawView, {
+      get(target, prop, receiver) {
+        if (prop === "getFloat64") {
+          return (offset: number, le?: boolean) => {
+            // Test tamponu doğrudan encodeIdeFloat64 ile yazıldı -> numeric-codec ile çöz
+            return createDecodedF64(bytes, offset, le);
+          };
+        }
+        const val = Reflect.get(target, prop, receiver);
+        return typeof val === "function" ? val.bind(target) : val;
+      },
+    });
+    return { bytes, view: decodedView };
+  }
+
+  rawView.setFloat64(fOff + 0, 30 / TF_CM2_TO_MPA, true);
+  rawView.setFloat64(fOff + 8, 420 / TF_CM2_TO_MPA, true);
+  rawView.setFloat64(fOff + 16, 420 / TF_CM2_TO_MPA, true);
+  rawView.setFloat64(fOff + 24, 1.917 / TF_CM2_TO_MPA, true);
+  rawView.setFloat64(fOff + 32, 0.85, true);
+  rawView.setFloat64(fOff + 40, 1.15, true);
+  rawView.setFloat64(fOff + 48, 1.5, true);
+  rawView.setFloat64(fOff + 56, 32000 / TF_M2_TO_MPA, true);
+  rawView.setFloat64(fOff + 64, 0.2, true);
+  rawView.setFloat64(fOff + 72, 2.5, true);
+  return { bytes, view: rawView };
+}
+
+function createDecodedF64(bytes: Uint8Array, offset: number, littleEndian = true): number {
+  const raw = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const block = decodeIdeNumericBlock(raw, offset);
+  return new DataView(block.buffer).getFloat64(0, littleEndian);
+}
+
+test("F2-C3 (K-0A.2): extractIdeMaterials dinamik TEMEL TASARIM ZARFI + 104 + n*20 + 18 çapasıyla farklı n değerlerini okur", () => {
+  for (const n of [18, 25, 34, 48]) {
+    const v10 = buildSyntheticR1Buffer(n, false, `C30/37_N${n}`);
+    const mats10 = extractIdeMaterials(v10.bytes, v10.view, false);
+    assert.ok(mats10 && mats10.length === 1, `v10 n=${n} okunamadı`);
+    assert.equal(mats10[0].name, `C30/37_N${n}`);
+    assert.equal(mats10[0].kind, "concrete");
+    close(mats10[0].fckMpa, 30, 1e-4);
+    close(mats10[0].fykMpa, 420, 1e-4);
+    close(mats10[0].elasticModulusMpa, 32000, 1e-2);
+    close(mats10[0].unitWeightTfM3, 2.5, 1e-6);
+
+    const v11 = buildSyntheticR1Buffer(n, true, `C30/37_V11_N${n}`);
+    const mats11 = extractIdeMaterials(v11.bytes, v11.view, true);
+    assert.ok(mats11 && mats11.length === 1, `v11 n=${n} okunamadı`);
+    assert.equal(mats11[0].name, `C30/37_V11_N${n}`);
+    assert.equal(mats11[0].kind, "concrete");
+    close(mats11[0].fckMpa, 30, 1e-4);
+    close(mats11[0].fykMpa, 420, 1e-4);
+    close(mats11[0].elasticModulusMpa, 32000, 1e-2);
+    close(mats11[0].unitWeightTfM3, 2.5, 1e-6);
+  }
 });

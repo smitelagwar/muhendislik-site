@@ -1,0 +1,1149 @@
+/* Hsyncad V2 Workbench — Modern Açık & Koyu Mühendislik CAD Kabuğu (Faz 6 / T-F6.3)
+ * ideCAD kas hafızası ve düzeni korunur; görsel dil keskin modern CAD tasarım sistemidir.
+ */
+
+.shellRoot {
+  --hs-bg: #f1f5f9;
+  --hs-surface: #ffffff;
+  --hs-surface-2: #f8fafc;
+  --hs-surface-hover: #e2e8f0;
+  --hs-border: #cbd5e1;
+  --hs-border-strong: #94a3b8;
+  --hs-text: #0f172a;
+  --hs-text-muted: #475569;
+  --hs-accent: #b45309;
+  --hs-accent-fg: #ffffff;
+  --hs-accent-soft: rgba(180, 83, 9, 0.12);
+  --hs-pass: #15803d;
+  --hs-pass-soft: rgba(21, 128, 61, 0.13);
+  --hs-fail: #b91c1c;
+  --hs-fail-soft: rgba(185, 28, 28, 0.12);
+  --hs-warn: #b45309;
+  --hs-warn-soft: rgba(180, 83, 9, 0.14);
+  --hs-canvas-bg: #f8fafc;
+  --hs-canvas-3d-bg: #eef2f6;
+  --hs-canvas-grid: rgba(15, 23, 42, 0.08);
+  --hs-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100vh;
+  min-height: 640px;
+  overflow: hidden;
+  background: var(--hs-bg);
+  color: var(--hs-text);
+  font-family: var(--font-sans), "Inter", "Segoe UI", system-ui, sans-serif;
+  font-size: 12px;
+  position: relative;
+}
+
+.shellRoot[data-theme="dark"] {
+  --hs-bg: #0b1117;
+  --hs-surface: #131c26;
+  --hs-surface-2: #192431;
+  --hs-surface-hover: #223142;
+  --hs-border: #263547;
+  --hs-border-strong: #3b5068;
+  --hs-text: #e6edf3;
+  --hs-text-muted: #93a6ba;
+  --hs-accent: #f0b44c;
+  --hs-accent-fg: #0e141b;
+  --hs-accent-soft: rgba(240, 180, 76, 0.16);
+  --hs-pass: #22c55e;
+  --hs-pass-soft: rgba(34, 197, 94, 0.16);
+  --hs-fail: #f87171;
+  --hs-fail-soft: rgba(248, 113, 113, 0.16);
+  --hs-warn: #fbbf24;
+  --hs-warn-soft: rgba(251, 191, 36, 0.16);
+  --hs-canvas-bg: #0d151e;
+  --hs-canvas-3d-bg: #091017;
+  --hs-canvas-grid: rgba(148, 163, 184, 0.1);
+  --hs-shadow: 0 18px 42px rgba(0, 0, 0, 0.52);
+}
+
+.mono {
+  font-family: var(--font-mono), ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==================== ÜST ŞERİT (10 SEKME) ==================== */
+
+.ribbonWrap {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--hs-border);
+  background: var(--hs-surface);
+  user-select: none;
+}
+
+.ribbonTopRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 10px 0;
+  border-bottom: 1px solid var(--hs-border);
+  background: var(--hs-surface-2);
+}
+
+.brandQuickBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 4px;
+  flex: 0 0 auto;
+}
+
+.brandMark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 750;
+  font-size: 12.5px;
+  letter-spacing: -0.02em;
+  color: var(--hs-text);
+}
+
+.brandBadge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--hs-accent-soft);
+  color: var(--hs-accent);
+  border: 1px solid var(--hs-accent);
+}
+
+.ribbonTabList {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  overflow-x: auto;
+  flex: 1 1 auto;
+  scrollbar-width: thin;
+}
+
+.ribbonTabBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--hs-text-muted);
+  font-size: 11.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.ribbonTabBtn:hover {
+  background: var(--hs-surface-hover);
+  color: var(--hs-text);
+}
+
+.ribbonTabBtnActive {
+  background: var(--hs-surface);
+  border-color: var(--hs-border);
+  color: var(--hs-accent);
+  font-weight: 700;
+  position: relative;
+  top: 1px;
+}
+
+.ribbonTabOutOfScope {
+  opacity: 0.72;
+}
+
+.ribbonQuickActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 4px;
+  flex: 0 0 auto;
+}
+
+.quickBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--hs-border);
+  border-radius: 5px;
+  background: var(--hs-surface);
+  color: var(--hs-text);
+  font-size: 11px;
+  font-weight: 550;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.quickBtn:hover:not(:disabled) {
+  background: var(--hs-surface-hover);
+  border-color: var(--hs-border-strong);
+}
+
+.quickBtn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.quickBtnAccent {
+  background: var(--hs-accent);
+  color: var(--hs-accent-fg);
+  border-color: var(--hs-accent);
+  font-weight: 650;
+}
+
+.quickBtnAccent:hover:not(:disabled) {
+  filter: brightness(1.06);
+  background: var(--hs-accent);
+}
+
+.ribbonPanel {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  padding: 6px 10px;
+  overflow-x: auto;
+  min-height: 66px;
+}
+
+.ribbonGroup {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  padding-right: 10px;
+  border-right: 1px solid var(--hs-border);
+  flex: 0 0 auto;
+}
+
+.ribbonGroup:last-child {
+  border-right: 0;
+  padding-right: 0;
+}
+
+.ribbonGroupItems {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ribbonGroupLabel {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--hs-text-muted);
+  text-align: center;
+  letter-spacing: 0.01em;
+}
+
+.ribbonCmdBtn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 62px;
+  height: 40px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--hs-surface-2);
+  color: var(--hs-text);
+  font-size: 11px;
+  font-weight: 550;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.ribbonCmdBtn:hover:not(:disabled) {
+  background: var(--hs-surface-hover);
+  border-color: var(--hs-border-strong);
+}
+
+.ribbonCmdBtnActive {
+  background: var(--hs-accent-soft);
+  border-color: var(--hs-accent);
+  color: var(--hs-accent);
+  font-weight: 700;
+}
+
+.ribbonCmdBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cmdShortcutRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.shortcutTag {
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 9.5px;
+  font-weight: 700;
+  background: var(--hs-surface);
+  border: 1px solid var(--hs-border);
+  color: var(--hs-text-muted);
+}
+
+.cmdBadge {
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 700;
+  background: var(--hs-accent-soft);
+  color: var(--hs-accent);
+}
+
+.outOfScopeBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--hs-warn-soft);
+  border: 1px solid var(--hs-warn);
+  color: var(--hs-text);
+  font-size: 11.5px;
+  margin-left: auto;
+  align-self: center;
+}
+
+/* ==================== ANA ÇALIŞMA GÖVDESİ ==================== */
+
+.workspaceBody {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+/* ==================== SOL YAPI AĞACI ==================== */
+
+.treePanel {
+  display: flex;
+  flex-direction: column;
+  width: 268px;
+  flex: 0 0 268px;
+  border-right: 1px solid var(--hs-border);
+  background: var(--hs-surface);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.panelHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--hs-border);
+  background: var(--hs-surface-2);
+}
+
+.panelTitle {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--hs-text);
+}
+
+.treeSearchWrap {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--hs-border);
+}
+
+.treeSearchInput {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--hs-border);
+  border-radius: 5px;
+  background: var(--hs-surface-2);
+  color: var(--hs-text);
+  font-size: 11.5px;
+}
+
+.treeSearchInput:focus-visible {
+  outline: 2px solid var(--hs-accent);
+  outline-offset: 1px;
+}
+
+.treeScroll {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 4px 4px 12px;
+}
+
+.treeRow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--hs-text);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.treeRow:hover {
+  background: var(--hs-surface-hover);
+}
+
+.treeRowSelected {
+  background: var(--hs-accent-soft);
+  border-color: var(--hs-accent);
+  font-weight: 650;
+}
+
+.treeChevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  font-size: 10px;
+  color: var(--hs-text-muted);
+  flex: 0 0 14px;
+}
+
+.treeLabelCol {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.treeMainLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.treeSubLabel {
+  font-size: 10px;
+  color: var(--hs-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.treeBadge {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--hs-surface-2);
+  border: 1px solid var(--hs-border);
+  color: var(--hs-text-muted);
+}
+
+.treeBadgePass {
+  background: var(--hs-pass-soft);
+  border-color: var(--hs-pass);
+  color: var(--hs-pass);
+}
+
+.treeBadgeWarn {
+  background: var(--hs-warn-soft);
+  border-color: var(--hs-warn);
+  color: var(--hs-warn);
+}
+
+.treeBadgeFail {
+  background: var(--hs-fail-soft);
+  border-color: var(--hs-fail);
+  color: var(--hs-fail);
+}
+
+.contextMenu {
+  position: fixed;
+  z-index: 900;
+  min-width: 196px;
+  padding: 4px;
+  border: 1px solid var(--hs-border-strong);
+  border-radius: 7px;
+  background: var(--hs-surface);
+  box-shadow: var(--hs-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.contextMenuItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--hs-text);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.contextMenuItem:hover {
+  background: var(--hs-accent-soft);
+  color: var(--hs-accent);
+}
+
+/* ==================== ORTA 2B + 3B ÇİFT PENCERE ==================== */
+
+.viewportHost {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  background: var(--hs-bg);
+}
+
+.viewportToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--hs-border);
+  background: var(--hs-surface-2);
+}
+
+.segmentedGroup {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--hs-border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--hs-surface);
+}
+
+.segBtn {
+  height: 25px;
+  padding: 0 9px;
+  border: 0;
+  border-right: 1px solid var(--hs-border);
+  background: transparent;
+  color: var(--hs-text-muted);
+  font-size: 11px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.segBtn:last-child {
+  border-right: 0;
+}
+
+.segBtn:hover {
+  background: var(--hs-surface-hover);
+  color: var(--hs-text);
+}
+
+.segBtnActive {
+  background: var(--hs-accent-soft);
+  color: var(--hs-accent);
+  font-weight: 700;
+}
+
+.adr055Legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.legendPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.legendDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.viewportGridDual {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 2px;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: var(--hs-border);
+}
+
+.viewportGridSingle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.canvasPane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background: var(--hs-canvas-bg);
+}
+
+.canvasPane3D {
+  background: var(--hs-canvas-3d-bg);
+}
+
+.paneCaption {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--hs-border);
+  background: var(--hs-surface);
+  opacity: 0.94;
+  font-size: 11px;
+  font-weight: 650;
+  pointer-events: none;
+}
+
+.paneControls {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.paneIconBtn {
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--hs-border);
+  border-radius: 5px;
+  background: var(--hs-surface);
+  color: var(--hs-text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.paneIconBtn:hover {
+  background: var(--hs-surface-hover);
+}
+
+.svgCanvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.svgCanvasOrbit {
+  cursor: grab;
+}
+
+.svgCanvasOrbit:active {
+  cursor: grabbing;
+}
+
+.hoverTooltip {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  z-index: 6;
+  padding: 5px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--hs-border-strong);
+  background: var(--hs-surface);
+  color: var(--hs-text);
+  font-size: 11px;
+  box-shadow: var(--hs-shadow);
+  pointer-events: none;
+}
+
+/* ==================== SAĞ QA / METRAJ ÇEKMECESİ ==================== */
+
+.qaDrawer {
+  display: flex;
+  flex-direction: column;
+  width: 380px;
+  flex: 0 0 380px;
+  border-left: 1px solid var(--hs-border);
+  background: var(--hs-surface);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.drawerTabRow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--hs-border);
+  background: var(--hs-surface-2);
+}
+
+.drawerTabBtn {
+  padding: 7px 4px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--hs-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.drawerTabBtnActive {
+  color: var(--hs-accent);
+  border-bottom-color: var(--hs-accent);
+  background: var(--hs-surface);
+}
+
+.drawerContent {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.kpiCard {
+  padding: 8px 10px;
+  border: 1px solid var(--hs-border);
+  border-radius: 7px;
+  background: var(--hs-surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kpiLabel {
+  font-size: 10px;
+  color: var(--hs-text-muted);
+  font-weight: 600;
+}
+
+.kpiValue {
+  font-size: 14px;
+  font-weight: 750;
+  color: var(--hs-text);
+}
+
+.cardBox {
+  border: 1px solid var(--hs-border);
+  border-radius: 7px;
+  background: var(--hs-surface-2);
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cardHeaderRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.statusPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.pillPass {
+  background: var(--hs-pass-soft);
+  color: var(--hs-pass);
+}
+
+.pillWarn {
+  background: var(--hs-warn-soft);
+  color: var(--hs-warn);
+}
+
+.pillFail {
+  background: var(--hs-fail-soft);
+  color: var(--hs-fail);
+}
+
+.pillNeutral {
+  background: var(--hs-surface-hover);
+  color: var(--hs-text-muted);
+}
+
+.findingItemBtn {
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid var(--hs-border);
+  border-radius: 6px;
+  background: var(--hs-surface);
+  color: var(--hs-text);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.findingItemBtn:hover {
+  border-color: var(--hs-accent);
+  background: var(--hs-accent-soft);
+}
+
+.compactTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.compactTable th,
+.compactTable td {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--hs-border);
+  text-align: left;
+}
+
+.compactTable th {
+  color: var(--hs-text-muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.disclaimerBanner {
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--hs-warn);
+  background: var(--hs-warn-soft);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+/* ==================== ALT DURUM ÇUBUĞU & YÜZEN KOORDİNAT KUTUSU ==================== */
+
+.statusBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  border-top: 1px solid var(--hs-border);
+  background: var(--hs-surface);
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+}
+
+.cmdForm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 260px;
+  max-width: 440px;
+}
+
+.cmdLabel {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--hs-accent);
+  white-space: nowrap;
+}
+
+.cmdInput {
+  flex: 1 1 auto;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--hs-border);
+  border-radius: 5px;
+  background: var(--hs-surface-2);
+  color: var(--hs-text);
+  font-size: 11.5px;
+}
+
+.cmdInput:focus-visible {
+  outline: 2px solid var(--hs-accent);
+  outline-offset: 1px;
+}
+
+.statusControls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.statusSelect {
+  height: 25px;
+  padding: 0 6px;
+  border: 1px solid var(--hs-border);
+  border-radius: 5px;
+  background: var(--hs-surface-2);
+  color: var(--hs-text);
+  font-size: 11px;
+}
+
+.statusChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 25px;
+  padding: 0 8px;
+  border: 1px solid var(--hs-border);
+  border-radius: 5px;
+  background: var(--hs-surface-2);
+  color: var(--hs-text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.statusChip:hover {
+  border-color: var(--hs-accent);
+}
+
+.statusMessage {
+  font-size: 11px;
+  color: var(--hs-text-muted);
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coordBoxFloat {
+  position: absolute;
+  right: 12px;
+  bottom: 46px;
+  z-index: 30;
+  padding: 7px 9px;
+  border: 1px solid var(--hs-border-strong);
+  border-radius: 8px;
+  background: var(--hs-surface);
+  box-shadow: var(--hs-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 248px;
+}
+
+.coordBoxTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--hs-text-muted);
+}
+
+.coordGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 8px;
+}
+
+.coordField {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.coordKey {
+  font-weight: 700;
+  color: var(--hs-accent);
+  width: 14px;
+}
+
+.coordVal {
+  flex: 1 1 auto;
+  padding: 2px 5px;
+  border: 1px solid var(--hs-border);
+  border-radius: 4px;
+  background: var(--hs-surface-2);
+  text-align: right;
+  font-size: 11px;
+}
+
+/* ==================== FARKLI KAYDET & MODALLAR ==================== */
+
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(2px);
+}
+
+.modalDialog {
+  width: min(720px, 95vw);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--hs-border-strong);
+  border-radius: 10px;
+  background: var(--hs-surface);
+  color: var(--hs-text);
+  box-shadow: var(--hs-shadow);
+  overflow: hidden;
+}
+
+.modalHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--hs-border);
+  background: var(--hs-surface-2);
+}
+
+.modalTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.modalBody {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.formatCards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.formatCard {
+  padding: 10px;
+  border: 1px solid var(--hs-border);
+  border-radius: 8px;
+  background: var(--hs-surface-2);
+  color: var(--hs-text);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.formatCardActive {
+  border-color: var(--hs-accent);
+  background: var(--hs-accent-soft);
+}
+
+.hashBlock {
+  padding: 8px 10px;
+  border: 1px solid var(--hs-border);
+  border-radius: 6px;
+  background: var(--hs-surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 10.5px;
+}
+
+.hashRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+}
+
+.hashLabel {
+  flex: 0 0 auto;
+}
+
+.hashCode {
+  flex: 1 1 320px;
+  min-width: 0;
+  white-space: normal;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  text-align: right;
+  color: var(--hs-text-muted);
+}
+
+.modalFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--hs-border);
+  background: var(--hs-surface-2);
+}
+
+@media (max-width: 1080px) {
+  .treePanel {
+    width: 220px;
+    flex-basis: 220px;
+  }
+
+  .qaDrawer {
+    width: 320px;
+    flex-basis: 320px;
+  }
+}
+
+@media (max-width: 820px) {
+  .viewportGridDual {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr 1fr;
+  }
+
+  .formatCards {
+    grid-template-columns: 1fr;
+  }
+}
