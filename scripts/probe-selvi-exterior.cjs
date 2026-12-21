@@ -7,7 +7,7 @@ fs.mkdirSync(d,{recursive:true});
  try{
  const p=ctx.pages()[0],errors=[],res={};p.on('pageerror',err=>errors.push(err.message));const nav=p.locator('nav[aria-label] button'),can=p.locator('canvas').first(),dt=p.getByRole('button',{name:'Gündüz ışığına geç'}),retry=p.getByRole('button',{name:'Yeniden aç'});
  let sky;const gate=new Promise(r=>{sky=r});await p.route('**/selvi-cephe/*.hdr',async r=>{await gate;await r.continue().catch(()=>{})});
- try{const resp=await p.goto(base+'/sanal-tur/proje/mustafa-selvi/dis-cephe?bakis=cati',{waitUntil:'domcontentloaded'});assert.notEqual(resp.status(),403,'Vercel Checkpoint: decline further attempts');await nav.first().waitFor({timeout:45000});assert.equal(await nav.count(),9);res.optionalSkyDoesNotBlock=true;console.log('loaded despite delayed HDR');} finally{sky()}
+ try{const resp=await p.goto(base+'/sanal-tur/proje/mustafa-selvi/dis-cephe?bakis=cati',{waitUntil:'domcontentloaded'});assert.notEqual(resp.status(),403,'Vercel Checkpoint: decline further attempts');await nav.first().waitFor({timeout:45000});assert.equal(await nav.count(),11);res.optionalSkyDoesNotBlock=true;console.log('loaded despite delayed HDR');} finally{sky()}
  await p.unroute('**/selvi-cephe/*.hdr');await p.waitForTimeout(1500); const b=await can.boundingBox(),x=b.x+b.width*.54,y=b.y+b.height*.45;
  await p.mouse.click(x,y);assert.equal(new URL(p.url()).searchParams.get('bakis'),'cati');assert.equal(await nav.nth(5).getAttribute('aria-pressed'),'true');res.tapKeepsNamedView=true;
  await p.getByRole('button',{name:'Akşam ışığına geç'}).click();await can.focus();await p.keyboard.press('ArrowRight');assert.equal(new URL(p.url()).searchParams.get('bakis'),null);await p.waitForTimeout(400);

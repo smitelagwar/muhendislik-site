@@ -11,12 +11,12 @@ export function checkOcclusion(buf, g) {
     const m=g.materials[p.material], ao=m.occlusionTexture;
     if(!ao)continue;
     const t=g.textures[ao.index], src=g.images[t.source??t.extensions?.EXT_texture_webp?.source], ch=ao.texCoord??0;
-    const type=m.name.startsWith('SF_SKIN/')?'SF_shell_contact':'SF_room_contact';
+    const shell=m.name.startsWith('SF_SKIN/')||m.name.startsWith('R3 | Boyanmış sıcak bazalt podium '); const type=shell?'SF_shell_contact':'SF_room_contact';
     assert.equal(src.name,type,m.name+' atlas');
     groups.add(type);bindings++;
     const other=[m.pbrMetallicRoughness?.baseColorTexture,m.pbrMetallicRoughness?.metallicRoughnessTexture,m.normalTexture,m.emissiveTexture].filter(Boolean);
     for(const ref of other)assert.notEqual(ref.texCoord??0,ch,m.name+' collision between tiled finish and atlas UV');
-    if(m.name.startsWith('SF_SKIN/')||other.length)assert.ok(ch>=1,m.name+' separate atlas UV');
+    if(shell||other.length)assert.ok(ch>=1,m.name+' separate atlas UV');
     if(ch===0){assert.equal(other.length,0);assert.equal(type,'SF_room_contact');}
     const id=p.attributes['TEXCOORD_'+ch],a=g.accessors[id];assert.ok(a,m.name+' AO UV channel missing');assert.equal(a.type,'VEC2');assert.equal(a.componentType,5126);assert.equal(a.count,g.accessors[p.attributes.POSITION].count);
     if(!validated.has(id)){

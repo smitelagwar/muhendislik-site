@@ -107,7 +107,26 @@ export function mount(box, h, initialId, saved) {
     const obs = new ResizeObserver(resize);
     obs.observe(box);
     resize();
-    function setLight(isLate) { late = isLate; const center = model ? new T.Box3().setFromObject(model).getCenter(new T.Vector3()) : new T.Vector3(); sun.target.position.copy(center); sun.position.copy(center).add(new T.Vector3(isLate ? -1.15 : -.65, isLate ? .54 : 1.18, .9).multiplyScalar(size)); sun.color.setHex(isLate ? 0xffd8ae : 0xfff1dc); sun.intensity = isLate ? 1.85 : 2.05; hemi.intensity = isLate ? .55 : .66; scene.environmentIntensity = isLate ? .41 : .65; scene.backgroundIntensity = isLate ? .64 : .82; renderer.shadowMap.needsUpdate = true; invalidate(); }
+    // Only warm already-modelled practicals and recessed interior finishes at sunset.
+    // Never tint the exterior finish or make every window glow.
+    const practicalLights = new Map();
+    const siteObjects = [];
+    let siteShown = saved?.site !== false;
+    function setSite(shown) {
+        siteShown=shown;
+        siteObjects.forEach(o=>{o.visible=shown});
+        renderer.shadowMap.needsUpdate=true;
+        invalidate();
+    }
+    function registerPractical(m) {
+        if (practicalLights.has(m) || !m.emissive || !m.emissive.getHex()) return;
+        let boost = 1;
+        if (/Isik lensi/i.test(m.name)) boost = 2.4;
+        else if (/Oda-gun|Oda-tavan|Vitrin-duvar/.test(m.name)) boost = 2.05;
+        else if (/Icmekan-kum|Perde-keten/.test(m.name)) boost = 1.6;
+        if (boost !== 1) practicalLights.set(m,{base:m.emissiveIntensity,boost});
+    }
+    function setLight(isLate) { late = isLate; const center = new T.Vector3(23.65,8.5,-11.65); sun.target.position.copy(center); sun.position.copy(center).add(new T.Vector3(isLate ? -1.25 : .60, isLate ? .50 : 1.13, isLate ? -.45 : -.94).multiplyScalar(size)); sun.color.setHex(isLate ? 0xffd8ae : 0xfff1dc); sun.intensity = isLate ? 1.85 : 2.05; hemi.intensity = isLate ? .55 : .66; for (const [mat,k] of practicalLights) mat.emissiveIntensity = k.base * (isLate ? k.boost : 1); scene.environmentIntensity = isLate ? .35 : .65; scene.backgroundIntensity = isLate ? .64 : .82; renderer.shadowMap.needsUpdate = true; invalidate(); }
     function clearInertia(){const d=controls.enableDamping;controls.enableDamping=false;controls.update();controls.enableDamping=d;}
     function animateEye(dest,eye){
         const p=camera.position.toArray(), q=outsideEye(eye.toArray(),data.grade);
@@ -127,6 +146,8 @@ export function mount(box, h, initialId, saved) {
         if (e.fit && camera.aspect < 1.55) {
             eye.sub(dest).multiplyScalar(Math.min(3.15, 1.55 / camera.aspect)).add(dest);
         }
+        // Keep the street view at the drawn pedestrian eye height even when portrait framing needs more setback.
+        if (e.id === 'sokaktan') eye.y = e.eye[1];
         const dist = eye.distanceTo(dest);
         controls.maxDistance = Math.max(190, size * 7, dist * 1.5);
         const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -200,7 +221,7 @@ export function mount(box, h, initialId, saved) {
             if (!m.views?.length || !m.model || !m.sky)
                 throw new Error('manifest');
             data = m;
-            floor.position.y = m.grade - .025;
+            floor.position.y = m.grade - .105; // studio backdrop stays below the drawn road surface
             h.progress('Cephe modeli yükleniyor…');
             const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
             // Lighting reflections are an optional enhancement. A delayed sky must not block the model.
@@ -217,13 +238,15 @@ export function mount(box, h, initialId, saved) {
             }
             model = gl.scene;
             model.traverse(o => { const mesh = o; if (mesh.isMesh) {
+                if (mesh.name.startsWith('SITE_R3__')) {siteObjects.push(mesh);mesh.visible=siteShown;}
                 const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+                mats.forEach(registerPractical);
                 mesh.castShadow = !mats.every(m => m.transparent && m.opacity < .45);
                 mesh.receiveShadow = true;
             } });
             scene.add(model);
-            const bound = new T.Box3().setFromObject(model), dims = bound.getSize(new T.Vector3());
-            size = Math.max(dims.x, dims.y, dims.z);
+            // Shadow detail is anchored to the project, never to optional surrounding context.
+            size = 49;
             Object.assign(sun.shadow.camera, { left: -size * .83, right: size * .83, top: size * .83, bottom: -size * .83, near: .2, far: size * 4.6 });
             sun.shadow.camera.updateProjectionMatrix();
             setLight(late);
@@ -244,5 +267,5 @@ export function mount(box, h, initialId, saved) {
         }
     }
     init();
-    return { go, zoom, light: setLight, orbit, snapshot:()=>model?({id:lastId, position:camera.position.toArray(),target:controls.target.toArray(),late}):null,stop() { live = false; abort.abort(); cancelAnimationFrame(raf); obs.disconnect(); controls.dispose(); document.removeEventListener('visibilitychange', visibility); cn.removeEventListener('webglcontextlost', contextLost); cn.removeEventListener('dblclick', select); cn.removeEventListener('keydown', keys); release(scene); env?.dispose(); sun.shadow.map?.dispose(); renderer.dispose(); cn.remove(); } };
+    return { go, zoom, light: setLight, site: setSite, orbit, snapshot:()=>model?({id:lastId, position:camera.position.toArray(),target:controls.target.toArray(),late,site:siteShown}):null,stop() { live = false; abort.abort(); cancelAnimationFrame(raf); obs.disconnect(); controls.dispose(); document.removeEventListener('visibilitychange', visibility); cn.removeEventListener('webglcontextlost', contextLost); cn.removeEventListener('dblclick', select); cn.removeEventListener('keydown', keys); release(scene); env?.dispose(); sun.shadow.map?.dispose(); renderer.dispose(); cn.remove(); } };
 }
