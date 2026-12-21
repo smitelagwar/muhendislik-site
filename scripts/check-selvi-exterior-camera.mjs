@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';import fs from 'node:fs';
-import {boundedTarget,outsideEye,insideEnvelope,planFlight,flightEye,envelope} from '../src/app/sanal-tur/proje/mustafa-selvi/dis-cephe/camera.mjs';
+import {boundedTarget,outsideEye,insideEnvelope,treeSafeFlight,treeSafeEye,envelope} from '../src/app/sanal-tur/proje/mustafa-selvi/dis-cephe/camera.mjs';
 const {views,grade}=JSON.parse(fs.readFileSync(new URL('../public/selvi-cephe/manifest.json',import.meta.url)));
 for(const a of views) for(const b of views){if(a.id===b.id)continue;
- const f=planFlight(a.eye,b.eye);for(let j=0;j<=200;j++){let p=flightEye(a.eye,b.eye,f,j/200,grade);
+ const f=treeSafeFlight(a.eye,b.eye,a.id==='zemin'||b.id==='zemin');for(let j=0;j<=200;j++){let p=treeSafeEye(f,j/200,grade);
  assert.ok(!insideEnvelope(p), a.id+' -> '+b.id+' '+j+': '+p);
  assert.ok(p[1]>=grade+.32);if(j===0)assert.deepEqual(p,a.eye);if(j===200)assert.deepEqual(p,b.eye);
  }}

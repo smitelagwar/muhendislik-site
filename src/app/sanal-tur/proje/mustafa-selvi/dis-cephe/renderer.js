@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
-import {boundedTarget,outsideEye,planFlight,flightEye} from './camera.mjs';
+import {boundedTarget,outsideEye,treeSafeFlight,treeSafeEye} from './camera.mjs';
 const root = '/selvi-cephe/';
 export function mount(box, h, initialId, saved) {
     const scene = new T.Scene();
@@ -59,7 +59,7 @@ export function mount(box, h, initialId, saved) {
         if (fly) {
             const f = Math.min(1, (now - fly.t) / 560), s = f * f * (3 - 2 * f);
             controls.target.lerpVectors(fly.c, fly.d, s);
-            camera.position.fromArray(flightEye(fly.p, fly.q, fly.path, s, data.grade));
+            camera.position.fromArray(treeSafeEye(fly.route, s, data.grade));
             camera.lookAt(controls.target);
             dirty = true;
             if (f === 1) {
@@ -128,9 +128,11 @@ export function mount(box, h, initialId, saved) {
     }
     function setLight(isLate) { late = isLate; const center = new T.Vector3(23.65,8.5,-11.65); sun.target.position.copy(center); sun.position.copy(center).add(new T.Vector3(isLate ? -1.25 : .60, isLate ? .50 : 1.13, isLate ? -.45 : -.94).multiplyScalar(size)); sun.color.setHex(isLate ? 0xffd8ae : 0xfff1dc); sun.intensity = isLate ? 1.85 : 2.05; hemi.intensity = isLate ? .55 : .66; for (const [mat,k] of practicalLights) mat.emissiveIntensity = k.base * (isLate ? k.boost : 1); scene.environmentIntensity = isLate ? .35 : .65; scene.backgroundIntensity = isLate ? .64 : .82; renderer.shadowMap.needsUpdate = true; invalidate(); }
     function clearInertia(){const d=controls.enableDamping;controls.enableDamping=false;controls.update();controls.enableDamping=d;}
-    function animateEye(dest,eye){
+    function animateEye(dest,eye,id){
         const p=camera.position.toArray(), q=outsideEye(eye.toArray(),data.grade);
-        fly={t:performance.now(), p, q, path:planFlight(p,q), c:controls.target.clone(), d:dest.clone()};
+        const retail=data.views.find(v=>v.id==='zemin')?.eye, nearRetail=retail&&Math.hypot(...p.map((v,i)=>v-retail[i]))<2.1;
+        const guard=siteShown&&(id==='zemin'||lastId==='zemin'||nearRetail);
+        fly={t:performance.now(),route:treeSafeFlight(p,q,guard),c:controls.target.clone(),d:dest.clone()};
     }
     function go(id, instant = false) {
         if (!data)
@@ -140,7 +142,7 @@ export function mount(box, h, initialId, saved) {
             return;
         clearInertia();
         const dest = v(e.target), eye = v(e.eye);
-        if (!e.fit && camera.aspect < .95) {
+        if (!e.fit && e.id !== 'zemin' && camera.aspect < .95) {
             eye.sub(dest).multiplyScalar(1.19).add(dest);
         }
         if (e.fit && camera.aspect < 1.55) {
@@ -158,7 +160,7 @@ export function mount(box, h, initialId, saved) {
             controls.update();
         }
         else {
-            animateEye(dest,eye);
+            animateEye(dest,eye,e.id);
         }
         lastId = e.id;
         h.pose(e.id);

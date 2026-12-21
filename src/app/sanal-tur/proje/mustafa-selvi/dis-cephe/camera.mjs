@@ -47,3 +47,20 @@ export function flightEye(p,q,path,t,grade){
   return outsideEye([mid[0]+r*Math.sin(angle),y,mid[2]+r*Math.cos(angle)],grade);
 }
 export function boundedTarget(p,grade){return [clamp(p[0],envelope.x0-3,envelope.x1+3),clamp(p[1],grade,envelope.top+3),clamp(p[2],envelope.z0-3,envelope.z1+3)];}
+// The street-side retail close-up sits inside the line of planned saplings.
+// Approach/retract vertically at each clear marked eye before crossing crowns.
+export function treeSafeFlight(p,q,guard){
+  if(!guard)return {p,q,path:planFlight(p,q)};
+  const cap=v=>[v[0],Math.max(6.45,v[1]),v[2]], hiP=cap(p),hiQ=cap(q);
+  const len=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
+  const up=len(p,hiP),across=len(hiP,hiQ),down=len(hiQ,q),sum=up+across+down||1;
+  return {p,q,path:planFlight(hiP,hiQ),hiP,hiQ,up:up/sum,down:down/sum};
+}
+export function treeSafeEye(route,t,grade){
+  const {p,q,path,hiP,hiQ,up,down}=route;
+  if(!hiP)return flightEye(p,q,path,t,grade);
+  if(t<=0)return p;if(t>=1)return q;
+  if(up>0&&t<up)return toward(p,hiP,t/up);
+  if(down>0&&t>1-down)return toward(hiQ,q,(t-1+down)/down);
+  return flightEye(hiP,hiQ,path,(t-up)/Math.max(.0000001,1-up-down),grade);
+}
