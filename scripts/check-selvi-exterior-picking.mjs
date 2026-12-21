@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
+import { firstVisibleModelHit } from '../src/app/sanal-tur/proje/mustafa-selvi/dis-cephe/picking.mjs';
+
+const root = new Group(), site = new Group(), nested = new Group();
+const geo = new BoxGeometry(1,1,1), mat = new MeshBasicMaterial();
+const tree = new Mesh(geo, mat), wall = new Mesh(geo, mat);
+tree.position.z = 2; wall.position.z = -3;
+root.add(site, wall); site.add(nested); nested.add(tree);
+root.updateMatrixWorld(true);
+const ray = new Raycaster(new Vector3(0,0,9), new Vector3(0,0,-1));
+const hit = () => firstVisibleModelHit(ray, root)?.object;
+assert.equal(hit(), tree, 'Visible site detail in front wins');
+site.visible = false;
+assert.equal(hit(), wall, 'Wall visible behind disabled site still receives focus');
+wall.visible = false;
+assert.equal(hit(), undefined, 'Empty projection is not pickable');
+site.visible = true; tree.visible = false;
+assert.equal(hit(), undefined, 'Individually hidden mesh is not pickable');
+tree.visible = true; nested.visible = false;
+assert.equal(hit(), undefined, 'Nested hidden group blocks its mesh');
+nested.visible = true; root.visible = false;
+assert.equal(hit(), undefined, 'Hidden root yields no hits');
+console.log('6/6 exterior focus picking controls passed');

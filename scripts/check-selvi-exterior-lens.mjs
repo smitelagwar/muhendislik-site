@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {MeshStandardMaterial,Mesh} from 'three';
+import {dressLeafMaterial,lensHit} from '../src/app/sanal-tur/proje/mustafa-selvi/dis-cephe/leaf-lens.mjs';
+const leaf=new Mesh(undefined,new MeshStandardMaterial()); leaf.name='SITE_R3__08_Taç_1';
+const wall={name:'Doğrama'}, trunk={name:'SITE_R3__07_Gövde'};
+const count=d=>Array.from({length:16},(_,i)=>lensHit({distance:d,object:leaf},i%4,Math.floor(i/4))).filter(Boolean).length;
+assert.equal(count(.3),0);assert.equal(count(.90),0);assert.equal(count(1.175),8);assert.equal(count(1.45),16);assert.equal(count(12),16);
+for(const object of [wall,trunk]) assert.equal(lensHit({object,distance:.2},0,0),true);
+const before=leaf.material.onBeforeCompile;dressLeafMaterial(leaf,leaf.material);assert.notEqual(leaf.material.onBeforeCompile,before);
+const shader={fragmentShader:'#include <alphatest_fragment>'}; leaf.material.onBeforeCompile(shader,{});assert.ok(shader.fragmentShader.includes('length(vViewPosition)'));
+const fn=leaf.material.onBeforeCompile;dressLeafMaterial(leaf,leaf.material);assert.equal(leaf.material.onBeforeCompile,fn);
+const other=new MeshStandardMaterial();const original=other.onBeforeCompile;dressLeafMaterial(wall,other);assert.equal(other.onBeforeCompile,original);
+console.log('Lens fade/pick mirror: 0/16 near, 8/16 midway, 16/16 far, architecture and trunks unchanged.');

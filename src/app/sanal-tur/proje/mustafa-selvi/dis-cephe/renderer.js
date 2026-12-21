@@ -3,6 +3,9 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import {dressLeafMaterial,lensHit} from './leaf-lens.mjs';
+import {indexCanopies} from './canopy-clearance.mjs';
+import {firstVisibleModelHit} from './picking.mjs';
 import {boundedTarget,outsideEye,treeSafeFlight,treeSafeEye} from './camera.mjs';
 const root = '/selvi-cephe/';
 export function mount(box, h, initialId, saved) {
@@ -45,7 +48,7 @@ export function mount(box, h, initialId, saved) {
     scene.add(floor);
     let model = null, data = null, env = null, live = true, lost = false, raf = 0, rendered = 0, start = performance.now(), dirty = true, interact = false, lastId = '', frameBudget = 30, size = 40, late = !!saved?.late;
     let inDraw = false;
-    let fly = null;
+    let fly = null, canopyIndex = null;
     const abort = new AbortController();
     const v = (p) => new T.Vector3(...p);
     const invalidate = () => { dirty = true; frameBudget = 36; if (!raf && !inDraw && live && !lost && !document.hidden)
@@ -73,6 +76,12 @@ export function mount(box, h, initialId, saved) {
             if(dx||dy||dz){center.fromArray(b);camera.position.x+=dx;camera.position.y+=dy;camera.position.z+=dz;dirty=true;}
             const a=outsideEye(camera.position.toArray(),data.grade);
             if(Math.abs(a[0]-camera.position.x)+Math.abs(a[1]-camera.position.y)+Math.abs(a[2]-camera.position.z)>1e-6){camera.position.fromArray(a);camera.lookAt(center);dirty=true;}
+        }
+        if (canopyIndex && siteShown && (dirty || changed || interact || fly)) {
+            // Circumsphere of the actual near rectangle, plus a small margin.
+            const h = Math.tan(T.MathUtils.degToRad(camera.fov/2));
+            const radius = Math.max(.24,camera.near*Math.sqrt(1+h*h*(1+camera.aspect**2))+.04);
+            if(canopyIndex.correct(camera.position,controls.target,radius)){camera.lookAt(controls.target);dirty=true;}
         }
         if (dirty || changed || interact || fly) {
             renderer.render(scene, camera);
@@ -186,7 +195,7 @@ export function mount(box, h, initialId, saved) {
         return; ev.preventDefault(); };
     const ray = new T.Raycaster();
     const select = (ev) => { if (!live || lost || !model)
-        return; const r = cn.getBoundingClientRect(); ray.setFromCamera(new T.Vector2(2 * (ev.clientX - r.left) / r.width - 1, 1 - 2 * (ev.clientY - r.top) / r.height), camera); const hit = ray.intersectObject(model, true)[0]; if (!hit)
+        return; const r = cn.getBoundingClientRect(); ray.setFromCamera(new T.Vector2(2 * (ev.clientX - r.left) / r.width - 1, 1 - 2 * (ev.clientY - r.top) / r.height), camera); const px=Math.min(cn.width-1,Math.max(0,Math.floor((ev.clientX-r.left)*cn.width/r.width))), py=cn.height-1-Math.min(cn.height-1,Math.max(0,Math.floor((ev.clientY-r.top)*cn.height/r.height))); const hit = firstVisibleModelHit(ray, model, h=>lensHit(h,px,py)); if (!hit)
         return; manual(); const p = hit.point.clone(), off = camera.position.clone().sub(p).setLength(Math.min(Math.max(4, size * .16), camera.position.distanceTo(p))); const eye=p.clone().add(off); if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){controls.target.copy(p);camera.position.copy(eye);controls.update()}else {animateEye(p,eye)} invalidate(); };
     cn.addEventListener('keydown', keys);
     cn.addEventListener('dblclick', select);
@@ -242,10 +251,11 @@ export function mount(box, h, initialId, saved) {
             model.traverse(o => { const mesh = o; if (mesh.isMesh) {
                 if (mesh.name.startsWith('SITE_R3__')) {siteObjects.push(mesh);mesh.visible=siteShown;}
                 const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-                mats.forEach(registerPractical);
+                mats.forEach(m=>{registerPractical(m);dressLeafMaterial(mesh,m);});
                 mesh.castShadow = !mats.every(m => m.transparent && m.opacity < .45);
                 mesh.receiveShadow = true;
             } });
+            canopyIndex = indexCanopies(siteObjects);
             scene.add(model);
             // Shadow detail is anchored to the project, never to optional surrounding context.
             size = 49;
