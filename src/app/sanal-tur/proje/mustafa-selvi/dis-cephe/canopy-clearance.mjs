@@ -3,10 +3,10 @@ import {Vector3, Triangle, Box3} from 'three';
 // A small static broad phase only for the planned saplings, not the building or
 // the whole scene. It uses the rendered GLB triangles (including transforms),
 // not guessed CAD crown radii. The guard only acts at lens-to-surface contact.
-export function indexCanopies(meshes) {
+export function indexCanopies(meshes,accept=m=>/^SITE_R\d+__0[78]_/.test(m.name)) {
   const cells = new Map(), step = .65, key = (x,y,z) => x+':'+y+':'+z;
   const bounds = new Box3(), tri = new Triangle(), min = new Vector3(), max = new Vector3();
-  const pieces = meshes.filter(m => /^SITE_R\d+__0[78]_/.test(m.name));
+  const pieces = meshes.filter(accept);
   const count = pieces.reduce((n,m)=>n+Math.floor((m.geometry.index?.count??m.geometry.attributes.position.count)/3),0);
   const faces = new Float32Array(count*9), seen = new Uint32Array(count);
   let face = 0, stamp = 0;

@@ -1,0 +1,13 @@
+import style from './wall-reading.module.css';
+
+export default function ProjectReading({onView,ready,axes,toggleAxes}:{onView:(id:string)=>void;ready:boolean;axes:boolean;toggleAxes:()=>void}) {
+ return <details className={style.detail}><summary>Projede çizilen ile önerilen nasıl ayrılır?</summary>
+ <div className={style.body}>
+ <p><strong>Çatı</strong>İçbükey çatı derelerinin eksenleri mimari paftadan okunur. Görünen kanalın malzemesi ve genişliği bir detay önerisidir. Panel ile baca kesişmelerini gizlemek için proje noktaları taşınmadı. Mekanik paftadan 12 adet Ø100 yağmur inişi okunur. Vitrinin geriye çekildiği bazı akslarda alt boru ile cephe arasında boşluk vardır; bağlantı ve kelepçe imalatı onaylanmış değildir.</p>
+ <p><strong>Açıklıklar</strong>133 dış açıklığın 78’i penceredir: 36 oda penceresi, 36 Fransız pencere ve zeminde 6 WC penceresi. Kalanlar 36 balkon kapısı, 18 vitrin bandı ve 1 bina girişidir. Dört dükkân kapısı, vitrinlerin içindedir. Balkona çıkan 18 K2 kapısı 90 cm etiketli, planda söveler arası 85 cm çizili; model çizili ağzı izler. İki kuzeydoğu vitrin bandının eni planda ve görünüşte 25 cm farklıdır. İki dükkân kapısının merkezi yaklaşık 88,5 cm farklı çizilmiştir; dış görünüşte görünüş paftası esas alınmıştır. Perde kumaşı ve pile seçimi bir saha tespiti değildir. Dışarıdan bakıldığında dairelerin içi yerine perdeleri, zemin katta ise ticari vitrinleri görürsünüz.</p>
+ <p><strong>Bahçe ve sokak</strong>Vaziyette +1,50 m bahçe duvarı üst kotu iki ölçü işaretiyle verilir. +0,40 m parke kotunu bildiren dokuz yazı ise dokuz ölçülmüş arazi noktası değildir. Boşluklar arasındaki geçişler, bahçe duvarının görünüşü ve park etmiş araçlar tasarım önerisidir.</p>
+ <p><strong>Sahada doğrulanmayanlar</strong>Bu model yapının ölçülmüş son hâli değildir. Paftalar arasındaki farklar şantiyede çözülmüş sayılmaz; imalat ve keşif için güncel onaylı çizim ve yerinde ölçü gerekir.</p>
+ <p><strong>Yağmur inişlerinin belirsiz alt kısmı</strong>Altı aksta mekanik paftadaki düşey hat, zemin kattaki cepheden yaklaşık 0,62–1,38 m uzakta kalır. Onaylı bağlantı detayı yoktur. Bu alt kesimler normal görünüşte kapalıdır; açarsanız yalnızca çizili güzergâhı görürsünüz.</p><div className={style.options}><button type="button" aria-pressed={axes} disabled={!ready} onClick={toggleAxes}>{axes?'Altı proje aksını gizle':'Altı proje aksını göster'}</button></div>
+ <div className={style.options} aria-label="İlgili görünüşe geç">{[['cati','Çatıya bak'],['pencere','Perdeye yaklaş'],['sokaktan','Sokaktan bak']].map(([id,label])=><button key={id} type="button" disabled={!ready} onClick={()=>onView(id)}>{label}</button>)}</div>
+ </div></details>;
+}

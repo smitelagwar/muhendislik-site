@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import {dressLeafMaterial,lensHit} from './leaf-lens.mjs';
+import {siteTag,indexCars} from './yard-clearance.mjs';
 import {indexCanopies} from './canopy-clearance.mjs';
 import {firstVisibleModelHit} from './picking.mjs';
 import {boundedTarget,outsideEye,treeSafeFlight,treeSafeEye} from './camera.mjs';
@@ -48,7 +49,7 @@ export function mount(box, h, initialId, saved) {
     scene.add(floor);
     let model = null, data = null, env = null, live = true, lost = false, raf = 0, rendered = 0, start = performance.now(), dirty = true, interact = false, lastId = '', frameBudget = 30, size = 40, late = !!saved?.late;
     let inDraw = false;
-    let fly = null, canopyIndex = null;
+    let fly = null, canopyIndex = null, carIndex = null, rainIndex=null, altIndex=null;
     const abort = new AbortController();
     const v = (p) => new T.Vector3(...p);
     const invalidate = () => { dirty = true; frameBudget = 36; if (!raf && !inDraw && live && !lost && !document.hidden)
@@ -77,11 +78,15 @@ export function mount(box, h, initialId, saved) {
             const a=outsideEye(camera.position.toArray(),data.grade);
             if(Math.abs(a[0]-camera.position.x)+Math.abs(a[1]-camera.position.y)+Math.abs(a[2]-camera.position.z)>1e-6){camera.position.fromArray(a);camera.lookAt(center);dirty=true;}
         }
-        if (canopyIndex && siteShown && (dirty || changed || interact || fly)) {
+        if (canopyIndex && (dirty || changed || interact || fly)) {
             // Circumsphere of the actual near rectangle, plus a small margin.
             const h = Math.tan(T.MathUtils.degToRad(camera.fov/2));
             const radius = Math.max(.24,camera.near*Math.sqrt(1+h*h*(1+camera.aspect**2))+.04);
-            if(canopyIndex.correct(camera.position,controls.target,radius)){camera.lookAt(controls.target);dirty=true;}
+            if(siteShown&&carIndex?.correct(camera.position,radius)){camera.lookAt(controls.target);dirty=true;}
+            if(siteShown&&canopyIndex.correct(camera.position,controls.target,radius)){camera.lookAt(controls.target);dirty=true;}
+            // A pipe belongs to the building even with the parcel context hidden.
+            // The six schematic ground runs are protected only when actually shown.
+            if(rainIndex?.correct(camera.position,controls.target,radius)||(axesShown&&altIndex?.correct(camera.position,controls.target,radius))){camera.lookAt(controls.target);dirty=true;}
         }
         if (dirty || changed || interact || fly) {
             renderer.render(scene, camera);
@@ -119,7 +124,8 @@ export function mount(box, h, initialId, saved) {
     // Only warm already-modelled practicals and recessed interior finishes at sunset.
     // Never tint the exterior finish or make every window glow.
     const practicalLights = new Map();
-    const siteObjects = [];
+    const siteObjects = [], axesObjects=[], rainObjects=[];let axesShown=saved?.axes===true;
+    function setAxes(show){axesShown=show;axesObjects.forEach(m=>{m.visible=show});renderer.shadowMap.needsUpdate=true;invalidate();}
     let siteShown = saved?.site !== false;
     function setSite(shown) {
         siteShown=shown;
@@ -135,7 +141,7 @@ export function mount(box, h, initialId, saved) {
         else if (/Icmekan-kum|Perde-keten/.test(m.name)) boost = 1.6;
         if (boost !== 1) practicalLights.set(m,{base:m.emissiveIntensity,boost});
     }
-    function setLight(isLate) { late = isLate; const center = new T.Vector3(23.65,8.5,-11.65); sun.target.position.copy(center); sun.position.copy(center).add(new T.Vector3(isLate ? -1.25 : .60, isLate ? .50 : 1.13, isLate ? -.45 : -.94).multiplyScalar(size)); sun.color.setHex(isLate ? 0xffd8ae : 0xfff1dc); sun.intensity = isLate ? 1.85 : 2.05; hemi.intensity = isLate ? .55 : .66; for (const [mat,k] of practicalLights) mat.emissiveIntensity = k.base * (isLate ? k.boost : 1); scene.environmentIntensity = isLate ? .35 : .65; scene.backgroundIntensity = isLate ? .64 : .82; renderer.shadowMap.needsUpdate = true; invalidate(); }
+    function setLight(isLate) { late = isLate; const center = new T.Vector3(23.65,8.5,-11.65); sun.target.position.copy(center); sun.position.copy(center).add(new T.Vector3(isLate ? -1.25 : -.62, isLate ? .50 : 1.12, isLate ? -.45 : -.76).multiplyScalar(size)); sun.color.setHex(isLate ? 0xffd8ae : 0xfff1dc); sun.intensity = isLate ? 1.85 : 2.25; hemi.intensity = isLate ? .55 : .58; for (const [mat,k] of practicalLights) mat.emissiveIntensity = k.base * (isLate ? k.boost : 1); scene.environmentIntensity = isLate ? .35 : .65; scene.backgroundIntensity = isLate ? .64 : .82; renderer.shadowMap.needsUpdate = true; invalidate(); }
     function clearInertia(){const d=controls.enableDamping;controls.enableDamping=false;controls.update();controls.enableDamping=d;}
     function animateEye(dest,eye,id){
         const p=camera.position.toArray(), q=outsideEye(eye.toArray(),data.grade);
@@ -151,6 +157,7 @@ export function mount(box, h, initialId, saved) {
             return;
         clearInertia();
         const dest = v(e.target), eye = v(e.eye);
+        if(e.id==='cati' && camera.aspect>=.95) eye.sub(dest).multiplyScalar(1.25).add(dest);
         if (!e.fit && e.id !== 'zemin' && camera.aspect < .95) {
             eye.sub(dest).multiplyScalar(1.19).add(dest);
         }
@@ -232,7 +239,7 @@ export function mount(box, h, initialId, saved) {
             if (!m.views?.length || !m.model || !m.sky)
                 throw new Error('manifest');
             data = m;
-            floor.position.y = m.grade - .105; // studio backdrop stays below the drawn road surface
+            floor.position.y = -.055; // studio backdrop stays below the drawn road surface
             h.progress('Cephe modeli yükleniyor…');
             const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
             // Lighting reflections are an optional enhancement. A delayed sky must not block the model.
@@ -249,13 +256,15 @@ export function mount(box, h, initialId, saved) {
             }
             model = gl.scene;
             model.traverse(o => { const mesh = o; if (mesh.isMesh) {
-                if (mesh.name.startsWith('SITE_R3__')) {siteObjects.push(mesh);mesh.visible=siteShown;}
+                let axis=false,pipe=false;for(let q=mesh;q;q=q.parent){if(/^R5_YI_AKS_/.test(q.name))axis=true;if(/YI-(?:0[1-9]|1[0-2])(?:[^0-9]|$)/.test(q.name))pipe=true;}if(pipe&&!axis)rainObjects.push(mesh);if(axis){axesObjects.push(mesh);mesh.visible=axesShown;}
+                if (siteTag(mesh)) {siteObjects.push(mesh);mesh.visible=siteShown;}
                 const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
                 mats.forEach(m=>{registerPractical(m);dressLeafMaterial(mesh,m);});
                 mesh.castShadow = !mats.every(m => m.transparent && m.opacity < .45);
                 mesh.receiveShadow = true;
             } });
-            canopyIndex = indexCanopies(siteObjects);
+            canopyIndex = indexCanopies(siteObjects,m=>/^SITE_R3__0[78]_/.test(siteTag(m))||/^SITE_R5__Bah/.test(siteTag(m)));
+            carIndex=indexCars(siteObjects);rainIndex=indexCanopies(rainObjects,()=>true);altIndex=indexCanopies(axesObjects,()=>true);
             scene.add(model);
             // Shadow detail is anchored to the project, never to optional surrounding context.
             size = 49;
@@ -279,5 +288,5 @@ export function mount(box, h, initialId, saved) {
         }
     }
     init();
-    return { go, zoom, light: setLight, site: setSite, orbit, snapshot:()=>model?({id:lastId, position:camera.position.toArray(),target:controls.target.toArray(),late,site:siteShown}):null,stop() { live = false; abort.abort(); cancelAnimationFrame(raf); obs.disconnect(); controls.dispose(); document.removeEventListener('visibilitychange', visibility); cn.removeEventListener('webglcontextlost', contextLost); cn.removeEventListener('dblclick', select); cn.removeEventListener('keydown', keys); release(scene); env?.dispose(); sun.shadow.map?.dispose(); renderer.dispose(); cn.remove(); } };
+    return { go, zoom, light: setLight, site: setSite, axes:setAxes, orbit, snapshot:()=>model?({id:lastId, position:camera.position.toArray(),target:controls.target.toArray(),late,site:siteShown,axes:axesShown}):null,stop() { live = false; abort.abort(); cancelAnimationFrame(raf); obs.disconnect(); controls.dispose(); document.removeEventListener('visibilitychange', visibility); cn.removeEventListener('webglcontextlost', contextLost); cn.removeEventListener('dblclick', select); cn.removeEventListener('keydown', keys); release(scene); env?.dispose(); sun.shadow.map?.dispose(); renderer.dispose(); cn.remove(); } };
 }
