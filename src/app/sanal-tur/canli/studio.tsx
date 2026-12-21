@@ -153,13 +153,22 @@ function download(d: Meeting) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-export default function Studio() {
+export default function Studio({ isSiteAdmin = false }: { isSiteAdmin?: boolean }) {
   const account = useBelgeAccountOptional()!;
   return (
     <main className={css.studio}>
-      <Link prefetch={false} href="/sanal-tur?sekme=gorusmelerim">
-        ← Sanal Tur
-      </Link>
+      {isSiteAdmin ? (
+        <Link prefetch={false} href="/sanal-tur?sekme=gorusmelerim">
+          ← Sanal Tur
+        </Link>
+      ) : (
+        <span
+          data-testid="tour-limited-guest-badge"
+          className="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-black/45 px-2.5 py-1 text-xs font-medium text-white/85 backdrop-blur-sm"
+        >
+          Sınırlı Davetli Oturumu
+        </span>
+      )}
       <Workspace
         key={account.user?.id ?? "guest"}
         user={account.user?.id}

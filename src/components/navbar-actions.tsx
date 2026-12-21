@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { Share2 } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { SiteLogoutButton } from "@/components/site-auth/site-logout-button";
 
 const LiveSearch = dynamic(
   () => import("@/components/live-search").then((module) => module.LiveSearch),
@@ -69,6 +70,7 @@ export function NavbarActions() {
       <div className="flex items-center gap-2.5">
         <ModeToggle />
         {pathname === "/belgeler" ? <BelgeAccountTrigger variant="navbar" /> : null}
+        <SiteLogoutButton variant="navbar" className="hidden sm:inline-flex" />
         <div className="xl:hidden">
           <MobileMenu key={pathname} />
         </div>

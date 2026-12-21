@@ -8,6 +8,7 @@ import { DOKUMANTASYON_CONFIG } from "./config";
 import { DokSessionPayload } from "./types";
 import { dummyCompare, verifyPassword } from "./security";
 import { DokAuthRuntimeConfig, getDokAuthRuntimeConfig } from "./auth-config";
+import { getSiteSession } from "@/lib/site-auth/server";
 
 /**
  * JWT imzalama anahtarını Uint8Array olarak döndürür
@@ -100,31 +101,26 @@ export async function clearSessionCookie(): Promise<void> {
 }
 
 /**
- * Mevcut istekteki admin oturumunu doğrular
- * NOT: Şifre engeli dökümantasyon işlemlerinde kolaylık sağlamak için devre dışı bırakıldı (bypass).
- * Sistem altyapısı durmaktadır; istenirse alttaki yorumlu orijinal blok tekrar aktif edilebilir.
+ * Mevcut istekteki yönetici oturumunu site geneli oturum çereziyle doğrular.
  */
 export async function getDokumantasyonSession(): Promise<DokSessionPayload | null> {
-  // --- AUTH BYPASS START (Şifresiz doğrudan erişim) ---
-  return {
-    username: "admin",
-    sessionVersion: 1,
-    jti: "bypass-session",
-    iat: Math.floor(Date.now() / 1000),
-    exp: Math.floor(Date.now() / 1000) + 86400 * 365,
-  };
-  // --- AUTH BYPASS END ---
+  const siteSession = await getSiteSession();
+  if (siteSession) {
+    return {
+      username: siteSession.username,
+      sessionVersion: getCurrentSessionVersion(),
+      jti: "site-session",
+      iat: siteSession.iat,
+      exp: siteSession.exp,
+    };
+  }
 
-  /*
   const cookieStore = await cookies();
   const token = cookieStore.get(DOKUMANTASYON_CONFIG.SESSION_COOKIE_NAME)?.value;
-
   if (!token) {
     return null;
   }
-
   return verifyDokumantasyonSessionToken(token);
-  */
 }
 
 /**

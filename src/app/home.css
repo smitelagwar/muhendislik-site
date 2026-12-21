@@ -1,420 +1,268 @@
-/* Ana sayfa — Müze Galerisi Atmosfer Sistemi (Obsidyen · Kızıl Kil · Beyaz) */
+/* ============================================================================
+   ANA SAYFA — MİMARİ PAFTA & ETKİLEŞİMLİ MAVİ KOPYA (BLUEPRINT) SİSTEMİ
+   ============================================================================ */
 
-html[data-home-atmosphere="obsidian"] {
-  background-color: #0b0c0e;
+.arch-home {
+  --arch-paper: #f5f5f1;
+  --arch-surface: #ffffff;
+  --arch-surface-soft: #fafaf7;
+  --arch-ink: #121212;
+  --arch-graphite: #2c2c2a;
+  --arch-ink-secondary: rgba(18, 18, 18, 0.72);
+  --arch-ink-muted: #66665f;
+  --arch-headline-muted: #86867f;
+  --arch-rule: #dcdcd5;
+  --arch-border: #e1e1da;
+  --arch-grid-dot: #d3d3cb;
+  --arch-blueprint: #4353ff;
+  --arch-blueprint-soft: #eceeff;
+
+  background-color: var(--arch-paper);
+  color: var(--arch-ink);
+  font-family: var(--font-arch-sans), var(--font-sans), system-ui, sans-serif;
 }
 
-html[data-home-atmosphere="crimson"] {
-  background-color: #5d0d04;
+.arch-home ::selection {
+  background-color: var(--arch-blueprint);
+  color: #ffffff;
 }
 
-html[data-home-atmosphere="alabaster"] {
-  background-color: #faf9f6;
+.arch-font-heading {
+  font-family: var(--font-arch-heading), var(--font-sans), system-ui, sans-serif;
 }
 
-/* Mobil alt navigasyon çubuğunun ana sayfa atmosferiyle tam görsel uyumu */
-html[data-home-atmosphere="crimson"] [data-testid="global-bottom-nav"] {
-  background-color: rgba(42, 6, 2, 0.94);
-  border-color: rgba(255, 232, 214, 0.14);
+/* Mobil alt gezinme çubuğunu mimari kâğıt yüzeyiyle hizala */
+html[data-home-surface="paper"] [data-testid="global-bottom-nav"] {
+  background-color: rgba(245, 245, 241, 0.94);
+  border-color: rgba(220, 220, 213, 0.95);
+  backdrop-filter: blur(12px);
 }
 
-html[data-home-atmosphere="crimson"] [data-testid="global-bottom-nav"] [data-bottom-nav-item] {
-  color: #e6c6b2;
+html[data-home-surface="paper"] [data-testid="global-bottom-nav"] [data-bottom-nav-item] {
+  color: #5c5c56;
 }
 
-html[data-home-atmosphere="crimson"] [data-testid="global-bottom-nav"] [data-bottom-nav-item][data-active="true"] {
-  color: #fbbf24;
-  background-color: rgba(245, 158, 11, 0.14);
+html[data-home-surface="paper"] [data-testid="global-bottom-nav"] [data-bottom-nav-item][data-active="true"] {
+  color: #4353ff;
+  background-color: rgba(67, 83, 255, 0.09);
 }
 
-html[data-home-atmosphere="obsidian"] [data-testid="global-bottom-nav"] {
-  background-color: rgba(11, 12, 14, 0.95);
-  border-color: rgba(242, 239, 233, 0.11);
+html[data-home-surface="paper"] [data-testid="global-bottom-nav"] [data-bottom-nav-item][data-active="true"] > span:first-child {
+  background-color: #4353ff;
 }
 
-html[data-home-atmosphere="alabaster"] [data-testid="global-bottom-nav"] {
-  background-color: rgba(250, 249, 246, 0.96);
-  border-color: rgba(15, 23, 42, 0.12);
+/* 18px mimari nokta ızgarası */
+.arch-bg-dots {
+  background-image: radial-gradient(circle at 1px 1px, var(--arch-grid-dot) 1px, transparent 0);
+  background-size: 18px 18px;
 }
 
-html[data-home-atmosphere="alabaster"] [data-testid="global-bottom-nav"] [data-bottom-nav-item] {
-  color: #475569;
-}
-
-html[data-home-atmosphere="alabaster"] [data-testid="global-bottom-nav"] [data-bottom-nav-item][data-active="true"] {
-  color: #c2410c;
-  background-color: rgba(194, 65, 12, 0.1);
-}
-
-html[data-home-atmosphere="alabaster"] [data-testid="global-bottom-nav"] [data-bottom-nav-item][data-active="true"] > span:first-child {
-  background-color: #c2410c;
-}
-
-.hp-root,
-[data-home-atmosphere="obsidian"] .hp-root,
-.hp-root[data-home-atmosphere="obsidian"] {
-  --hp-bg-page: #0b0c0e;
-  --hp-bg-section-alt: #0f1115;
-  --hp-bg-footer: #08090b;
-  --hp-bg-nav: rgba(11, 12, 14, 0.94);
-  --hp-bg-surface: #121418;
-  --hp-bg-surface-2: #181b21;
-  --hp-bg-surface-hover: #1d2129;
-  --hp-bg-input: #161920;
-  --hp-bg-dock: rgba(17, 18, 22, 0.95);
-  --hp-bg-dock-inner: #1b1d22;
-  --hp-border-subtle: rgba(242, 239, 233, 0.11);
-  --hp-border-strong: rgba(242, 239, 233, 0.22);
-  --hp-ink-primary: #faf7f2;
-  --hp-ink-secondary: #c5bdb0;
-  --hp-ink-muted: #989083;
-  --hp-accent: #f59e0b;
-  --hp-accent-hover: #fbbf24;
-  --hp-accent-ink: #0b0c0e;
-  --hp-accent-soft: rgba(245, 158, 11, 0.14);
-  --hp-accent-border: rgba(245, 158, 11, 0.48);
-  --hp-grid-line: rgba(242, 239, 233, 0.036);
-  --hp-studio-radial: radial-gradient(
-    ellipse 80% 55% at 50% 0%,
-    rgba(245, 158, 11, 0.06) 0%,
-    rgba(11, 12, 14, 0) 70%
+.arch-bg-dots-blue {
+  background-image: radial-gradient(
+    circle at 1px 1px,
+    color-mix(in oklab, var(--arch-blueprint) 34%, transparent) 1px,
+    transparent 0
   );
-  --hp-hero-radial: radial-gradient(
-    circle at 50% 48%,
-    rgba(38, 30, 23, 0.74) 0%,
-    rgba(14, 15, 18, 0.92) 55%,
-    rgba(11, 12, 14, 1) 100%
-  );
-  --hp-hero-halo: radial-gradient(
-    ellipse 42% 54% at 50% 52%,
-    rgba(245, 158, 11, 0.09) 0%,
-    rgba(255, 245, 225, 0.03) 44%,
-    transparent 74%
-  );
-  --hp-hero-vignette: radial-gradient(
-    circle at 50% 48%,
-    transparent 48%,
-    rgba(4, 5, 7, 0.5) 100%
-  );
-  --hp-hero-stage-beam: conic-gradient(
-    from 180deg at 50% -12%,
-    transparent 0deg,
-    transparent 148deg,
-    rgba(255, 224, 168, 0.05) 164deg,
-    rgba(255, 232, 186, 0.14) 180deg,
-    rgba(255, 224, 168, 0.05) 196deg,
-    transparent 212deg,
-    transparent 360deg
-  );
-  --hp-hero-stage-rim: radial-gradient(
-    ellipse 38% 48% at 50% 56%,
-    rgba(245, 158, 11, 0.15) 0%,
-    rgba(255, 235, 198, 0.06) 38%,
-    transparent 74%
-  );
-  --hp-hero-stage-floor: radial-gradient(
-    ellipse 46% 14% at 50% 100%,
-    rgba(245, 158, 11, 0.14) 0%,
-    rgba(245, 158, 11, 0.03) 55%,
-    transparent 85%
-  );
-  --hp-hero-stage-ring: rgba(255, 234, 198, 0.075);
-  --hp-card-fade: #121418;
-  --hp-error-ink: #fca5a5;
+  background-size: 18px 18px;
 }
 
-.hp-root[data-home-atmosphere="crimson"] {
-  --hp-bg-page: #5d0d04;
-  --hp-bg-section-alt: #4e0a03;
-  --hp-bg-footer: #380702;
-  --hp-bg-nav: rgba(56, 7, 2, 0.94);
-  --hp-bg-surface: #450903;
-  --hp-bg-surface-2: #390702;
-  --hp-bg-surface-hover: #580d05;
-  --hp-bg-input: #340602;
-  --hp-bg-dock: rgba(42, 6, 2, 0.92);
-  --hp-bg-dock-inner: #2e0502;
-  --hp-border-subtle: rgba(255, 232, 214, 0.14);
-  --hp-border-strong: rgba(255, 232, 214, 0.28);
-  --hp-ink-primary: #fff8f2;
-  --hp-ink-secondary: #f6dcc8;
-  --hp-ink-muted: #d9b098;
-  --hp-accent: #f59e0b;
-  --hp-accent-hover: #fbbf24;
-  --hp-accent-ink: #2c0501;
-  --hp-accent-soft: rgba(245, 158, 11, 0.16);
-  --hp-accent-border: rgba(245, 158, 11, 0.55);
-  --hp-grid-line: rgba(255, 238, 224, 0.045);
-  --hp-studio-radial: radial-gradient(
-    ellipse 85% 60% at 50% 0%,
-    rgba(196, 46, 16, 0.24) 0%,
-    rgba(72, 10, 4, 0) 72%
-  );
-  --hp-hero-radial:
-    radial-gradient(ellipse 56% 68% at 50% 48%, rgba(214, 58, 22, 0.44) 0%, transparent 72%),
-    radial-gradient(ellipse 92% 88% at 50% 46%, #9b1f09 0%, #801506 52%, #590c03 86%, #380702 100%);
-  --hp-hero-halo: radial-gradient(
-    ellipse 42% 54% at 50% 52%,
-    rgba(255, 148, 102, 0.18) 0%,
-    rgba(196, 46, 16, 0.09) 42%,
-    transparent 74%
-  );
-  --hp-hero-vignette: radial-gradient(circle at 50% 48%, transparent 46%, rgba(26, 4, 1, 0.44) 100%);
-  --hp-hero-vignette-edge: linear-gradient(180deg, rgba(22, 3, 1, 0.16) 0%, transparent 18%, transparent 82%, rgba(16, 2, 1, 0.36) 100%);
-  --hp-hero-stage-beam: conic-gradient(
-    from 180deg at 50% -14%,
-    transparent 0deg,
-    transparent 144deg,
-    rgba(255, 186, 128, 0.08) 162deg,
-    rgba(255, 224, 184, 0.22) 180deg,
-    rgba(255, 186, 128, 0.08) 198deg,
-    transparent 216deg,
-    transparent 360deg
-  );
-  --hp-hero-stage-rim: radial-gradient(
-    ellipse 38% 50% at 50% 56%,
-    rgba(255, 168, 114, 0.24) 0%,
-    rgba(220, 62, 22, 0.12) 42%,
-    transparent 76%
-  );
-  --hp-hero-stage-floor: radial-gradient(
-    ellipse 48% 15% at 50% 100%,
-    rgba(255, 192, 138, 0.2) 0%,
-    rgba(196, 46, 16, 0.06) 54%,
-    transparent 86%
-  );
-  --hp-hero-stage-ring: rgba(255, 232, 206, 0.09);
-  --hp-card-fade: #450903;
-  --hp-error-ink: #fde68a;
+/* ============================================================================
+   HERO GİRİŞ VE TARAMA ÇİZGİSİ (SCANLINE) ANİMASYONLARI
+   ============================================================================ */
+
+@keyframes archFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
-.hp-root[data-home-atmosphere="alabaster"] {
-  --hp-bg-page: #faf9f6;
-  --hp-bg-section-alt: #f2f0ea;
-  --hp-bg-footer: #eae7df;
-  --hp-bg-nav: rgba(250, 249, 246, 0.96);
-  --hp-bg-surface: #ffffff;
-  --hp-bg-surface-2: #f3f1eb;
-  --hp-bg-surface-hover: #fcfbf9;
-  --hp-bg-input: #ffffff;
-  --hp-bg-dock: rgba(255, 255, 255, 0.97);
-  --hp-bg-dock-inner: #efede6;
-  --hp-border-subtle: rgba(15, 23, 42, 0.11);
-  --hp-border-strong: rgba(15, 23, 42, 0.24);
-  --hp-ink-primary: #0f172a;
-  --hp-ink-secondary: #334155;
-  --hp-ink-muted: #64748b;
-  --hp-accent: #c2410c;
-  --hp-accent-hover: #9a3412;
-  --hp-accent-ink: #ffffff;
-  --hp-accent-soft: rgba(194, 65, 12, 0.1);
-  --hp-accent-border: rgba(194, 65, 12, 0.45);
-  --hp-grid-line: rgba(15, 23, 42, 0.05);
-  --hp-studio-radial: radial-gradient(
-    ellipse 85% 58% at 50% 0%,
-    rgba(29, 78, 216, 0.035) 0%,
-    rgba(250, 249, 246, 0) 72%
-  );
-  --hp-hero-radial: radial-gradient(
-    circle at 50% 48%,
-    rgba(255, 255, 255, 0.98) 0%,
-    rgba(247, 245, 240, 0.98) 58%,
-    rgba(237, 234, 226, 1) 100%
-  );
-  --hp-hero-halo: radial-gradient(
-    ellipse 42% 54% at 50% 52%,
-    rgba(140, 74, 39, 0.045) 0%,
-    rgba(15, 23, 42, 0.025) 48%,
-    transparent 74%
-  );
-  --hp-hero-vignette: radial-gradient(
-    circle at 50% 48%,
-    transparent 54%,
-    rgba(28, 25, 23, 0.065) 100%
-  );
-  --hp-hero-stage-beam: conic-gradient(
-    from 180deg at 50% -12%,
-    transparent 0deg,
-    transparent 146deg,
-    rgba(194, 65, 12, 0.03) 164deg,
-    rgba(255, 255, 255, 0.85) 180deg,
-    rgba(194, 65, 12, 0.03) 196deg,
-    transparent 214deg,
-    transparent 360deg
-  );
-  --hp-hero-stage-rim: radial-gradient(
-    ellipse 40% 50% at 50% 56%,
-    rgba(255, 255, 255, 0.92) 0%,
-    rgba(194, 65, 12, 0.05) 48%,
-    transparent 76%
-  );
-  --hp-hero-stage-floor: radial-gradient(
-    ellipse 46% 14% at 50% 100%,
-    rgba(28, 25, 23, 0.08) 0%,
-    transparent 82%
-  );
-  --hp-hero-stage-ring: rgba(28, 25, 23, 0.085);
-  --hp-card-fade: #ffffff;
-  --hp-error-ink: #b91c1c;
+@keyframes archFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
-body:has(.hp-root),
-body:has(.hp-root) [data-testid="global-bottom-nav"] button {
-  font-family: system-ui, -apple-system, sans-serif;
+@keyframes archSketchReveal {
+  0% {
+    clip-path: inset(100% 0 0 0);
+  }
+  100% {
+    clip-path: inset(0 0 0 0);
+  }
 }
 
-.hp-root {
-  background-color: var(--hp-bg-page);
-  color: var(--hp-ink-primary);
-  font-family: var(--font-hp-sans, var(--font-sans)), system-ui, -apple-system, sans-serif;
+@keyframes archSketchScan {
+  0% {
+    top: 100%;
+    opacity: 0;
+  }
+  7% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    top: 0%;
+    opacity: 0;
+  }
 }
 
-.hp-root :is(h1, h2, h3, h4, h5, h6, button, input, textarea, select) {
-  font-family: inherit;
+.arch-enter-1 {
+  animation: archFadeUp 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
 }
 
-.hp-font-display {
-  font-family: var(--font-hp-display, var(--font-sans)), system-ui, -apple-system, sans-serif;
-  text-wrap: balance;
+.arch-enter-2 {
+  animation: archFadeUp 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both;
 }
 
-.hp-architectural-grid {
-  background-image:
-    linear-gradient(to right, var(--hp-grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--hp-grid-line) 1px, transparent 1px);
-  background-size: 64px 64px;
+.arch-enter-3 {
+  animation: archFadeIn 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.34s both;
 }
 
-.hp-architectural-grid-hero {
-  background-image:
-    linear-gradient(to right, var(--hp-grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--hp-grid-line) 1px, transparent 1px);
-  background-size: 48px 48px;
-  mask-image: radial-gradient(ellipse 88% 82% at 50% 50%, black 22%, transparent 94%);
-  -webkit-mask-image: radial-gradient(ellipse 88% 82% at 50% 50%, black 22%, transparent 94%);
+.arch-enter-4 {
+  animation: archFadeIn 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.72s both;
 }
 
-.hp-hero-surface {
-  background-color: var(--hp-bg-page);
-  background-image: var(--hp-hero-radial);
-  background-size: 100% 100%;
+/* Mimari çizim tarama ortaya çıkışı */
+.arch-sketch-stage[data-loaded="false"] .arch-sketch-reveal {
+  clip-path: inset(100% 0 0 0);
 }
 
-.hp-hero-stage-layers {
-  opacity: 1;
-  background-image:
-    var(--hp-hero-vignette),
-    var(--hp-hero-vignette-edge, linear-gradient(transparent, transparent)),
-    var(--hp-hero-stage-floor),
-    var(--hp-hero-stage-rim),
-    var(--hp-hero-stage-beam),
-    linear-gradient(to right, var(--hp-grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--hp-grid-line) 1px, transparent 1px);
-  background-size:
-    100% 100%,
-    100% 100%,
-    100% 100%,
-    100% 100%,
-    100% 100%,
-    48px 48px,
-    48px 48px;
+.arch-sketch-stage[data-loaded="true"] .arch-sketch-reveal {
+  animation: archSketchReveal 2.35s cubic-bezier(0.65, 0.05, 0.25, 1) 0.14s both;
 }
 
-[data-stage-light="off"] .hp-hero-stage-layers {
+.arch-sketch-scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 2px;
   opacity: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(67, 83, 255, 0.72) 18%,
+    #4353ff 50%,
+    rgba(67, 83, 255, 0.72) 82%,
+    transparent 100%
+  );
+  box-shadow:
+    0 0 18px 2px rgba(67, 83, 255, 0.55),
+    0 18px 36px 8px rgba(67, 83, 255, 0.16);
 }
 
-@media (pointer: coarse), (max-width: 1023px) {
-  .hp-root,
-  [data-home-atmosphere="obsidian"] .hp-root,
-  .hp-root[data-home-atmosphere="obsidian"] {
-    --hp-bg-nav: rgba(11, 12, 14, 0.98);
-    --hp-bg-dock: rgba(17, 18, 22, 0.98);
-  }
-
-  .hp-root[data-home-atmosphere="crimson"] {
-    --hp-bg-nav: rgba(56, 7, 2, 0.98);
-    --hp-bg-dock: rgba(42, 6, 2, 0.97);
-  }
-
-  .hp-root[data-home-atmosphere="alabaster"] {
-    --hp-bg-nav: rgba(250, 249, 246, 0.98);
-    --hp-bg-dock: rgba(255, 255, 255, 0.98);
-  }
-
-  html[data-home-atmosphere="crimson"] [data-testid="global-bottom-nav"] {
-    background-color: rgba(42, 6, 2, 0.97);
-  }
-
-  html[data-home-atmosphere="obsidian"] [data-testid="global-bottom-nav"] {
-    background-color: rgba(11, 12, 14, 0.98);
-  }
-
-  html[data-home-atmosphere="alabaster"] [data-testid="global-bottom-nav"] {
-    background-color: rgba(250, 249, 246, 0.98);
-  }
-
-  [data-site-header],
-  [data-testid="global-bottom-nav"],
-  [data-testid="hologram-dock-toggle"],
-  [data-testid="hologram-control-panel"] {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-  }
+.arch-sketch-stage[data-loaded="true"] .arch-sketch-scan {
+  animation: archSketchScan 2.35s cubic-bezier(0.65, 0.05, 0.25, 1) 0.14s both;
 }
 
-.hp-studio-section {
-  background-color: var(--hp-bg-page);
-  background-image:
-    var(--hp-studio-radial),
-    linear-gradient(to right, var(--hp-grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--hp-grid-line) 1px, transparent 1px);
-  background-size: 100% 100%, 64px 64px, 64px 64px;
-  transition: background-color 500ms ease, border-color 500ms ease, color 400ms ease;
+/* ============================================================================
+   ETKİLEŞİMLİ MAVİ KOPYA MERCEĞİ (BLUEPRINT LENS)
+   ============================================================================ */
+
+.arch-lens-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: mask-position, -webkit-mask-position, opacity;
+
+  -webkit-mask-image:
+    linear-gradient(90deg, transparent 0%, #000 7%, #000 93%, transparent 100%),
+    linear-gradient(180deg, transparent 0%, #000 7%, #000 93%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: var(--lw, 320px) var(--lh, 240px);
+  -webkit-mask-position: calc(var(--lx, 420px) - var(--lw, 320px) / 2)
+    calc(var(--ly, 340px) - var(--lh, 240px) / 2);
+
+  mask-image:
+    linear-gradient(90deg, transparent 0%, #000 7%, #000 93%, transparent 100%),
+    linear-gradient(180deg, transparent 0%, #000 7%, #000 93%, transparent 100%);
+  mask-composite: intersect;
+  mask-repeat: no-repeat;
+  mask-size: var(--lw, 320px) var(--lh, 240px);
+  mask-position: calc(var(--lx, 420px) - var(--lw, 320px) / 2)
+    calc(var(--ly, 340px) - var(--lh, 240px) / 2);
 }
 
-.hp-studio-section-alt {
-  background-color: var(--hp-bg-section-alt);
-  background-image:
-    var(--hp-studio-radial),
-    linear-gradient(to right, var(--hp-grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--hp-grid-line) 1px, transparent 1px);
-  background-size: 100% 100%, 64px 64px, 64px 64px;
-  transition: background-color 500ms ease, border-color 500ms ease, color 400ms ease;
+.arch-sketch-stage[data-lens-ready="true"] .arch-lens-layer {
+  opacity: 1;
 }
 
-.hp-tabular-nums {
-  font-variant-numeric: tabular-nums;
+.arch-lens-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--lw, 320px);
+  height: var(--lh, 240px);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(
+    calc(var(--lx, 420px) - var(--lw, 320px) / 2),
+    calc(var(--ly, 340px) - var(--lh, 240px) / 2),
+    0
+  );
+  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
 }
 
-/* Mobil dokunmatik slider ergonomisi */
-.hp-range-input {
-  -webkit-appearance: none;
-  appearance: none;
-  height: 6px;
-  border-radius: 9999px;
-  background: var(--hp-bg-surface-2);
-  border: 1px solid var(--hp-border-subtle);
+.arch-sketch-stage[data-lens-ready="true"] .arch-lens-frame {
+  opacity: 1;
 }
 
-.hp-range-input::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 20px;
-  height: 20px;
-  border-radius: 9999px;
-  background: var(--hp-accent);
-  border: 2px solid var(--hp-bg-surface);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-  cursor: pointer;
+/* ============================================================================
+   KAYDIRMA İLE AÇILAN BÖLÜM ANİMASYONLARI
+   ============================================================================ */
+
+.arch-reveal[data-reveal="hidden"] {
+  opacity: 0;
+  transform: translateY(18px);
 }
 
-.hp-range-input::-moz-range-thumb {
-  width: 20px;
-  height: 20px;
-  border-radius: 9999px;
-  background: var(--hp-accent);
-  border: 2px solid var(--hp-bg-surface);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-  cursor: pointer;
+.arch-reveal[data-reveal="shown"] {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 0.85s cubic-bezier(0.2, 0.7, 0.2, 1),
+    transform 0.85s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition-delay: var(--rd, 0ms);
+}
+
+/* Hareket azaltma tercihi tam uyumu */
+@media (prefers-reduced-motion: reduce) {
+  .arch-enter-1,
+  .arch-enter-2,
+  .arch-enter-3,
+  .arch-enter-4 {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .arch-sketch-stage[data-loaded="false"] .arch-sketch-reveal,
+  .arch-sketch-stage[data-loaded="true"] .arch-sketch-reveal {
+    clip-path: inset(0 0 0 0) !important;
+    animation: none !important;
+  }
+
+  .arch-sketch-scan {
+    display: none !important;
+  }
+
+  .arch-reveal[data-reveal="hidden"] {
+    opacity: 1 !important;
+    transform: none !important;
+  }
 }

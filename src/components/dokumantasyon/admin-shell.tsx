@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { DokumantasyonFileManager } from "./file-manager";
+import { performSiteLogout } from "@/components/site-auth/site-auth-sync";
 import styles from "./dok-workspace.module.css";
 import layoutStyles from "./mobile-shell-layout.module.css";
 
@@ -65,13 +66,7 @@ export function DokumantasyonAdminShell({ username, children }: AdminShellProps)
     if (isLoggingOut) return;
     setIsLoggingOut(true);
     try {
-      const res = await fetch("/api/dokumantasyon/cikis", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-      });
-      if (res.ok) {
-        router.refresh();
-      }
+      await performSiteLogout();
     } finally {
       setIsLoggingOut(false);
     }

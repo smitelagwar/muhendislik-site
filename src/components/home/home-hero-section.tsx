@@ -1,73 +1,73 @@
-import { Search } from "lucide-react";
-import { HomeHeroVisual } from "@/components/home/home-hero-visual";
-import { HomeHologramDock } from "@/components/home/home-hologram-dock";
-import { HomeSearchButton } from "@/components/home/home-search-button";
+import Link from "next/link";
+import { ArrowDown, ArrowUpRight } from "lucide-react";
+import { ArchitecturalBlueprintCanvas } from "@/components/home/architectural-blueprint-canvas";
 
 /**
- * Anasayfa hero kabuğu (Sunucu Bileşeni).
- * Arka plan katmanları, arama çubuğu ve başlık sunucuda render edilir;
- * hologram görseli ve kontrol çubuğu bağımsız küçük istemci adacıklarıdır.
+ * Anasayfa giriş bölümü (Modulify mimari estetiği + etkileşimli mavi kopya merceği).
+ * Masaüstünde (xl+) başlık bloğu çizimin sağ-üst beyaz gökyüzü boşluğuna yerleşir;
+ * mobil ve tablette dikey, taşmasız ve ferah bir akış sunar.
  */
 export function HomeHeroSection() {
   return (
     <section
       id="hero"
       data-testid="home-hero"
-      data-stage-light="on"
-      aria-label="Mühendislik hologram tanıtım alanı"
-      className="hp-hero-surface relative isolate flex min-h-0 w-full flex-1 flex-col overflow-hidden border-b border-[var(--hp-border-subtle)] transition-colors duration-500"
+      aria-labelledby="hero-title"
+      className="arch-bg-dots relative isolate overflow-hidden bg-[var(--arch-paper)]"
     >
-      <h1 className="sr-only">İnşa Blog — Mühendislik ve Mimarlık Çalışma Alanı</h1>
-
-      {/* Açılıp kapatılabilir müze sahne ışığı ve mimari pavyon arka planı (tek birleşik katman) */}
-      <div
-        aria-hidden="true"
-        className="hp-hero-stage-layers pointer-events-none absolute inset-0 transition-opacity duration-500"
-      >
-        {/* Eşmerkezli mimari pavyon halkaları (mobilde orantılı ölçek) */}
-        <div
-          className="absolute left-1/2 top-[58%] h-[340px] w-[340px] -translate-x-1/2 -translate-y-1/2 rounded-full border sm:top-[56%] sm:h-[680px] sm:w-[680px]"
-          style={{ borderColor: "var(--hp-hero-stage-ring)" }}
-        />
-        <div
-          className="absolute left-1/2 top-[56%] hidden h-[940px] w-[940px] -translate-x-1/2 -translate-y-1/2 rounded-full border sm:block"
-          style={{ borderColor: "var(--hp-hero-stage-ring)", opacity: 0.55 }}
-        />
-      </div>
-
-      {/* Temiz galeri sahnesi: üstte komut arama çubuğu, tam sahnede WebGL hologram */}
-      <div className="relative z-20 mx-auto flex w-full max-w-[1440px] flex-1 flex-col px-4 pt-4 sm:px-6 sm:pt-5 lg:px-12 lg:pt-7 lg:pb-0 lg:pointer-events-none">
-        {/* Filozofun tepesinde hizalı mimari arama çubuğu */}
-        <div className="relative z-30 mx-auto w-full max-w-[468px] lg:pointer-events-auto">
-          <HomeSearchButton
-            ariaLabel="KAKS, maliyet, donatı veya TBDY 2018 ara"
-            className="group relative flex min-h-[44px] w-full items-center justify-between gap-2.5 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-bg-dock)] px-3 py-2 text-left transition-all duration-200 hover:-translate-y-[1px] hover:border-[var(--hp-accent-border)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--hp-accent)] cursor-pointer shadow-[0_14px_38px_-14px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,244,230,0.14)] sm:gap-3"
+      {/* Metin ve CTA Bloğu: xl ekranlarda çizimin sağ-üst açık gökyüzü alanına yerleşir */}
+      <div className="relative z-20 px-5 pt-28 text-center md:pt-36 xl:pointer-events-none xl:absolute xl:inset-x-0 xl:top-0 xl:pl-[38%] xl:pr-[3%] xl:pt-[clamp(7.2rem,9.2vw,9.8rem)]">
+        <div className="mx-auto max-w-[700px] xl:pointer-events-auto">
+          <h1
+            id="hero-title"
+            className="arch-font-heading arch-enter-1 text-[clamp(2.75rem,8.8vw,4.65rem)] font-normal leading-[0.96] tracking-[-0.035em] text-[var(--arch-ink)] xl:text-[clamp(4.15rem,5.4vw,5.65rem)]"
           >
-            <span className="inline-flex min-w-0 items-center gap-2.5 sm:gap-3">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--hp-accent-border)]/45 bg-[var(--hp-accent-soft)] text-[var(--hp-accent)] transition-colors group-hover:border-[var(--hp-accent-border)] group-hover:bg-[var(--hp-accent)] group-hover:text-[var(--hp-accent-ink)]">
-                <Search className="h-3.5 w-3.5" aria-hidden="true" />
-              </span>
-              <span className="truncate text-[12px] font-medium tracking-[-0.01em] text-[var(--hp-ink-secondary)] transition-colors group-hover:text-[var(--hp-ink-primary)] sm:text-[13px]">
-                <span className="sm:hidden">KAKS, maliyet, donatı ara...</span>
-                <span className="hidden sm:inline">KAKS, maliyet, donatı veya TBDY 2018 ara...</span>
-              </span>
-            </span>
+            <span className="text-[var(--arch-headline-muted)]">Kalıcı yapılar</span>{" "}
+            <br className="hidden sm:inline" />
+            için mühendislik.
+          </h1>
 
-            <span className="hidden shrink-0 items-center gap-1 pr-0.5 sm:inline-flex">
-              <kbd className="rounded border border-[var(--hp-border-subtle)] bg-[var(--hp-bg-dock-inner)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--hp-ink-muted)] transition-colors group-hover:border-[var(--hp-accent-border)]/50 group-hover:text-[var(--hp-ink-primary)]">
-                Ctrl
-              </kbd>
-              <kbd className="rounded border border-[var(--hp-border-subtle)] bg-[var(--hp-bg-dock-inner)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--hp-ink-muted)] transition-colors group-hover:border-[var(--hp-accent-border)]/50 group-hover:text-[var(--hp-ink-primary)]">
-                K
-              </kbd>
-            </span>
-          </HomeSearchButton>
+          <p className="arch-enter-2 mx-auto mt-6 max-w-[510px] text-[17px] leading-relaxed text-[var(--arch-ink-secondary)] md:text-[18px]">
+            Betonarme hesaplamaları, TBDY 2018 mevzuatı, 3B sanal turlar ve
+            teknik dokümantasyon — hepsi tek çalışma masasında.
+          </p>
+
+          <div className="arch-enter-3 mt-9 flex flex-wrap items-center justify-center gap-x-6 gap-y-3">
+            <Link
+              href="/hesaplamalar"
+              prefetch={false}
+              className="group inline-flex h-11 items-center gap-2 rounded-md bg-[var(--arch-ink)] px-6 text-[15px] font-medium text-white shadow-[0_12px_30px_-12px_rgba(18,18,18,0.58)] transition-all duration-200 hover:-translate-y-[1px] hover:bg-[var(--arch-blueprint)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--arch-blueprint)]"
+            >
+              <span>Hesaplamalara başla</span>
+              <ArrowUpRight
+                className="h-4 w-4 transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                aria-hidden="true"
+              />
+            </Link>
+
+            <Link
+              href="#portal-alanlari"
+              prefetch={false}
+              className="group inline-flex h-11 items-center gap-1.5 text-[15px] font-medium text-[var(--arch-ink)]/80 underline-offset-4 transition-colors duration-200 hover:text-[var(--arch-blueprint)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--arch-blueprint)]"
+            >
+              <span>Modülleri keşfet</span>
+              <ArrowDown
+                className="h-4 w-4 transition-transform duration-200 group-hover:translate-y-0.5"
+                aria-hidden="true"
+              />
+            </Link>
+          </div>
+
+          <p className="arch-enter-4 mt-8 font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--arch-ink-muted)]">
+            ( MAVİ KOPYAYI GÖRMEK İÇİN ÇİZİM ÜZERİNDE GEZİN )
+          </p>
         </div>
-
-        <HomeHeroVisual />
       </div>
 
-      <HomeHologramDock />
+      {/* Mimari Çizim ve Etkileşimli Mavi Kopya Merceği (z-index olmadan section nokta ızgarasıyla kaynaşır) */}
+      <div className="relative mt-8 md:mt-10 xl:mt-0">
+        <ArchitecturalBlueprintCanvas />
+      </div>
     </section>
   );
 }

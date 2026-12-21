@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import { GlobalOverlays } from "@/components/global-overlays";
+import { SiteAuthSync } from "@/components/site-auth/site-auth-sync";
 import styles from "@/components/hsyncad/immersive-shell.module.css";
 
 const Navbar = dynamic(() => import("@/components/navbar").then((m) => m.Navbar), {
@@ -47,24 +48,48 @@ export function SiteShell({ children, footer }: { children: ReactNode; footer: R
       delete document.documentElement.dataset.homeAtmosphere;
     }
   }, [pathname]);
-  if (pathname === "/") {
+  if (pathname === "/giris" || pathname === "/kayit") {
     return (
       <>
-        <a
-          href="#main-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-amber-500 focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-black focus:shadow-lg"
-        >
-          Ana içeriğe atla
-        </a>
         {children}
-        <GlobalOverlays />
         {toaster}
       </>
     );
   }
 
-  if (pathname === "/3d-kutuphane" || pathname === "/sanal-tur" || pathname.startsWith("/sanal-tur/") || pathname.startsWith("/b/")) {
-    return <main id="main-content" tabIndex={-1} className="min-h-screen focus:outline-none">{children}</main>;
+  if (pathname === "/") {
+    return (
+      <>
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-[#4353ff] focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-white focus:shadow-lg"
+        >
+          Ana içeriğe atla
+        </a>
+        {children}
+        <GlobalOverlays />
+        <SiteAuthSync />
+        {toaster}
+      </>
+    );
+  }
+
+  if (
+    pathname === "/3d-kutuphane" ||
+    pathname === "/sanal-tur" ||
+    pathname.startsWith("/sanal-tur/") ||
+    pathname.startsWith("/b/") ||
+    pathname.startsWith("/p/")
+  ) {
+    return (
+      <>
+        <main id="main-content" tabIndex={-1} className="min-h-screen focus:outline-none">
+          {children}
+        </main>
+        <SiteAuthSync />
+        {toaster}
+      </>
+    );
   }
 
   if (pathname === "/kategori/araclar/duzensizlik-simulatoru") {
@@ -108,6 +133,7 @@ export function SiteShell({ children, footer }: { children: ReactNode; footer: R
           </main>
         </div>
         <GlobalOverlays />
+        <SiteAuthSync />
         {toaster}
       </>
     );
@@ -124,6 +150,7 @@ export function SiteShell({ children, footer }: { children: ReactNode; footer: R
         {footer}
       </div>
       <GlobalOverlays />
+      <SiteAuthSync />
       {toaster}
     </>
   );

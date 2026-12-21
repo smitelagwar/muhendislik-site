@@ -1,13 +1,30 @@
 "use client";
-import {useEffect} from "react";
+import { useEffect } from "react";
+import { usePathname } from "next/navigation";
 
 /** Register a deliberately narrow root scope for offline '/' only.
  * The existing /belgeler worker stays the most-specific handler.
  */
-export function SiteOfflineHomeRuntime(){
-  useEffect(()=>{
-    if(!("serviceWorker" in navigator)||!window.isSecureContext ||
-      process.env.NODE_ENV!=="production")return;
+export function SiteOfflineHomeRuntime() {
+  const pathname = usePathname();
+
+  useEffect(() => {
+    if (
+      pathname === "/giris" ||
+      pathname === "/kayit" ||
+      pathname.startsWith("/p/") ||
+      pathname.startsWith("/b/") ||
+      pathname.startsWith("/sanal-tur/katil")
+    ) {
+      return;
+    }
+    if (
+      !("serviceWorker" in navigator) ||
+      !window.isSecureContext ||
+      process.env.NODE_ENV !== "production"
+    ) {
+      return;
+    }
     const script=new URL("/belgeler-home-sw.js",location.origin).href;
     const scope=new URL("/",location.origin).href;
     const start=async()=>{
@@ -28,6 +45,6 @@ export function SiteOfflineHomeRuntime(){
     if(document.readyState==="complete")void start();
     else window.addEventListener("load",start,{once:true});
     return()=>window.removeEventListener("load",start);
-  },[]);
+  },[pathname]);
   return null;
 }

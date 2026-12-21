@@ -1,23 +1,23 @@
 import type { Metadata } from "next";
-import { Bricolage_Grotesque, Plus_Jakarta_Sans } from "next/font/google";
-import { HomeAtmosphereProvider } from "@/components/home/home-atmosphere-provider";
+import { Instrument_Sans, Urbanist } from "next/font/google";
 import { HomeHeroSection } from "@/components/home/home-hero-section";
 import { HomeNavbar } from "@/components/home/home-navbar";
+import { HomePortalSheet } from "@/components/home/home-portal-sheet";
 import { JsonLd } from "@/components/seo/json-ld";
 import { buildCollectionPageSchema, buildHomeMetadata } from "@/lib/seo";
 import "./home.css";
 
-const bricolageDisplay = Bricolage_Grotesque({
+const instrumentSans = Instrument_Sans({
   subsets: ["latin", "latin-ext"],
-  weight: ["700"],
-  variable: "--font-hp-display",
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-arch-heading",
   display: "swap",
 });
 
-const plusJakartaSans = Plus_Jakarta_Sans({
+const urbanist = Urbanist({
   subsets: ["latin", "latin-ext"],
-  weight: ["400", "500"],
-  variable: "--font-hp-sans",
+  weight: ["400", "500", "600"],
+  variable: "--font-arch-sans",
   display: "swap",
 });
 
@@ -42,23 +42,19 @@ export default function Home() {
   });
 
   return (
-    <div className={`${bricolageDisplay.variable} ${plusJakartaSans.variable}`}>
+    <div
+      className={`${instrumentSans.variable} ${urbanist.variable} arch-home flex min-h-[100dvh] flex-col`}
+    >
       <JsonLd schema={schema} />
-      <div
-        data-home-atmosphere-root="true"
-        data-home-atmosphere="crimson"
-        className="hp-root flex min-h-[100dvh] flex-col transition-colors duration-500"
+      <HomeNavbar />
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex min-h-0 flex-1 flex-col pb-[calc(4.5rem+env(safe-area-inset-bottom))] focus:outline-none md:pb-0"
       >
-        <HomeAtmosphereProvider />
-        <HomeNavbar />
-        <main
-          id="main-content"
-          tabIndex={-1}
-          className="flex min-h-0 flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] focus:outline-none md:pb-0"
-        >
-          <HomeHeroSection />
-        </main>
-      </div>
+        <HomeHeroSection />
+        <HomePortalSheet />
+      </main>
     </div>
   );
 }

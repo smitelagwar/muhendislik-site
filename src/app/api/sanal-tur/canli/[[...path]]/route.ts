@@ -14,6 +14,8 @@ import {
 } from "@/lib/belge-hesap/server/crypto";
 import { handle, Failure } from "@/lib/canli-tur/server/service";
 import { InvalidDocument, limit } from "@/lib/canli-tur/validate";
+import { TOUR_GUEST_COOKIE } from "@/lib/site-auth/constants";
+import { appendTourGuestSessionCookie } from "@/lib/site-auth/server";
 
 async function route(
   request: NextRequest,
@@ -53,7 +55,23 @@ async function route(
       read ? null : await readJson(request, signal ? 96000 : limit),
       read,
     );
-    return reply(data);
+    const response = reply(data);
+    if (
+      !read &&
+      path[0] === "join" &&
+      data &&
+      typeof data === "object" &&
+      "id" in data &&
+      typeof (data as { id?: unknown }).id === "string"
+    ) {
+      await appendTourGuestSessionCookie(
+        response,
+        request,
+        request.cookies.get(TOUR_GUEST_COOKIE)?.value,
+        (data as { id: string }).id,
+      );
+    }
+    return response;
   } catch (e) {
     return reply(
       {},

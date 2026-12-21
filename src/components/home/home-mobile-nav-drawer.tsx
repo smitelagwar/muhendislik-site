@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Menu, X } from "lucide-react";
+import { SiteLogoutButton } from "@/components/site-auth/site-logout-button";
 
 const MOBILE_DRAWER_LINKS = [
   { id: "home", label: "Ana Sayfa", href: "/" },
@@ -17,7 +18,7 @@ const MOBILE_DRAWER_LINKS = [
   { id: "iletisim", label: "İletişim", href: "/iletisim" },
 ] as const;
 
-/** Anasayfa üst çubuğu için mobil çekmece düğmesi ve odak kilitli açılır menü adacığı. */
+/** Anasayfa üst çubuğu için mobil çekmece düğmesi ve odak kilitli açılır menü. */
 export function HomeMobileNavDrawer() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -56,7 +57,7 @@ export function HomeMobileNavDrawer() {
         aria-label={mobileOpen ? "Menüyü kapat" : "Menüyü aç"}
         aria-expanded={mobileOpen}
         aria-controls="mobile-navigation-drawer"
-        className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[var(--hp-border-subtle)] bg-[var(--hp-bg-surface)] text-[var(--hp-ink-primary)] transition-colors hover:border-[var(--hp-accent-border)] xl:hidden cursor-pointer"
+        className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[var(--arch-rule)] bg-[var(--arch-surface)]/85 text-[var(--arch-ink)] transition-colors hover:border-[var(--arch-blueprint)] hover:text-[var(--arch-blueprint)] xl:hidden cursor-pointer"
       >
         {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
       </button>
@@ -66,7 +67,7 @@ export function HomeMobileNavDrawer() {
           id="mobile-navigation-drawer"
           ref={drawerRef}
           aria-label="Mobil navigasyon"
-          className="absolute inset-x-0 top-full z-40 max-h-[calc(100dvh-4.5rem)] overflow-y-auto border-b border-t border-[var(--hp-border-subtle)] bg-[var(--hp-bg-surface)] px-4 py-3 shadow-xl xl:hidden"
+          className="absolute inset-x-0 top-full z-40 max-h-[calc(100dvh-4.25rem)] overflow-y-auto border-b border-t border-[var(--arch-rule)] bg-[var(--arch-paper)]/98 px-5 py-4 shadow-[0_24px_50px_-20px_rgba(18,18,18,0.22)] backdrop-blur-md xl:hidden"
         >
           <div className="flex flex-col gap-1">
             {MOBILE_DRAWER_LINKS.map((item) => (
@@ -75,11 +76,18 @@ export function HomeMobileNavDrawer() {
                 href={item.href}
                 data-testid="mobile-menu-item"
                 onClick={() => setMobileOpen(false)}
-                className="flex min-h-[44px] items-center rounded-md px-3 py-2 text-sm font-medium text-[var(--hp-ink-primary)] transition-colors hover:bg-[var(--hp-bg-surface-hover)] hover:text-[var(--hp-accent)]"
+                className="flex min-h-[44px] items-center rounded-md px-3 py-2 text-[15px] font-medium text-[var(--arch-ink)] transition-colors hover:bg-[var(--arch-surface)] hover:text-[var(--arch-blueprint)]"
               >
                 {item.label}
               </Link>
             ))}
+          </div>
+
+          <div className="mt-3 border-t border-[var(--arch-rule)] pt-3">
+            <SiteLogoutButton
+              variant="menu"
+              className="border-[var(--arch-rule)] bg-[var(--arch-surface)] text-[var(--arch-ink)]"
+            />
           </div>
         </nav>
       )}
