@@ -168,60 +168,36 @@ function depTokens(expr) {
   );
 }
 
-// Portalda bilinçli olarak farklı davranan (belgelenmiş) durum sıfırlamaları.
-const KNOWN_ADAPTERS = [
-  {
-    file: "src/components/ingilizce/english-app.tsx",
-    calls: ["setResolvedTheme("],
-    reason:
-      "Tema yönetimi portalın next-themes çift yönlü senkronizasyonuyla değiştirildi (portal adaptörü).",
-  },
-  {
-    file: "src/components/ingilizce/english-app.tsx",
-    calls: ["setWelcomeSettled("],
-    reason:
-      "Giriş fazı artık sunucudan gelen initialSearch ile tek seferlik snapshot (kaynak davranışı); kaynaktaki effect aynı sonucu üretir.",
-  },
-  {
-    file: "src/components/ingilizce/audio-quiz-screen.tsx",
-    calls: ["setLastSpeedMode(", "setSpeakingOptionId("],
-    reason:
-      "Otomatik seslendirme efektine isPresent koruması ve iptal edilebilir prefetch eklendi (portal performans adaptörü).",
-  },
-  {
-    file: "src/components/ingilizce/study-screen.tsx",
-    calls: ["setTimeout("],
-    reason:
-      "Sessiz kartta gereksiz Piper işi yapılmaz; prefetch yalnız gerçekten okunacak adım için ve iptal edilebilir şekilde çalışır (portal performans adaptörü).",
-  },
-  {
-    file: "src/components/ingilizce/grammar-speak-modal.tsx",
-    calls: ["setPhase(", "setReport(", "setSelectedWordIdx("],
-    reason:
-      "Modal durum sıfırlaması ana bileşendeki key ile yeniden bağlanmaya çevrildi (portal adaptörü).",
-  },
-  {
-    file: "src/components/ingilizce/grammar-examples-modal.tsx",
-    calls: ["setActiveTabId("],
-    reason:
-      "Sekme seçimi render-phase düzeltme desenine çevrildi (React lint uyumu, aynı davranış).",
-  },
-  {
-    file: "src/components/ingilizce/word-network-panel.tsx",
-    calls: ["setShowAllContext("],
-    reason:
-      "Portal genişletme durumu state yerine türetilmiş bir değerden okunuyor (expandedContextFor === item.id) — aynı davranış, state+effect yok.",
-  },
-];
+// Portalda kaynaktan KASITLI olarak ayrılan dosyalar. Bu liste dışındaki
+// her kaynak dosyası portalda BAYT-BAYT aynı olmalıdır: aksi hâlde kapı,
+// sessizce çatallanmış bir dosyayı "aynı" sayıp geçer.
+//
+// NOT (ADR-062): 2026-12-22 denetiminde eski KNOWN_ADAPTERS beyaz listesi
+// bayat kalmıştı — içindeki 6 dosya artık kaynakla birebir aynıydı ve kapı
+// "karşılaştırılan sıfırlama deseni: 0" ile BOŞ bir PASS üretiyordu. Bu yüzden
+// kapı artık dosya düzeyinde sapma kontrolü yapar ve beyaz liste yalnızca
+// gerçekten ayrışan dosyaları tutar.
+const KNOWN_DIVERGENCES = new Map([
+  [
+    "src/lib/ingilizce/speech.ts",
+    "Piper VITS sentezi ayrı bir Web Worker'da (piper-worker-client.ts) yürütülür; " +
+      "speakText/prefetchSpeech kaynak imzaları korunur, delivery/breathGroups/voiceOverride worker köprüsünden taşınır.",
+  ],
+  [
+    "src/lib/ingilizce/local-neural-tts.ts",
+    "Worker ortamında window yoktur (hasSpeechRuntimeScope), Cache Storage -> blob URL ile çevrimdışı WASM/eSpeak ikilileri yüklenir, " +
+      "ONNX tensor'ları dispose edilir ve BigInt literalı ES2017 hedefi için BigInt(0) olur.",
+  ],
+]);
 
-function isKnownAdapter(file, calls) {
-  return KNOWN_ADAPTERS.some(
-    (a) => a.file === file && a.calls.every((c) => calls.includes(c))
-  );
+function isKnownDivergence(file) {
+  return KNOWN_DIVERGENCES.has(file);
 }
 
 const findings = [];
 let compared = 0;
+let identical = 0;
+let diverged = 0;
 
 for (const mp of MAP) {
   let srcText;
@@ -243,7 +219,25 @@ for (const mp of MAP) {
       continue;
     }
   }
-  if (srcText === portalText) continue;
+  if (srcText === portalText) {
+    identical++;
+    continue;
+  }
+
+  // Portal bu dosyada kaynaktan ayrılıyor. İzin listesindeyse kaynaktaki durum
+  // sıfırlamalarının portal karşılığı yine de doğrulanır; listede değilse kapı
+  // sessiz bir çatallamayı yakalar.
+  if (!isKnownDivergence(mp.portal)) {
+    findings.push({
+      file: mp.portal,
+      kind: "PORTAL-SAPMASI",
+      detail:
+        "portal dosyası kaynaktan ayrışmış ama izin listesinde değil " +
+        "(sessiz çatallama riski)",
+    });
+    continue;
+  }
+  diverged++;
 
   const srcScopes = scopeBlocks(srcText);
   const portalScopes = scopeBlocks(portalText);
@@ -262,7 +256,6 @@ for (const mp of MAP) {
       // Portal ayni bilesende bu bagimliliklari kullaniyor mu?
       const sameDep = !tokens.length || tokens.every((t) => portalBlock.includes(t));
       if (sameCalls && sameDep) continue;
-      if (isKnownAdapter(mp.portal, sr.calls)) continue;
       findings.push({
         file: mp.portal,
         scope: scopeName,
@@ -275,17 +268,22 @@ for (const mp of MAP) {
 }
 
 console.log(`[ingilizce-parite] kaynak: ${SOURCE} @ ${REF}`);
-console.log(`[ingilizce-parite] karşılaştırılan sıfırlama deseni: ${compared}`);
+console.log(
+  `[ingilizce-parite] bayt-bayt aynı dosya: ${identical} | izinli sapma: ${diverged} | karşılaştırılan sıfırlama deseni: ${compared}`
+);
+for (const [file, reason] of KNOWN_DIVERGENCES) {
+  console.log(`[ingilizce-parite] izinli sapma: ${file} — ${reason}`);
+}
 if (!findings.length) {
   console.log(
-    "[ingilizce-parite] PASS — kaynaktaki tüm durum sıfırlamalarının portal karşılığı var."
+    "[ingilizce-parite] PASS — kaynaktaki tüm dosyalar portalda birebir; izinli sapmalarda durum sıfırlamaları korunmuş."
   );
   process.exit(0);
 }
-console.log(`[ingilizce-parite] FAIL — ${findings.length} eşleşmeyen sıfırlama:`);
+console.log(`[ingilizce-parite] FAIL — ${findings.length} eşleşmeyen bulgu:`);
 for (const f of findings) {
   console.log(
-    `  - ${f.file} :: ${f.scope ?? "-"} [${f.kind}] deps=${f.deps ?? "-"} calls=${(f.calls ?? []).join(",")}`
+    `  - ${f.file} :: ${f.scope ?? "-"} [${f.kind}] ${f.detail ?? `deps=${f.deps ?? "-"} calls=${(f.calls ?? []).join(",")}`}`
   );
 }
 process.exit(1);

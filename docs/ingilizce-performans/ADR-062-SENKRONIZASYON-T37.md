@@ -120,7 +120,59 @@ Aşağıdaki iki portal kapısı bu senkronizasyondan **önce de** kırmızıdı
 | `/ingilizce` (misafir) | `307 → /giris?next=%2Fingilizce` (site geneli oturum kapısı — canlıda zaten mevcuttu) |
 | Build logu | `ƒ /ingilizce` ve `ƒ /ingilizce-pwa-icon/[size]` rotaları dağıtımda mevcut |
 
-## 7. Ortam notu (Windows)
+## 7. Bağımsız denetim turu (22 Aralık 2026, ikinci yayın öncesi)
+
+Yayın sonrası **beş yeni denetim ajanı** (hepsi `minimax/MiniMax-M3.1-Flash`, eför `max`) bağımsız çalıştırıldı: kaynak-parite, portal uyarlamaları + kırmızı çizgiler, canlı site uçtan uca, kapı paketi ve Playwright/portal geneli. İki ajan **PASS**, bir ajan **PARTIAL** verdi; iki gerçek hata bulundu ve **düzeltildi**.
+
+### 7.1 Bulunan ve düzeltilen gerçek hatalar
+
+| # | Bulgu | Kaynak | Düzeltme |
+|---|---|---|---|
+| **H1** | **Service Worker uygulamanın çevrimdışı sözlük önbelleğini siliyordu.** Uygulama (`src/lib/ingilizce/lexicon-loader.ts:132`, kaynakla birebir) sözlüğü `ingilizce-lexicon-v1` kovasına `?rev=2026-12-20-us-english-v6` ile yazıyor; SW ise `ingilizce-lexicon-v2` kullanıyor ve `ingilizce-lexicon-v1`'i legacy sayıp **her `activate`'de siliyordu**. Ölçüm: her iki kova aynı anda mevcut (8,5 MB × 2) ve uygulamanın kopyası her SW sürüm değişiminde yeniden indiriliyordu. | Canlı denetim ajanı (F3) + portal denetim ajanı (R1) — **iki ajan bağımsız olarak aynı sonuca vardı** | SW'nin `LEXICON_CACHE` adı uygulamayla **aynı** yapıldı (`ingilizce-lexicon-v1`) → tek kopya. Eski 9.452 kelimelik sözlük artık kova silinerek değil, `pruneStaleLexiconEntries()` ile **eski `rev` etiketli kayıtlar** temizlenerek atılır (kılavuzun amacı korunur, uygulamanın kopyası artık silinmez). |
+| **H2** | **Piper Worker ömür döngüsü kaynakta yok.** Kaynak T-37, worker'ın yaşam döngüsünü yönetmiyor; eski portal `english-app.tsx` içinde `preparePiperWorker()` (çevrimdışı ön ısıtma) ve `discardPiperWorker()` (unmount temizliği) çağırıyordu. Senkronizasyon bunları düşürdü → worker belleği stüdyo kapanana kadar yaşıyor, çevrimdiası ilk ses gecikiyordu. | Kaynak-parite ajanı (R3) | **Kaynak dosyası çatallanmadı.** Portal'a özgü `src/app/ingilizce/ingilizce-client.tsx` sarmalayıcısına eski portal davranışı geri getirildi: unmount'ta `stopSpeech()` + `discardPiperWorker()`, SW kontrolü altında ve indirilmiş ses modeli varsa `preparePiperWorker()` ön ısıtması. |
+| **H3** | **Kurulum, kullanılmayan bir native ikiliye ağ bağımlıydı.** `onnxruntime-node` (`@huggingface/transformers`'ın zorunlu transitif bağımlılığı, `hasInstallScript: true`) postinstall'ında native ikiliyi nuget.org'dan indiriyor; hiçbir kaynak dosya bu paketi import etmiyor (tarayıcı tarafı `onnxruntime-web/wasm`). nuget.org'a erişilemediğinde `npm ci` **yarım kalmış node_modules** ile başarısız oluyor — ilk Vercel Production deploy'u bu yüzden düşmüştü. | İlk deploy hatası + denetim sırasında yerel `node_modules`'ın aynı hatayla bozulması | Depo köküne `.npmrc` (`onnxruntime-node-install=skip`) eklendi — **izole testle kanıtlandı**: npm bu anahtarı lifecycle script'ine `npm_config_onnxruntime_node_install=skip` olarak aktarıyor ve postinstall indirme yapmadan çıkıyor (EXIT=0). Vercel projesine de `ONNXRUNTIME_NODE_INSTALL=skip` (Production + Preview) eklendi; paket betiği bu değişkeni doğrudan okur, npm sürümünden bağımsızdır. |
+
+### 7.2 Kapı boşluğunun kapatılması (parite kapısı)
+
+`scripts/check-ingilizce-parite.mjs` içindeki `KNOWN_ADAPTERS` beyaz listesi **bayatlamıştı**: içindeki 6 dosya artık kaynakla birebir aynıydı ve kapı "karşılaştırılan sıfırlama deseni: **0**" ile **boş bir PASS** üretiyordu — yani sessiz bir çatallamayı geçirebilirdi.
+
+Kapı yeniden yazıldı: artık **her kaynak dosyanın portal karşılığını bayt-bayt karşılaştırır**; yalnız gerçekten ayrışan iki dosya (`speech.ts`, `local-neural-tts.ts` — Piper köprüsü) izin listesindedir ve gerekçesi çıktıda yazılır. Bu ayrışan dosyalarda ayrıca kaynaktaki durum sıfırlamalarının portal karşılığı yine doğrulanır.
+
+**Duyarlılık testi:** bir kaynak dosyasına geçici olarak bir satır eklendi → kapı `FAIL` verdi (`PORTAL-SAPMASI … sessiz çatallama riski`, exit 1); dosya geri alındı → `PASS` (164 bayt-bayt aynı dosya, 2 izinli sapma).
+
+### 7.3 Denetimde doğrulananlar (bağımsız)
+
+- **Kaynak sadakati:** 58/58 bileşen + 15/15 test + 106/108 lib SHA-256 ile birebir; 2 farklı dosya Piper köprüsü.
+- **Depolama anahtarları (kırmızı çizgi):** 26/26 kalıcı anahtar aynı adla korunmuş (kayıp 0, yeni 0) — `ingilizce-studyo-v1`, `ingilizce-grammar-v1:progress`, `ingilizce:interactive-labs:v1`, `piper-wasm-runtime-v2`, …
+- **Sözlük:** 9.700 kayıt / 34.048 cümle; dağılım A1 1195 · A2 1374 · B1 2186 · B2 2394 · C1 927 · C2 889 · PV 250 · GK 125 · ED 360 = 9.700.
+- **Import bütünlüğü:** portaldaki çözümlenmeyen import 0; kaynakta olup portalda eksik import 0; `src/lib/ingilizce/*` içinde modül yükleme anında çalışan tarayıcı global erişimi yok (SSR güvenli).
+- **Kırmızı çizgiler:** mobilde `backdrop-filter` 0 (canlı DOM), `<select>` 0, `input[type=search]` 0, yatay/dikey taşma 0, 12 modül kartı, konsol/page hatası 0, 4xx/5xx istek 0, uydurma veri yok, %100 ABD İngilizcesi (`us-english-corpus.test.ts` 5/5), açılışta mikrofon izni yok, sözlük `JSON.parse` worker'da.
+- **8/8 kritik adaptasyon** bağımsız olarak doğrulandı; `sharp`/`onnxruntime-node` istemci paketine sızmıyor (gerçek derleme çıktısında 0 import).
+
+### 7.4 Bilerek değiştirilmeyenler (gerekçeli)
+
+| Bulgu | Karar |
+|---|---|
+| `ingilizce-voice-samples-v1` cache adı v1'de kaldı | Ses örnekleri **değişmedi** (9 MP3 SHA-256 aynı). Sürüm artırmak gereksiz yeniden indirme yaratırdı; kılavuz da yalnız `PAGE`/`ASSET`/`LEXICON` sürümlerini zorunlu kılıyor. |
+| `/favicon.ico` → 404 (canlıda da) | **Portal geneli, önceden var olan** durum (`public/favicon.ico` yok, site `icon.svg` kullanıyor). İngilizce senkronizasyonunun sonucu değil; ayrı bir konu. |
+| Kaynaktaki `data/` batch'leri shipped sözlüğü yeniden üretemiyor (43 eksik A1 id, 14 yapısal hata) | **Kaynak repo sorunu**, portal sapması değil: portalın sözlüğü kaynakla bayt-bayt aynı. Kaynak depoda `scripts/merge-*.ts` düzeltilmeli. |
+| `warmWordNetworkCoreIndex` export edilmiş ama çağrılmıyor | Kaynak davranışı; işlevsel bozulma yok, testler yeşil. |
+| ESLint waiver'ı (3 React Compiler kuralı stüdyo alt ağacında kapalı) | **Davranış değişikliği yok** (`next.config.ts`'te `reactCompiler` anahtarı yok → kurallar yalnız öneri düzeyinde) ve 10/10 etkilenen dosya SHA-256 ile kaynakla birebir. ADR-061'in bu tür elle çatallamanın 5 regresyon ürettiği için tercih edilmiştir. |
+| `check:site-quality` / `check:navigation` kırmızı | **Pristine `main` worktree'sinde (`c415dda`) birebir aynı hatalar** → bugün eklenen site geneli giriş duvarından kaynaklanıyor, İngilizce ile ilgisi yok. |
+
+### 7.5 Düzeltmeler sonrası kapı sonuçları
+
+| Kapı | Sonuç |
+|---|---|
+| `npx tsx --test tests/ingilizce/*.test.ts` | **162/162 geçti** |
+| `npx tsc -p tsconfig.next.json --noEmit --incremental false` | **0 hata** |
+| `npx eslint src/components/ingilizce src/lib/ingilizce src/app/ingilizce tests/ingilizce` | **0 hata**, 7 uyarı (kaynaktan gelen) |
+| `node scripts/check-ingilizce-parite.mjs` | **PASS** — 164 bayt-bayt aynı, 2 izinli sapma (gerekçeli) |
+| `npm run build` | **Başarılı** |
+| `tests/site-audit/english-parity.spec.ts` (1366 + 390) | **7 geçti, 1 atlandı** |
+| SHA-256 kaynak↔portal | **179/181 birebir**; farklı 2 dosya Piper köprüsü |
+
+## 8. Ortam notu (Windows)
 
 `prebuild` içindeki `sync-pdfjs-vendor.mjs --check` ham bayt SHA-256 karşılaştırması yapar. Windows'ta `core.autocrlf=true` ile checkout CRLF ürettiği için kontrol **yalnız Windows'ta** kırmızıya düşer (Vercel/Linux LF ile sorunsuz). Yerel doğrulama için `scripts/pdfjs-compat-polyfills.mjs` LF'e çevrilip vendor yeniden üretildi; üretilen dosyalar `HEAD` ile birebir aynı olduğu için **commit'e PDF.js vendor değişikliği girmemiştir**.
 

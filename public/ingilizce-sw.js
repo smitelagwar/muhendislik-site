@@ -3,13 +3,24 @@
 
 const PAGE_CACHE = "ingilizce-pages-v2";
 const ASSET_CACHE = "ingilizce-app-assets-v2";
-const LEXICON_CACHE = "ingilizce-lexicon-v2";
+/**
+ * Sözlük önbelleği ADI uygulamayla aynı olmalıdır: uygulama
+ * (`src/lib/ingilizce/lexicon-loader.ts`) sözlüğü "ingilizce-lexicon-v1"
+ * kovasına, `?rev=<LEXICON_DATA_REV>` sorgusuyla yazar. SW ayrı bir kova
+ * kullanırsa 8,5 MB'lık sözlük iki kez saklanır ve her SW activate'inde
+ * uygulamanın kopyası silinir. Bu yüzden aynı kova kullanılır; eski 9.452
+ * kelimelik sözlük ise kova silinerek değil, aşağıdaki `pruneStaleLexicon`
+ * ile ESKİ `rev` etiketli kayıtlar temizlenerek atılır.
+ */
+const LEXICON_CACHE = "ingilizce-lexicon-v1";
+/** Uygulamanın kullandığı sözlük rev etiketi (src/lib/ingilizce/lexicon-loader.ts ile aynı). */
+const LEXICON_DATA_REV = "2026-12-20-us-english-v6";
 const VOICE_SAMPLES_CACHE = "ingilizce-voice-samples-v1";
 const PIPER_WASM_CACHE = "piper-wasm-runtime-v2";
 const LEGACY_PIPER_WASM_CACHES = ["piper-wasm-runtime-v1"];
-// v1 -> v2 gecisinde eski 9.452 kelimelik sozluk ve v1 uygulama varliklari temizlenir.
+// v1 -> v2 gecisinde eski uygulama varliklari temizlenir. Sözlük kovasi
+// LEGACY_CACHES'e girmez: uygulama ile SW ayni kovayi paylasir (yukarida).
 const LEGACY_CACHES = [
-  "ingilizce-lexicon-v1",
   "ingilizce-app-assets-v1",
   "ingilizce-pages-v1",
 ];
@@ -35,6 +46,23 @@ self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
 });
 
+/**
+ * Sözlük kovasındaki bayat kayıtları (eski `rev` etiketli 9.452 kelimelik
+ * sözlük) siler; güncel `?rev=` kaydına dokunmaz. Böylece kullanıcı eski
+ * sözlükte takılı kalmaz ve uygulamanın çevrimdışı kopyası her activate'de
+ * silinmez.
+ */
+async function pruneStaleLexiconEntries() {
+  if (typeof caches === "undefined") return;
+  const cache = await caches.open(LEXICON_CACHE);
+  const requests = await cache.keys();
+  await Promise.all(
+    requests
+      .filter((request) => !String(request.url).includes(LEXICON_DATA_REV))
+      .map((request) => cache.delete(request))
+  );
+}
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
@@ -51,10 +79,12 @@ self.addEventListener("activate", (event) => {
       await Promise.all(
         LEGACY_PIPER_WASM_CACHES.map((key) => caches.delete(key))
       );
-      // Eski sozluk/uygulama varligi onbellekleri temizlenir (v1 -> v2 gecisi).
+      // Eski uygulama varligi onbellekleri temizlenir (v1 -> v2 gecisi).
       await Promise.all(
         LEGACY_CACHES.map((key) => caches.delete(key))
       );
+      // Eski sozluk rev'i temizlenir; gecerli sozluk kopyasi korunur.
+      await pruneStaleLexiconEntries();
       await self.clients.claim();
     })()
   );
