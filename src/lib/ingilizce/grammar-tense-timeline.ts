@@ -602,8 +602,8 @@ export const TENSE_SCENARIOS: TenseScenario[] = [
         timeContextTr: "Mülakat başlangıcından önce tamamlanan hazırlık.",
       },
       "past-perfect-continuous": {
-        en: "He had been practicing English for two years before he moved to London.",
-        tr: "Londra'ya taşınmadan önce iki yıldır İngilizce çalışıyordu.",
+        en: "He had been practicing English for two years before he moved to Seattle.",
+        tr: "Seattle'a taşınmadan önce iki yıldır İngilizce çalışıyordu.",
         highlight: "had been practicing",
         timeContextTr: "Taşınma anına kadar aralıksız süren 2 yıllık birikim.",
       },
@@ -796,8 +796,8 @@ export const TENSE_SCENARIOS: TenseScenario[] = [
         timeContextTr: "Geleceğe yönelik hava tahmini.",
       },
       "future-continuous": {
-        en: "It will probably be raining when we land in Dublin.",
-        tr: "Dublin'e indiğimizde muhtemelen yağmur yağıyor olacak.",
+        en: "It will probably be raining when we land in Seattle.",
+        tr: "Seattle'a indiğimizde muhtemelen yağmur yağıyor olacak.",
         highlight: "will probably be raining",
         timeContextTr: "İniş anında devam etmesi beklenen durum.",
       },
@@ -894,6 +894,164 @@ export const TENSE_SCENARIOS: TenseScenario[] = [
       },
     },
   },
+  {
+    id: "flight",
+    labelTr: "Seyahat & Uçuş",
+    verbThemeEn: "book a flight",
+    examples: {
+      "past-simple": {
+        en: "We booked a nonstop flight to Denver last night.",
+        tr: "Dün gece Denver'a aktarmasız bir uçuş ayırttık.",
+        highlight: "booked",
+        timeContextTr: "Dün gece tamamlanmış kesin rezervasyon.",
+      },
+      "past-continuous": {
+        en: "We were booking our tickets when the fare suddenly dropped.",
+        tr: "Bilet fiyatı aniden düştüğünde biletlerimizi ayırtıyorduk.",
+        highlight: "were booking",
+        timeContextTr: "Fiyatın düştüğü anda devam eden arka plan eylemi.",
+      },
+      "past-perfect": {
+        en: "We had already booked the return flight before the hotel confirmed.",
+        tr: "Otel onaylamadan önce dönüş uçuşunu çoktan ayırtmıştık.",
+        highlight: "had already booked",
+        timeContextTr: "Otel onayından daha önce bitmiş ilk adım.",
+      },
+      "past-perfect-continuous": {
+        en: "We had been comparing flights for two hours before we picked one.",
+        tr: "Birini seçmeden önce iki saattir uçuşları karşılaştırıyorduk.",
+        highlight: "had been comparing",
+        timeContextTr: "Seçim anına kadar süren 2 saatlik kesintisiz araştırma.",
+      },
+      "present-simple": {
+        en: "She always books a window seat on morning flights.",
+        tr: "Sabah uçuşlarında her zaman cam kenarı koltuk ayırtır.",
+        highlight: "books",
+        timeContextTr: "Her seyahatte tekrarlanan kalıcı tercih.",
+      },
+      "present-continuous": {
+        en: "I am booking a shuttle to the airport right now.",
+        tr: "Şu anda havalimanına bir servis ayırtıyorum.",
+        highlight: "am booking",
+        timeContextTr: "Tam şu anda telefon ekranında yürütülen işlem.",
+      },
+      "present-perfect": {
+        en: "I have booked our seats and downloaded the boarding passes.",
+        tr: "Koltuklarımızı ayırttım ve biniş kartlarını indirdim.",
+        highlight: "have booked",
+        timeContextTr: "İşlem bitti; biniş kartları şu an hazır durumda.",
+      },
+      "present-perfect-continuous": {
+        en: "We have been tracking ticket prices since early January.",
+        tr: "Ocak başından beri bilet fiyatlarını takip ediyoruz.",
+        highlight: "have been tracking",
+        timeContextTr: "Ocak başında başlayıp hâlâ süren takip.",
+      },
+      "future-simple": {
+        en: "I will book an earlier flight if the meeting ends early.",
+        tr: "Toplantı erken biterse daha erken bir uçuş ayırtacağım.",
+        highlight: "will book",
+        timeContextTr: "Koşula bağlı verilecek gelecek kararı.",
+      },
+      "future-continuous": {
+        en: "At this time tomorrow, we will be boarding our flight to Boston.",
+        tr: "Yarın bu saatte Boston uçağımıza biniyor olacağız.",
+        highlight: "will be boarding",
+        timeContextTr: "Yarın aynı saatte yaşanmakta olacak hareketli an.",
+      },
+      "future-perfect": {
+        en: "By Friday evening, we will have booked every hotel along the route.",
+        tr: "Cuma akşamına kadar güzergâhtaki her oteli ayırtmış olacağız.",
+        highlight: "will have booked",
+        timeContextTr: "Cuma akşamı sınırından önce bitmiş olacak plan.",
+      },
+      "future-perfect-continuous": {
+        en: "By the time we land, we will have been flying for eleven hours.",
+        tr: "İndiğimizde on bir saattir uçuyor olacağız.",
+        highlight: "will have been flying",
+        timeContextTr: "İniş noktasında tamamlanacak toplam uçuş süresi.",
+      },
+    },
+  },
+  {
+    id: "fitness",
+    labelTr: "Sağlık & Spor",
+    verbThemeEn: "train for a race",
+    examples: {
+      "past-simple": {
+        en: "He trained with a local running club all spring.",
+        tr: "Bütün bahar yerel bir koşu kulübüyle antrenman yaptı.",
+        highlight: "trained",
+        timeContextTr: "Geçmiş bahar sezonunda tamamlanmış dönem.",
+      },
+      "past-continuous": {
+        en: "He was stretching by the track when the coach blew the whistle.",
+        tr: "Antrenör düdüğü çaldığında pistin kenarında esneme yapıyordu.",
+        highlight: "was stretching",
+        timeContextTr: "Düdük anında devam etmekte olan hazırlık.",
+      },
+      "past-perfect": {
+        en: "He had trained for months before he entered his first half marathon.",
+        tr: "İlk yarı maratonuna katılmadan önce aylarca antrenman yapmıştı.",
+        highlight: "had trained",
+        timeContextTr: "Yarıştan önce tamamlanmış hazırlık süreci.",
+      },
+      "past-perfect-continuous": {
+        en: "She had been running uphill for forty minutes when her knee tightened.",
+        tr: "Dizi kasıldığında kırk dakikadır yokuş yukarı koşuyordu.",
+        highlight: "had been running",
+        timeContextTr: "Kasılma anına kadar sürmüş olan yoğun efor.",
+      },
+      "present-simple": {
+        en: "I jog five miles around the park every Tuesday morning.",
+        tr: "Her salı sabahı parkın etrafında beş mil koşarım.",
+        highlight: "jog",
+        timeContextTr: "Haftalık düzenli egzersiz alışkanlığı.",
+      },
+      "present-continuous": {
+        en: "She is training for the Chicago marathon this season.",
+        tr: "Bu sezon Şikago maratonu için antrenman yapıyor.",
+        highlight: "is training",
+        timeContextTr: "Bu sezon boyunca aktif olan geçici hazırlık.",
+      },
+      "present-perfect": {
+        en: "I have completed twelve strength workouts so far this month.",
+        tr: "Bu ay şu ana kadar on iki güç antrenmanı tamamladım.",
+        highlight: "have completed",
+        timeContextTr: "Bu ayın içinde ulaşılan somut sayı sonucu.",
+      },
+      "present-perfect-continuous": {
+        en: "They have been swimming together since last October.",
+        tr: "Geçen ekimden beri birlikte yüzüyorlar.",
+        highlight: "have been swimming",
+        timeContextTr: "Ekimde başlayıp bugüne kesintisiz gelen rutin.",
+      },
+      "future-simple": {
+        en: "I will join you at the gym right after work.",
+        tr: "İşten hemen sonra spor salonunda sana katılacağım.",
+        highlight: "will join",
+        timeContextTr: "Şimdi verilen net katılım sözü.",
+      },
+      "future-continuous": {
+        en: "At seven tomorrow morning, we will be cycling along the river trail.",
+        tr: "Yarın sabah yedide nehir parkurunda bisiklet sürüyor olacağız.",
+        highlight: "will be cycling",
+        timeContextTr: "Yarın saat 07:00'de devam ediyor olacak aktivite.",
+      },
+      "future-perfect": {
+        en: "By the end of August, she will have logged over two hundred miles.",
+        tr: "Ağustos sonuna kadar iki yüz milden fazla koşmuş olacak.",
+        highlight: "will have logged",
+        timeContextTr: "Ağustos bitmeden ulaşılmış olacak toplam mesafe.",
+      },
+      "future-perfect-continuous": {
+        en: "By next spring, I will have been lifting weights for three full years.",
+        tr: "Gelecek baharda tam üç yıldır ağırlık çalışıyor olacağım.",
+        highlight: "will have been lifting",
+        timeContextTr: "Gelecek bahar noktasında dolacak toplam çalışma süresi.",
+      },
+    },
+  },
 ];
 
 export const TENSE_COMPARE_PRESETS: TenseComparePreset[] = [
@@ -972,3 +1130,652 @@ export function timeZoneToCoordinate(timeZone: TenseTimeZone): number {
 export function getAllTenseIds(): TenseId[] {
   return Object.keys(TENSE_DEFINITIONS) as TenseId[];
 }
+
+export type TensePolarity = "positive" | "negative" | "question";
+export type TenseComplexity = "core" | "advanced";
+
+export type BlueprintSlotRole =
+  | "anchor"
+  | "subject"
+  | "aux"
+  | "verb"
+  | "complement";
+
+export interface TimelineBlueprintSlot {
+  role: BlueprintSlotRole;
+  labelTr: string;
+  token: string;
+}
+
+export interface TensePolarityGuide {
+  formula: string;
+  howToTr: string;
+  slots: TimelineBlueprintSlot[];
+}
+
+export interface TenseCorrectVsWrong {
+  wrongEn: string;
+  rightEn: string;
+  whyTr: string;
+}
+
+export interface TenseConstructionGuide {
+  positive: TensePolarityGuide;
+  negative: TensePolarityGuide;
+  question: TensePolarityGuide;
+  correctVsWrong: TenseCorrectVsWrong;
+}
+
+export interface ChronologicalStopMeta {
+  index: number;
+  tenseId: TenseId;
+  timeZone: TenseTimeZone;
+  /** 0..100 eksenindeki kronolojik durak konumu (NOW = 50) */
+  axisX: number;
+  shortLabelEn: string;
+  microTagTr: string;
+}
+
+/**
+ * 12 İngilizce zamanın uzak geçmişten → şimdiye → uzak geleceğe kronolojik akış sırası.
+ * Kaydırma çubuğu bu 12 durak boyunca kesintisiz ilerleyerek hem diyagramı hem cümleyi dönüştürür.
+ */
+export const CHRONOLOGICAL_TENSE_ORDER: readonly TenseId[] = [
+  "past-perfect-continuous",
+  "past-perfect",
+  "past-continuous",
+  "past-simple",
+  "present-perfect-continuous",
+  "present-perfect",
+  "present-continuous",
+  "present-simple",
+  "future-simple",
+  "future-continuous",
+  "future-perfect",
+  "future-perfect-continuous",
+] as const;
+
+export const CHRONOLOGICAL_STOP_META: readonly ChronologicalStopMeta[] = [
+  {
+    index: 0,
+    tenseId: "past-perfect-continuous",
+    timeZone: "past",
+    axisX: 7,
+    shortLabelEn: "Past Perf. Cont.",
+    microTagTr: "Öncesinde sürdü",
+  },
+  {
+    index: 1,
+    tenseId: "past-perfect",
+    timeZone: "past",
+    axisX: 16,
+    shortLabelEn: "Past Perfect",
+    microTagTr: "Daha önce bitti",
+  },
+  {
+    index: 2,
+    tenseId: "past-continuous",
+    timeZone: "past",
+    axisX: 25,
+    shortLabelEn: "Past Cont.",
+    microTagTr: "Geçmişte akış",
+  },
+  {
+    index: 3,
+    tenseId: "past-simple",
+    timeZone: "past",
+    axisX: 34,
+    shortLabelEn: "Past Simple",
+    microTagTr: "Kapalı an",
+  },
+  {
+    index: 4,
+    tenseId: "present-perfect-continuous",
+    timeZone: "present",
+    axisX: 43,
+    shortLabelEn: "Pres. Perf. Cont.",
+    microTagTr: "Şimdiye sürdü",
+  },
+  {
+    index: 5,
+    tenseId: "present-perfect",
+    timeZone: "present",
+    axisX: 50,
+    shortLabelEn: "Present Perfect",
+    microTagTr: "Bugüne köprü",
+  },
+  {
+    index: 6,
+    tenseId: "present-continuous",
+    timeZone: "present",
+    axisX: 57,
+    shortLabelEn: "Present Cont.",
+    microTagTr: "Tam şu an",
+  },
+  {
+    index: 7,
+    tenseId: "present-simple",
+    timeZone: "present",
+    axisX: 65,
+    shortLabelEn: "Present Simple",
+    microTagTr: "Genel / Rutin",
+  },
+  {
+    index: 8,
+    tenseId: "future-simple",
+    timeZone: "future",
+    axisX: 74,
+    shortLabelEn: "Future Simple",
+    microTagTr: "Karar / Söz",
+  },
+  {
+    index: 9,
+    tenseId: "future-continuous",
+    timeZone: "future",
+    axisX: 82,
+    shortLabelEn: "Future Cont.",
+    microTagTr: "O saatte akış",
+  },
+  {
+    index: 10,
+    tenseId: "future-perfect",
+    timeZone: "future",
+    axisX: 90,
+    shortLabelEn: "Future Perfect",
+    microTagTr: "Tarihten önce",
+  },
+  {
+    index: 11,
+    tenseId: "future-perfect-continuous",
+    timeZone: "future",
+    axisX: 97,
+    shortLabelEn: "Fut. Perf. Cont.",
+    microTagTr: "Birikmiş süre",
+  },
+] as const;
+
+export function tenseIdToChronologicalIndex(tenseId: TenseId): number {
+  const idx = CHRONOLOGICAL_TENSE_ORDER.indexOf(tenseId);
+  return idx >= 0 ? idx : 5;
+}
+
+export function chronologicalIndexToTenseId(index: number): TenseId {
+  const clamped = Math.max(
+    0,
+    Math.min(CHRONOLOGICAL_TENSE_ORDER.length - 1, Math.round(index))
+  );
+  return CHRONOLOGICAL_TENSE_ORDER[clamped];
+}
+
+export function tenseIdToChronologicalCoordinate(tenseId: TenseId): number {
+  return CHRONOLOGICAL_STOP_META[tenseIdToChronologicalIndex(tenseId)].axisX;
+}
+
+/**
+ * 0..100 kaydırma koordinatını en yakın kronolojik zaman durağına (0..11) eşler.
+ */
+export function coordinateToChronologicalTenseId(x: number): TenseId {
+  const clamped = Math.max(0, Math.min(100, x));
+  let best = CHRONOLOGICAL_STOP_META[0];
+  let bestDist = Math.abs(clamped - best.axisX);
+  for (let i = 1; i < CHRONOLOGICAL_STOP_META.length; i++) {
+    const candidate = CHRONOLOGICAL_STOP_META[i];
+    const dist = Math.abs(clamped - candidate.axisX);
+    if (dist < bestDist) {
+      best = candidate;
+      bestDist = dist;
+    }
+  }
+  return best.tenseId;
+}
+
+/**
+ * 12 zamanın her biri için adım adım "Nasıl Kurulur?" mimari blokları ve "Nasıl Olmalı?" doğru/yanlış karşılaştırması.
+ */
+export const TENSE_GUIDANCE: Record<TenseId, TenseConstructionGuide> = {
+  "past-simple": {
+    positive: {
+      formula: "Subject + V2",
+      howToTr: "Özneden hemen sonra fiilin 2. hâlini (V2) kullan; tüm öznelerde tek biçimdir.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / She" },
+        { role: "verb", labelTr: "Fiil (V2)", token: "wrote / worked" },
+        { role: "complement", labelTr: "Kapalı Zaman", token: "yesterday" },
+      ],
+    },
+    negative: {
+      formula: "Subject + didn't + V1",
+      howToTr: "Olumsuzda 'didn't' geçmiş zamanı taşır; ana fiil mutlaka yalın (V1) hâle döner.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / She" },
+        { role: "aux", labelTr: "Yardımcı", token: "didn't" },
+        { role: "verb", labelTr: "Yalın Fiil (V1)", token: "write / work" },
+        { role: "complement", labelTr: "Kapalı Zaman", token: "yesterday" },
+      ],
+    },
+    question: {
+      formula: "Did + Subject + V1?",
+      howToTr: "'Did' öznenin başına gelir ve geçmişi üstlenir; fiil yalın (V1) kalır.",
+      slots: [
+        { role: "aux", labelTr: "Baş Yardımcı", token: "Did" },
+        { role: "subject", labelTr: "Özne", token: "you / she" },
+        { role: "verb", labelTr: "Yalın Fiil (V1)", token: "write / work" },
+        { role: "complement", labelTr: "Kapalı Zaman", token: "yesterday?" },
+      ],
+    },
+    correctVsWrong: {
+      wrongEn: "I didn't wrote the report yesterday.",
+      rightEn: "I didn't write the report yesterday.",
+      whyTr: "'didn't' zaten geçmiş zamanı verdiği için fiil tekrar V2 yapılmaz, yalın V1 kalır.",
+    },
+  },
+  "past-continuous": {
+    positive: {
+      formula: "Subject + was/were + V-ing",
+      howToTr: "I/He/She/It ile 'was', You/We/They ile 'were' getirip fiile '-ing' ekle.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / We" },
+        { role: "aux", labelTr: "was / were", token: "was / were" },
+        { role: "verb", labelTr: "Akış Fiili (V-ing)", token: "writing" },
+        { role: "anchor", labelTr: "Kesen Olay", token: "when the power went out" },
+      ],
+    },
+    negative: {
+      formula: "Subject + wasn't/weren't + V-ing",
+      howToTr: "'wasn't / weren't' getir; ana fiildeki '-ing' eki aynen korunur.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / We" },
+        { role: "aux", labelTr: "Olumsuz", token: "wasn't / weren't" },
+        { role: "verb", labelTr: "Akış Fiili (V-ing)", token: "writing" },
+        { role: "anchor", labelTr: "Zaman Çıpası", token: "when you called" },
+      ],
+    },
+    question: {
+      formula: "Was/Were + Subject + V-ing?",
+      howToTr: "'Was / Were' öznenin önüne geçer; '-ing' yerinden oynamaz.",
+      slots: [
+        { role: "aux", labelTr: "Baş Yardımcı", token: "Were / Was" },
+        { role: "subject", labelTr: "Özne", token: "you / she" },
+        { role: "verb", labelTr: "Akış Fiili (V-ing)", token: "writing" },
+        { role: "anchor", labelTr: "Zaman Çıpası", token: "when the call came in?" },
+      ],
+    },
+    correctVsWrong: {
+      wrongEn: "I was writing the report while the power was going out.",
+      rightEn: "I was writing the report when the power went out.",
+      whyTr: "Uzun arka plan akışı Past Continuous, onu aniden bölen kısa olay ise Past Simple olur.",
+    },
+  },
+  "past-perfect": {
+    positive: {
+      formula: "Subject + had + V3",
+      howToTr: "Tüm öznelerde 'had + V3' kullan; bu olay diğer geçmiş çıpadan ÖNCE bitmiştir.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / She" },
+        { role: "aux", labelTr: "Önceki Geçmiş", token: "had (already)" },
+        { role: "verb", labelTr: "Fiil (V3)", token: "written" },
+        { role: "anchor", labelTr: "2. Geçmiş Çıpa", token: "before the manager called" },
+      ],
+    },
+    negative: {
+      formula: "Subject + hadn't + V3",
+      howToTr: "'hadn't + V3' ile ikinci geçmiş ana kadar eylemin henüz tamamlanmadığını belirt.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / She" },
+        { role: "aux", labelTr: "Olumsuz", token: "hadn't" },
+        { role: "verb", labelTr: "Fiil (V3)", token: "written" },
+        { role: "anchor", labelTr: "2. Geçmiş Çıpa", token: "before the deadline hit" },
+      ],
+    },
+    question: {
+      formula: "Had + Subject + V3?",
+      howToTr: "'Had' başa alınır, ardından özne ve fiilin 3. hâli (V3) gelir.",
+      slots: [
+        { role: "aux", labelTr: "Baş Yardımcı", token: "Had" },
+        { role: "subject", labelTr: "Özne", token: "you / she" },
+        { role: "verb", labelTr: "Fiil (V3)", token: "written" },
+        { role: "anchor", labelTr: "2. Geçmiş Çıpa", token: "before the manager called?" },
+      ],
+    },
+    correctVsWrong: {
+      wrongEn: "Before the manager called, I already wrote the report.",
+      rightEn: "Before the manager called, I had already written the report.",
+      whyTr: "İki geçmiş olay arasında daha önce tamamlananı netleştirmek için 'had + V3' kullanılır.",
+    },
+  },
+  "past-perfect-continuous": {
+    positive: {
+      formula: "Subject + had been + V-ing",
+      howToTr: "Tüm öznelerde 'had been + V-ing' kur; geçmiş bir ana kadar süren kesintisiz emeği göster.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / They" },
+        { role: "aux", labelTr: "Süreç Köprüsü", token: "had been" },
+        { role: "verb", labelTr: "Akış Fiili (V-ing)", token: "writing" },
+        { role: "anchor", labelTr: "Süre + Çıpa", token: "for four hours before..." },
+      ],
+    },
+    negative: {
+      formula: "Subject + hadn't been + V-ing",
+      howToTr: "'hadn't been + V-ing' ile o geçmiş ana kadar uzun bir sürecin yaşanmadığını ifade et.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / They" },
+        { role: "aux", labelTr: "Olumsuz", token: "hadn't been" },
+        { role: "verb", labelTr: "Akış Fiili (V-ing)", token: "writing" },
+        { role: "anchor", labelTr: "Süre + Çıpa", token: "for long before..." },
+      ],
+    },
+    question: {
+      formula: "Had + Subject + been + V-ing?",
+      howToTr: "Yalnızca 'Had' başa geçer; 'been + V-ing' özneden sonra birlikte kalır.",
+      slots: [
+        { role: "aux", labelTr: "Baş Yardımcı", token: "Had" },
+        { role: "subject", labelTr: "Özne", token: "you / they" },
+        { role: "verb", labelTr: "been + V-ing", token: "been writing" },
+        { role: "anchor", labelTr: "Süre + Çıpa", token: "for hours before...?" },
+      ],
+    },
+    correctVsWrong: {
+      wrongEn: "I was writing for four hours before I took a break.",
+      rightEn: "I had been writing for four hours before I took a break.",
+      whyTr: "Geçmişteki bir noktaya kadar 'ne zamandır' sürdüğünü vurgularken 'was' yerine 'had been' gerekir.",
+    },
+  },
+  "present-simple": {
+    positive: {
+      formula: "Subject + V1 (he/she/it + -s)",
+      howToTr: "Rutin ve kalıcı gerçeklerde yalın V1 kullan; He/She/It öznesinde fiile '-s/-es' ekle.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / She" },
+        { role: "verb", labelTr: "Fiil (V1 / -s)", token: "write / lives" },
+        { role: "complement", labelTr: "Rutin / Gerçek", token: "every Friday" },
+      ],
+    },
+    negative: {
+      formula: "Subject + don't/doesn't + V1",
+      howToTr: "I/You/We/They ile 'don't', He/She/It ile 'doesn't' kullan; 'doesn't' geldiğinde '-s' düşer.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / She" },
+        { role: "aux", labelTr: "don't / doesn't", token: "don't / doesn't" },
+        { role: "verb", labelTr: "Yalın Fiil (V1)", token: "write / live" },
+        { role: "complement", labelTr: "Rutin / Gerçek", token: "on weekends" },
+      ],
+    },
+    question: {
+      formula: "Do/Does + Subject + V1?",
+      howToTr: "'Do / Does' başa geçer; 'Does' varsa ana fiildeki '-s' takısı mutlaka kalkar.",
+      slots: [
+        { role: "aux", labelTr: "Baş Yardımcı", token: "Do / Does" },
+        { role: "subject", labelTr: "Özne", token: "you / she" },
+        { role: "verb", labelTr: "Yalın Fiil (V1)", token: "write / live" },
+        { role: "complement", labelTr: "Rutin / Gerçek", token: "every Friday?" },
+      ],
+    },
+    correctVsWrong: {
+      wrongEn: "She doesn't lives in Berlin, and I am write reports every Friday.",
+      rightEn: "She doesn't live in Berlin, and I write reports every Friday.",
+      whyTr: "'doesn't' sonrası '-s' düşer; rutinlerde fiilin önüne gereksiz 'am/is/are' konmaz.",
+    },
+  },
+  "present-continuous": {
+    positive: {
+      formula: "Subject + am/is/are + V-ing",
+      howToTr: "Özneye göre 'am / is / are' seç ve şu an akan eyleme '-ing' ekle.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / She" },
+        { role: "aux", labelTr: "am / is / are", token: "am / is" },
+        { role: "verb", labelTr: "Akış Fiili (V-ing)", token: "writing" },
+        { role: "complement", labelTr: "Şu An / Geçici", token: "right now" },
+      ],
+    },
+    negative: {
+      formula: "Subject + am/is/are not + V-ing",
+      howToTr: "'am not / isn't / aren't' ile şu an gerçekleşmeyen eylemi kur; '-ing' korunur.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / She" },
+        { role: "aux", labelTr: "Olumsuz", token: "am not / isn't" },
+        { role: "verb", labelTr: "Akış Fiili (V-ing)", token: "writing" },
+        { role: "complement", labelTr: "Şu An / Geçici", token: "right now" },
+      ],
+    },
+    question: {
+      formula: "Am/Is/Are + Subject + V-ing?",
+      howToTr: "'Am / Is / Are' öznenin başına gelir; soru tonlamasıyla tamamlanır.",
+      slots: [
+        { role: "aux", labelTr: "Baş Yardımcı", token: "Are / Is" },
+        { role: "subject", labelTr: "Özne", token: "you / she" },
+        { role: "verb", labelTr: "Akış Fiili (V-ing)", token: "writing" },
+        { role: "complement", labelTr: "Şu An / Geçici", token: "right now?" },
+      ],
+    },
+    correctVsWrong: {
+      wrongEn: "I am knowing the answer right now.",
+      rightEn: "I know the answer right now.",
+      whyTr: "know, want, believe gibi zihin/durum fiilleri şu an için bile '-ing' almaz, Present Simple kalır.",
+    },
+  },
+  "present-perfect": {
+    positive: {
+      formula: "Subject + have/has + V3",
+      howToTr: "I/You/We/They ile 'have', He/She/It ile 'has' getir; ardından fiilin 3. hâlini (V3) ekle.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / She" },
+        { role: "aux", labelTr: "have / has", token: "have / has" },
+        { role: "verb", labelTr: "Fiil (V3)", token: "written" },
+        { role: "complement", labelTr: "Bugünkü Etki", token: "the report, so it's ready" },
+      ],
+    },
+    negative: {
+      formula: "Subject + haven't/hasn't + V3",
+      howToTr: "'haven't / hasn't + V3' kur; cümle sonundaki 'yet' bugüne kadar olmadığını vurgular.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / She" },
+        { role: "aux", labelTr: "Olumsuz", token: "haven't / hasn't" },
+        { role: "verb", labelTr: "Fiil (V3)", token: "written" },
+        { role: "complement", labelTr: "Bugüne Kadar", token: "the report yet" },
+      ],
+    },
+    question: {
+      formula: "Have/Has + Subject + V3?",
+      howToTr: "'Have / Has' öznenin önüne geçer; fiil mutlaka 3. hâlde (V3) kalır.",
+      slots: [
+        { role: "aux", labelTr: "Baş Yardımcı", token: "Have / Has" },
+        { role: "subject", labelTr: "Özne", token: "you / she" },
+        { role: "verb", labelTr: "Fiil (V3)", token: "written" },
+        { role: "complement", labelTr: "Bugüne Kadar", token: "the report yet?" },
+      ],
+    },
+    correctVsWrong: {
+      wrongEn: "I have written the report yesterday.",
+      rightEn: "I wrote the report yesterday. / I have written the report.",
+      whyTr: "'yesterday' gibi kapalı geçmiş zaman zarfları Present Perfect ile birleşmez.",
+    },
+  },
+  "present-perfect-continuous": {
+    positive: {
+      formula: "Subject + have/has been + V-ing",
+      howToTr: "'have/has been + V-ing' kur; geçmişte başlayıp tam şimdiye dek kesintisiz süren zamanı vurgula.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / She" },
+        { role: "aux", labelTr: "Süreç Köprüsü", token: "have / has been" },
+        { role: "verb", labelTr: "Akış Fiili (V-ing)", token: "writing" },
+        { role: "anchor", labelTr: "Süre İşareti", token: "since nine o'clock" },
+      ],
+    },
+    negative: {
+      formula: "Subject + haven't/hasn't been + V-ing",
+      howToTr: "'haven't / hasn't been + V-ing' ile son dönemdeki kesintiyi veya yokluğu anlat.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / She" },
+        { role: "aux", labelTr: "Olumsuz", token: "haven't / hasn't been" },
+        { role: "verb", labelTr: "Akış Fiili (V-ing)", token: "writing" },
+        { role: "anchor", labelTr: "Süre İşareti", token: "all week" },
+      ],
+    },
+    question: {
+      formula: "Have/Has + Subject + been + V-ing?",
+      howToTr: "'Have / Has' başa geçer ('How long have you been...?'); 'been + V-ing' özneden sonra gelir.",
+      slots: [
+        { role: "aux", labelTr: "Baş Yardımcı", token: "How long have" },
+        { role: "subject", labelTr: "Özne", token: "you / she" },
+        { role: "verb", labelTr: "been + V-ing", token: "been writing" },
+        { role: "complement", labelTr: "Nesne", token: "this report?" },
+      ],
+    },
+    correctVsWrong: {
+      wrongEn: "I am waiting here since 9 o'clock.",
+      rightEn: "I have been waiting here since 9 o'clock.",
+      whyTr: "Türkçede '-dır bekliyorum' desek de İngilizce süre köprüsünde 'am waiting' değil 'have been waiting' ister.",
+    },
+  },
+  "future-simple": {
+    positive: {
+      formula: "Subject + will + V1",
+      howToTr: "Tüm öznelerde 'will + yalın V1' kullan; 'to' veya '-s' asla eklenmez.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / She" },
+        { role: "aux", labelTr: "Gelecek", token: "will" },
+        { role: "verb", labelTr: "Yalın Fiil (V1)", token: "write" },
+        { role: "complement", labelTr: "Gelecek Zaman", token: "right after lunch" },
+      ],
+    },
+    negative: {
+      formula: "Subject + won't + V1",
+      howToTr: "'will not' kısaltması 'won't' olur; ardından fiil yalın (V1) gelir.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / She" },
+        { role: "aux", labelTr: "Olumsuz", token: "won't" },
+        { role: "verb", labelTr: "Yalın Fiil (V1)", token: "write" },
+        { role: "complement", labelTr: "Gelecek Zaman", token: "until tomorrow" },
+      ],
+    },
+    question: {
+      formula: "Will + Subject + V1?",
+      howToTr: "'Will' öznenin başına geçer; ardından özne ve yalın fiil (V1) gelir.",
+      slots: [
+        { role: "aux", labelTr: "Baş Yardımcı", token: "Will" },
+        { role: "subject", labelTr: "Özne", token: "you / she" },
+        { role: "verb", labelTr: "Yalın Fiil (V1)", token: "write" },
+        { role: "complement", labelTr: "Gelecek Zaman", token: "after lunch?" },
+      ],
+    },
+    correctVsWrong: {
+      wrongEn: "I will to send you the summary after lunch.",
+      rightEn: "I will send you the summary after lunch.",
+      whyTr: "Modal yardımcı fiil 'will' sonrası fiil doğrudan yalın (V1) gelir; araya 'to' konmaz.",
+    },
+  },
+  "future-continuous": {
+    positive: {
+      formula: "Subject + will be + V-ing",
+      howToTr: "'will' ile '-ing' arasına mutlaka 'be' koy; gelecekteki belirli bir saatte süren sahneyi çiz.",
+      slots: [
+        { role: "anchor", labelTr: "Gelecek Saat", token: "At 3 p.m. tomorrow," },
+        { role: "subject", labelTr: "Özne", token: "I" },
+        { role: "aux", labelTr: "will be", token: "will be" },
+        { role: "verb", labelTr: "Akış Fiili (V-ing)", token: "writing" },
+      ],
+    },
+    negative: {
+      formula: "Subject + won't be + V-ing",
+      howToTr: "'won't be + V-ing' ile gelecekteki o saatte meşgul olmayacağını belirt.",
+      slots: [
+        { role: "anchor", labelTr: "Gelecek Saat", token: "At 3 p.m. tomorrow," },
+        { role: "subject", labelTr: "Özne", token: "I" },
+        { role: "aux", labelTr: "Olumsuz", token: "won't be" },
+        { role: "verb", labelTr: "Akış Fiili (V-ing)", token: "writing" },
+      ],
+    },
+    question: {
+      formula: "Will + Subject + be + V-ing?",
+      howToTr: "Yalnızca 'Will' başa geçer; 'be + V-ing' özneden sonra birlikte kalır.",
+      slots: [
+        { role: "aux", labelTr: "Baş Yardımcı", token: "Will" },
+        { role: "subject", labelTr: "Özne", token: "you" },
+        { role: "verb", labelTr: "be + V-ing", token: "be writing" },
+        { role: "anchor", labelTr: "Gelecek Saat", token: "at 3 p.m. tomorrow?" },
+      ],
+    },
+    correctVsWrong: {
+      wrongEn: "At three o'clock tomorrow, I will writing the report.",
+      rightEn: "At three o'clock tomorrow, I will be writing the report.",
+      whyTr: "'will' doğrudan '-ing' alamaz; arada mutlaka 'be' yardımcı fiili bulunmalıdır.",
+    },
+  },
+  "future-perfect": {
+    positive: {
+      formula: "Subject + will have + V3",
+      howToTr: "Tüm öznelerde 'will have + V3' ('has' olmaz!) kur; 'by...' sınırından önce biteceğini söyle.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / She" },
+        { role: "aux", labelTr: "will have", token: "will have" },
+        { role: "verb", labelTr: "Fiil (V3)", token: "written" },
+        { role: "anchor", labelTr: "Son Tarih (by)", token: "by Friday afternoon" },
+      ],
+    },
+    negative: {
+      formula: "Subject + won't have + V3",
+      howToTr: "'won't have + V3' ile o son tarihe kadar işin henüz bitmemiş olacağını bildir.",
+      slots: [
+        { role: "subject", labelTr: "Özne", token: "I / She" },
+        { role: "aux", labelTr: "Olumsuz", token: "won't have" },
+        { role: "verb", labelTr: "Fiil (V3)", token: "written" },
+        { role: "anchor", labelTr: "Son Tarih (by)", token: "by Friday afternoon" },
+      ],
+    },
+    question: {
+      formula: "Will + Subject + have + V3?",
+      howToTr: "'Will' başa geçer; 'have + V3' özneden sonra gelir (He/She için bile 'have' kalır).",
+      slots: [
+        { role: "aux", labelTr: "Baş Yardımcı", token: "Will" },
+        { role: "subject", labelTr: "Özne", token: "you / she" },
+        { role: "verb", labelTr: "have + V3", token: "have written" },
+        { role: "anchor", labelTr: "Son Tarih (by)", token: "by Friday?" },
+      ],
+    },
+    correctVsWrong: {
+      wrongEn: "She will has finished the report until Friday.",
+      rightEn: "She will have finished the report by Friday.",
+      whyTr: "'will' sonrası daima 'have' gelir ('has' olmaz) ve tamamlama sınırı 'until' değil 'by' ile verilir.",
+    },
+  },
+  "future-perfect-continuous": {
+    positive: {
+      formula: "Subject + will have been + V-ing",
+      howToTr: "'will have been + V-ing' kur; gelecekteki dönüm noktasında birikmiş toplam süreyi ('by... for...') ver.",
+      slots: [
+        { role: "anchor", labelTr: "Dönüm Noktası", token: "By six o'clock," },
+        { role: "subject", labelTr: "Özne", token: "I" },
+        { role: "aux", labelTr: "will have been", token: "will have been" },
+        { role: "verb", labelTr: "Akış Fiili (V-ing)", token: "writing" },
+        { role: "complement", labelTr: "Toplam Süre", token: "for eight hours" },
+      ],
+    },
+    negative: {
+      formula: "Subject + won't have been + V-ing",
+      howToTr: "'won't have been + V-ing' ile o tarihte o kadar uzun süredir devam etmiyor olacağını belirt.",
+      slots: [
+        { role: "anchor", labelTr: "Dönüm Noktası", token: "By six o'clock," },
+        { role: "subject", labelTr: "Özne", token: "I" },
+        { role: "aux", labelTr: "Olumsuz", token: "won't have been" },
+        { role: "verb", labelTr: "Akış Fiili (V-ing)", token: "writing" },
+        { role: "complement", labelTr: "Toplam Süre", token: "for that long" },
+      ],
+    },
+    question: {
+      formula: "Will + Subject + have been + V-ing?",
+      howToTr: "'Will' öznenin başına gelir; 'have been + V-ing' özneden sonra kesintisiz akar.",
+      slots: [
+        { role: "aux", labelTr: "Baş Yardımcı", token: "Will" },
+        { role: "subject", labelTr: "Özne", token: "you" },
+        { role: "verb", labelTr: "have been + V-ing", token: "have been writing" },
+        { role: "anchor", labelTr: "Süre + Nokta", token: "for eight hours by six?" },
+      ],
+    },
+    correctVsWrong: {
+      wrongEn: "By next June, I will working here for five years.",
+      rightEn: "By next June, I will have been working here for five years.",
+      whyTr: "Gelecekteki bir tarihte toplam süreyi biriktirirken 'will have been + V-ing' tam zinciri kurulur.",
+    },
+  },
+};
+

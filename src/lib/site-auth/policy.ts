@@ -38,6 +38,17 @@ const PUBLIC_VIEWER_PREFIXES = [
   "/vendor/pdfjs/",
   "/cad-v2/",
   "/logos/",
+  // İngilizce stüdyosunun çevrimdışı ikilileri (Piper WASM/eSpeak, ses örnekleri,
+  // sözlük JSON'u, PWA ikon/manifesti ve servis çalışanısı). Bunlar kullanıcı
+  // verisi içermez; oturum duvarına takılırsa WASM/JSON önbelleği zehirlenir ve
+  // çevrimdışı ses motoru bozulur (ADR-062 / kaynak rehber §3.1).
+  "/piper-wasm/",
+  "/voice-samples/",
+  "/data/ingilizce-lexicon.v1.json",
+  "/ingilizce/assets/",
+  "/ingilizce-pwa-icon/",
+  "/ingilizce-sw.js",
+  "/ingilizce-pwa.webmanifest",
 ];
 
 const PUBLIC_EXACT_PATHS = new Set([

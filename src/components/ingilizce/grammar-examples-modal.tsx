@@ -50,11 +50,11 @@ export function GrammarExamplesModal({
     initialTabId ?? tabs[0]?.id ?? ""
   );
 
-  const [previousContext, setPreviousContext] = useState({ open, initialTabId, tabs });
-  if (open !== previousContext.open || initialTabId !== previousContext.initialTabId || tabs !== previousContext.tabs) {
-    setPreviousContext({ open, initialTabId, tabs });
-    if (open) setActiveTabId(initialTabId ?? tabs[0]?.id ?? "");
-  }
+  useEffect(() => {
+    if (open) {
+      setActiveTabId(initialTabId ?? tabs[0]?.id ?? "");
+    }
+  }, [open, initialTabId, tabs]);
 
   useEffect(() => {
     if (!open) return;
@@ -272,4 +272,3 @@ export function GrammarExamplesModal({
     </AnimatePresence>
   );
 }
-

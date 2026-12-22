@@ -4096,3 +4096,4 @@ export function alignTurkishWordToEnglish(
   const map = buildBidirectionalSentenceAlignment(params);
   return map.turkishToEnglish.get(params.turkishWordIndex) ?? null;
 }
+

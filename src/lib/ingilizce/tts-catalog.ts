@@ -203,7 +203,6 @@ export function getPresetVoicesForEngine(
 }
 
 export function getDefaultVoiceForEngine(_engine: TtsEngineId): string {
-  void _engine;
   return "auto";
 }
 

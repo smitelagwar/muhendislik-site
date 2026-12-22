@@ -1,11 +1,12 @@
 "use client";
 
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
-import { AnimatePresence, m, type PanInfo } from "motion/react";
+import { AnimatePresence, m, useDragControls, type PanInfo } from "motion/react";
 import {
   CAROUSEL_SLIDE_TRANSITION,
   SPRING_TAB,
 } from "@/lib/ingilizce/motion-presets";
+import { shouldStartSlideDragFromTarget } from "@/lib/ingilizce/sentence-drag-arbitration";
 import {
   clampSlideIndex,
   type SentenceSlide,
@@ -90,6 +91,7 @@ export const SentenceCarousel = memo(function SentenceCarousel({
   });
   const wordLookup = useWordLookup();
   const isRangeSelecting = useIsRangeSelecting();
+  const slideDragControls = useDragControls();
 
   const total = slides.length;
   const activeIndex = clampSlideIndex(navState.index, total);
@@ -210,9 +212,21 @@ export const SentenceCarousel = memo(function SentenceCarousel({
             exit="exit"
             transition={CAROUSEL_SLIDE_TRANSITION}
             drag={total > 1 && !isRangeSelecting ? "x" : false}
+            dragControls={slideDragControls}
+            dragListener={false}
             dragConstraints={{ left: 0, right: 0 }}
             dragElastic={0.28}
             dragMomentum={false}
+            onPointerDown={(event) => {
+              if (
+                shouldStartSlideDragFromTarget(event.target, {
+                  totalSlides: total,
+                  isRangeSelecting,
+                })
+              ) {
+                slideDragControls.start(event);
+              }
+            }}
             onDragStart={handleDragStart}
             onDragEnd={handleDragEnd}
             style={{ willChange: "transform, opacity" }}
@@ -347,7 +361,10 @@ export const SentenceCarousel = memo(function SentenceCarousel({
                           {turn.speaker}:
                         </span>
                         <div className="min-w-0 flex-1">
-                          <p className="text-[14.5px] leading-relaxed text-foreground/92 sm:text-[15px]">
+                          <p
+                            data-sentence-text="true"
+                            className="cursor-text text-[14.5px] leading-relaxed text-foreground/92 sm:text-[15px]"
+                          >
                             <InteractiveSentence
                               sentence={turn.en}
                               turkishSentence={turn.tr}
@@ -362,7 +379,10 @@ export const SentenceCarousel = memo(function SentenceCarousel({
                               readingSpeedMode={speechProgress.speedMode}
                             />
                           </p>
-                          <p className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">
+                          <p
+                            data-sentence-text="true"
+                            className="mt-0.5 cursor-text text-[13px] leading-relaxed text-muted-foreground"
+                          >
                             <AlignedTurkishSentence
                               text={turn.tr}
                               scopeKey={`${activeSlide.id}-${turn.speaker}`}
@@ -407,8 +427,9 @@ export const SentenceCarousel = memo(function SentenceCarousel({
                   ) : null}
 
                   <p
+                    data-sentence-text="true"
                     className={cn(
-                      "leading-relaxed text-foreground/92",
+                      "cursor-text leading-relaxed text-foreground/92",
                       isCenteredSingle
                         ? "text-[15.5px] sm:text-[16.5px]"
                         : "text-[14.5px] sm:text-[15px]"
@@ -433,7 +454,8 @@ export const SentenceCarousel = memo(function SentenceCarousel({
                   {activeSlide.tr ? (
                     <p
                       data-testid="study-card-example-tr"
-                      className="text-[13.5px] leading-relaxed text-muted-foreground sm:text-sm"
+                      data-sentence-text="true"
+                      className="cursor-text text-[13.5px] leading-relaxed text-muted-foreground sm:text-sm"
                     >
                       <AlignedTurkishSentence
                         text={activeSlide.tr}

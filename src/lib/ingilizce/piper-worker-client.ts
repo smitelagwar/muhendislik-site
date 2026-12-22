@@ -1,23 +1,36 @@
-import type { LocalNeuralSynthesisResult } from "./local-neural-tts";
+import type {
+  LocalNeuralDownloadProgress,
+  LocalNeuralSynthesisResult,
+} from "./local-neural-tts";
+import type { SpeechDeliveryStyle } from "./speech-pronunciation";
 import type { TtsSpeechLang } from "./tts-catalog";
 
-interface SynthesisArgs {
+/**
+ * Worker'a taşınan sentez parametreleri. `delivery` ve `breathGroups`
+ * kaynak depodaki "nefesli / anlam öbekli okuma" yeteneğini worker
+ * üzerinden de eksiksiz korur.
+ */
+export interface PiperSynthesisArgs {
   text: string;
   voice: string;
   accent: TtsSpeechLang;
   rate: number;
   partOfSpeech?: string;
+  delivery: SpeechDeliveryStyle;
+  breathGroups?: readonly string[];
+  allowAutoDownload: boolean;
 }
 
 export interface PiperRequest {
   id: number;
-  args?: SynthesisArgs;
+  args?: PiperSynthesisArgs;
   warmVoice?: string;
 }
 
 export type PiperReply =
   | { id: number; result: LocalNeuralSynthesisResult | void }
-  | { id: number; error: string };
+  | { id: number; error: string }
+  | { id: number; progress: LocalNeuralDownloadProgress };
 
 let worker: Worker | undefined;
 let nextId = 0;
@@ -26,6 +39,7 @@ let warmup: Promise<unknown> | undefined;
 const pending = new Map<number, {
   resolve: (result: LocalNeuralSynthesisResult | void) => void;
   reject: (error: Error) => void;
+  onProgress?: (progress: LocalNeuralDownloadProgress) => void;
 }>();
 
 class WorkerUnavailable extends Error {}
@@ -47,6 +61,11 @@ function getWorker(): Worker {
     worker = current;
     current.addEventListener("message", ({ data }: MessageEvent<PiperReply>) => {
       if (worker !== current) return;
+      if ("progress" in data) {
+        // İndirme ilerlemesi sonucu değiştirmez; yalnızca arayüze aktarılır.
+        pending.get(data.id)?.onProgress?.(data.progress);
+        return;
+      }
       const task = pending.get(data.id);
       if (!task) return;
       pending.delete(data.id);
@@ -64,11 +83,15 @@ function getWorker(): Worker {
   }
 }
 
-async function request(args?: SynthesisArgs, warmVoice?: string): Promise<LocalNeuralSynthesisResult | void> {
+async function request(
+  args?: PiperSynthesisArgs,
+  warmVoice?: string,
+  onProgress?: (progress: LocalNeuralDownloadProgress) => void
+): Promise<LocalNeuralSynthesisResult | void> {
   const current = getWorker();
   const id = ++nextId;
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
+    pending.set(id, { resolve, reject, onProgress });
     try {
       current.postMessage({ id, args, warmVoice } satisfies PiperRequest);
     } catch {
@@ -100,16 +123,74 @@ export function discardPiperWorker(): void {
   if (worker) resetWorker(worker, new DOMException("Piper worker stopped.", "AbortError"));
 }
 
-export async function synthesizePiper(args: SynthesisArgs): Promise<LocalNeuralSynthesisResult> {
+/**
+ * Piper VITS sentezini Web Worker üzerinde çalıştırır; ana iş parçacığı
+ * (mobil 60 FPS kuralı) yalnızca mesaj gönderip sonucu bekler.
+ *
+ * Worker oluşturulamıyorsa (SSR, eski tarayıcı, worker hatası) aynı çağrı
+ * ana iş parçacığında `local-neural-tts` üzerinden çalışır.
+ */
+export async function synthesizeWithLocalNeuralInWorker(
+  text: string,
+  voicePreference: string,
+  lang: TtsSpeechLang,
+  onProgress?: (progress: LocalNeuralDownloadProgress) => void,
+  allowAutoDownload = true,
+  requestedRate = 1,
+  partOfSpeech?: string,
+  delivery: SpeechDeliveryStyle = "natural",
+  breathGroups?: readonly string[]
+): Promise<LocalNeuralSynthesisResult> {
+  const args: PiperSynthesisArgs = {
+    text,
+    voice: voicePreference,
+    accent: lang,
+    rate: requestedRate,
+    partOfSpeech,
+    delivery,
+    breathGroups,
+    allowAutoDownload,
+  };
   try {
-    const result = await request(args);
+    const result = await request(args, undefined, onProgress);
     if (!result) throw new Error("Piper returned no audio.");
     return result;
   } catch (error) {
     if (!(error instanceof WorkerUnavailable)) throw error;
-    // The current worker was already terminated. Avoid a second model cache.
+    // Worker yok: ikinci bir model önbelleği açmamak için doğrudan ana
+    // iş parçacığında sentezlenir.
     disabled = true;
     const { synthesizeWithLocalNeural } = await import("./local-neural-tts");
-    return synthesizeWithLocalNeural(args.text, args.voice, args.accent, undefined, false, args.rate, args.partOfSpeech);
+    return synthesizeWithLocalNeural(
+      text,
+      voicePreference,
+      lang,
+      onProgress,
+      allowAutoDownload,
+      requestedRate,
+      partOfSpeech,
+      delivery,
+      breathGroups
+    );
   }
+}
+
+/**
+ * Parametre nesnesiyle çalışan geriye uyumlu sarmalayıcı.
+ */
+export async function synthesizePiper(
+  args: PiperSynthesisArgs,
+  onProgress?: (progress: LocalNeuralDownloadProgress) => void
+): Promise<LocalNeuralSynthesisResult> {
+  return synthesizeWithLocalNeuralInWorker(
+    args.text,
+    args.voice,
+    args.accent,
+    onProgress,
+    args.allowAutoDownload,
+    args.rate,
+    args.partOfSpeech,
+    args.delivery,
+    args.breathGroups
+  );
 }

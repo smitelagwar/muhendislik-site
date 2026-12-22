@@ -38,15 +38,13 @@ export function usePWAInstall() {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    const timer = window.setTimeout(() => {
-      const isStandalone =
-        window.matchMedia("(display-mode: standalone)").matches ||
-        (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-      setIsInstalled(isStandalone);
+    const isStandalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+    setIsInstalled(isStandalone);
 
-      const ua = window.navigator.userAgent.toLowerCase();
-      setIsIOS(/iphone|ipad|ipod/.test(ua));
-    }, 0);
+    const ua = window.navigator.userAgent.toLowerCase();
+    setIsIOS(/iphone|ipad|ipod/.test(ua));
 
     const handleBeforeInstallPrompt = (event: Event) => {
       event.preventDefault();
@@ -62,7 +60,6 @@ export function usePWAInstall() {
     window.addEventListener("appinstalled", handleAppInstalled);
 
     return () => {
-      window.clearTimeout(timer);
       window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
       window.removeEventListener("appinstalled", handleAppInstalled);
     };

@@ -15,6 +15,7 @@ import {
 import {
   DECK_IDS,
   normalizeMasteryStatus,
+  type CustomWeakWord,
   type DeckCursorMap,
   type DeckId,
   type EnglishSettings,
@@ -76,9 +77,48 @@ export function createDefaultDeckCursors(): DeckCursorMap {
 interface PersistedSnapshot {
   savedAt: number;
   progress: Record<string, ProgressRecord>;
+  customWeakWords?: Record<string, CustomWeakWord>;
   settings: EnglishSettings;
   deckCursor?: Partial<DeckCursorMap>;
   lastActiveDeck?: DeckId | null;
+}
+
+export function normalizeCustomWeakWords(
+  raw: unknown
+): Record<string, CustomWeakWord> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+  const out: Record<string, CustomWeakWord> = {};
+  for (const [key, entry] of Object.entries(raw as Record<string, unknown>)) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const rec = entry as Record<string, unknown>;
+    const id = typeof rec.id === "string" && rec.id.trim() ? rec.id.trim() : key;
+    const w = typeof rec.w === "string" ? rec.w.trim() : "";
+    const tr = typeof rec.tr === "string" ? rec.tr.trim() : "";
+    if (!id || !w || !tr) continue;
+    const addedAt =
+      typeof rec.addedAt === "number" && Number.isFinite(rec.addedAt)
+        ? rec.addedAt
+        : 0;
+    out[id] = {
+      id,
+      w,
+      tr,
+      ...(typeof rec.p === "string" && rec.p.trim() ? { p: rec.p.trim() } : {}),
+      ...(typeof rec.ex === "string" && rec.ex.trim()
+        ? { ex: rec.ex.trim() }
+        : {}),
+      ...(typeof rec.ext === "string" && rec.ext.trim()
+        ? { ext: rec.ext.trim() }
+        : {}),
+      ...(typeof rec.sourceWord === "string" && rec.sourceWord.trim()
+        ? { sourceWord: rec.sourceWord.trim() }
+        : {}),
+      addedAt,
+    };
+  }
+  return out;
 }
 
 /**
@@ -423,6 +463,7 @@ export function applyUndoMutation(
 export interface UseEnglishStoreResult {
   hydrated: boolean;
   progress: Record<string, ProgressRecord>;
+  customWeakWords: Record<string, CustomWeakWord>;
   settings: EnglishSettings;
   deckCursor: DeckCursorMap;
   lastActiveDeck: DeckId | null;
@@ -433,6 +474,12 @@ export interface UseEnglishStoreResult {
     cursorAdvance?: CursorAdvanceOptions,
     options?: { recordUndo?: boolean }
   ) => void;
+  addWeakWordFromLookup: (
+    entry:
+      | { kind: "lexicon"; id: string }
+      | { kind: "custom"; customWord: CustomWeakWord }
+  ) => void;
+  removeWeakWordFromLookup: (id: string) => void;
   setDeckCursor: (deckId: DeckId, cursor: number) => void;
   setLastActiveDeck: (deckId: DeckId | null) => void;
   undo: () => UndoEntry | undefined;
@@ -448,6 +495,9 @@ export interface UseEnglishStoreResult {
 export function useEnglishStore(): UseEnglishStoreResult {
   const [hydrated, setHydrated] = useState(false);
   const [progress, setProgress] = useState<Record<string, ProgressRecord>>({});
+  const [customWeakWords, setCustomWeakWords] = useState<
+    Record<string, CustomWeakWord>
+  >({});
   const [settings, setSettings] = useState<EnglishSettings>(() => ({
     ...DEFAULT_ENGLISH_SETTINGS,
   }));
@@ -459,11 +509,13 @@ export function useEnglishStore(): UseEnglishStoreResult {
 
   const stateRef = useRef<{
     progress: Record<string, ProgressRecord>;
+    customWeakWords: Record<string, CustomWeakWord>;
     settings: EnglishSettings;
     deckCursor: DeckCursorMap;
     lastActiveDeck: DeckId | null;
   }>({
     progress: {},
+    customWeakWords: {},
     settings: { ...DEFAULT_ENGLISH_SETTINGS },
     deckCursor: createDefaultDeckCursors(),
     lastActiveDeck: null,
@@ -499,6 +551,7 @@ export function useEnglishStore(): UseEnglishStoreResult {
     const snapshot: PersistedSnapshot = {
       savedAt: Date.now(),
       progress: stateRef.current.progress,
+      customWeakWords: stateRef.current.customWeakWords,
       settings: stateRef.current.settings,
       deckCursor: stateRef.current.deckCursor,
       lastActiveDeck: stateRef.current.lastActiveDeck,
@@ -543,6 +596,9 @@ export function useEnglishStore(): UseEnglishStoreResult {
       if (cancelled) return;
       if (snap) {
         const nextProgress = migrateProgressMap(snap.progress);
+        const nextCustomWeakWords = normalizeCustomWeakWords(
+          snap.customWeakWords
+        );
         const nextSettings = normalizeSettings(snap.settings);
         const nextCursors = normalizeDeckCursors(snap.deckCursor);
         const nextLastActiveDeck = isValidDeckId(snap.lastActiveDeck)
@@ -555,11 +611,13 @@ export function useEnglishStore(): UseEnglishStoreResult {
         });
         stateRef.current = {
           progress: nextProgress,
+          customWeakWords: nextCustomWeakWords,
           settings: nextSettings,
           deckCursor: nextCursors,
           lastActiveDeck: nextLastActiveDeck,
         };
         setProgress(nextProgress);
+        setCustomWeakWords(nextCustomWeakWords);
         setSettings(nextSettings);
         setDeckCursorState(nextCursors);
         setLastActiveDeckState(nextLastActiveDeck);
@@ -752,13 +810,75 @@ export function useEnglishStore(): UseEnglishStoreResult {
     [flushPersist]
   );
 
+  const addWeakWordFromLookup = useCallback(
+    (
+      entry:
+        | { kind: "lexicon"; id: string }
+        | { kind: "custom"; customWord: CustomWeakWord }
+    ) => {
+      const now = Date.now();
+      const targetId = entry.kind === "lexicon" ? entry.id : entry.customWord.id;
+      const prevRec = stateRef.current.progress[targetId];
+      const nextProgress: Record<string, ProgressRecord> = {
+        ...stateRef.current.progress,
+        [targetId]: {
+          id: targetId,
+          status: "bilmiyorum",
+          updatedAt: now,
+          ...(prevRec?.note !== undefined ? { note: prevRec.note } : {}),
+        },
+      };
+      stateRef.current.progress = nextProgress;
+      setProgress(nextProgress);
+
+      if (entry.kind === "custom") {
+        const existing = stateRef.current.customWeakWords[targetId];
+        const nextCustom: Record<string, CustomWeakWord> = {
+          ...stateRef.current.customWeakWords,
+          [targetId]: {
+            ...entry.customWord,
+            addedAt: existing?.addedAt ?? now,
+          },
+        };
+        stateRef.current.customWeakWords = nextCustom;
+        setCustomWeakWords(nextCustom);
+      }
+
+      schedulePersist();
+    },
+    [schedulePersist]
+  );
+
+  const removeWeakWordFromLookup = useCallback(
+    (id: string) => {
+      const nextProgress = { ...stateRef.current.progress };
+      if (nextProgress[id]?.status === "bilmiyorum") {
+        delete nextProgress[id];
+        stateRef.current.progress = nextProgress;
+        setProgress(nextProgress);
+      }
+
+      if (id in stateRef.current.customWeakWords) {
+        const nextCustom = { ...stateRef.current.customWeakWords };
+        delete nextCustom[id];
+        stateRef.current.customWeakWords = nextCustom;
+        setCustomWeakWords(nextCustom);
+      }
+
+      schedulePersist();
+    },
+    [schedulePersist]
+  );
+
   const resetAllProgress = useCallback(() => {
     const emptyCursors = createDefaultDeckCursors();
     stateRef.current.progress = {};
+    stateRef.current.customWeakWords = {};
     stateRef.current.deckCursor = emptyCursors;
     stateRef.current.lastActiveDeck = null;
     undoRef.current = [];
     setProgress({});
+    setCustomWeakWords({});
     setDeckCursorState(emptyCursors);
     setLastActiveDeckState(null);
     setUndoStack([]);
@@ -769,11 +889,14 @@ export function useEnglishStore(): UseEnglishStoreResult {
     () => ({
       hydrated,
       progress,
+      customWeakWords,
       settings,
       deckCursor,
       lastActiveDeck,
       undoStack,
       setStatus,
+      addWeakWordFromLookup,
+      removeWeakWordFromLookup,
       setDeckCursor,
       setLastActiveDeck,
       undo,
@@ -784,11 +907,14 @@ export function useEnglishStore(): UseEnglishStoreResult {
     [
       hydrated,
       progress,
+      customWeakWords,
       settings,
       deckCursor,
       lastActiveDeck,
       undoStack,
       setStatus,
+      addWeakWordFromLookup,
+      removeWeakWordFromLookup,
       setDeckCursor,
       setLastActiveDeck,
       undo,

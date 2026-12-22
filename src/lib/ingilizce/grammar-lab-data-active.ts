@@ -1,3 +1,7 @@
+import {
+  EXTRA_PRODUCTION_ITEMS,
+  EXTRA_TRANSFORMATION_CHAINS,
+} from "./grammar-lab-expansions-methods";
 import type {
   ProductionItem,
   SrsVariantQuestion,
@@ -779,6 +783,7 @@ export const TRANSFORMATION_CHAINS: readonly TransformationChain[] = [
       },
     ],
   },
+  ...EXTRA_TRANSFORMATION_CHAINS,
 ];
 
 /**
@@ -832,12 +837,12 @@ export const PRODUCTION_ITEMS: readonly ProductionItem[] = [
     register: "Günlük",
     intentTr: "Köşede sakin bir kitap kafe var.",
     structureHintTr: "Varlık bildirme: “There is” + “a” + sıfat + isim.",
-    correctChunks: ["There is", "a quiet", "bookshop cafe", "on the corner."],
+    correctChunks: ["There is", "a quiet", "bookstore cafe", "on the corner."],
     trapChunks: ["It has", "Have"],
-    canonicalAnswer: "There is a quiet bookshop cafe on the corner.",
+    canonicalAnswer: "There is a quiet bookstore cafe on the corner.",
     acceptedAnswers: [
-      "There is a quiet bookshop cafe on the corner.",
-      "There's a quiet bookshop cafe on the corner.",
+      "There is a quiet bookstore cafe on the corner.",
+      "There's a quiet bookstore cafe on the corner.",
     ],
     whyTr: "Türkçedeki “... var” anlamı “have” ile değil, “There is / There are” ile kurulur.",
   },
@@ -926,7 +931,6 @@ export const PRODUCTION_ITEMS: readonly ProductionItem[] = [
     canonicalAnswer: "Traveling by train is much more relaxing than driving a car.",
     acceptedAnswers: [
       "Traveling by train is much more relaxing than driving a car.",
-      "Travelling by train is much more relaxing than driving a car.",
     ],
     whyTr: "Eylem özne olunca V-ing (“Traveling”) alır; rahatlık hissi üreten şey için “relaxing” kullanılır.",
   },
@@ -1131,7 +1135,6 @@ export const PRODUCTION_ITEMS: readonly ProductionItem[] = [
     canonicalAnswer: "The ancient harbor is thought to have been damaged in a major earthquake.",
     acceptedAnswers: [
       "The ancient harbor is thought to have been damaged in a major earthquake.",
-      "The ancient harbour is thought to have been damaged in a major earthquake.",
     ],
     whyTr: "Hasar geçmişte ve edilgen olarak yaşandığı için “to have been + V3” kullanılır.",
   },
@@ -1192,17 +1195,17 @@ export const PRODUCTION_ITEMS: readonly ProductionItem[] = [
     category: "article",
     unitId: "c2-03",
     register: "Akademik",
-    intentTr: "Yaralı yolcu hemen hastaneye (tedavi amaçlı) kaldırıldı.",
-    structureHintTr: "Kurumun asli amacı için artikelsiz kullanım: taken to hospital.",
-    correctChunks: ["The injured passenger", "was taken", "to hospital", "immediately."],
-    trapChunks: ["to a hospital", "taking"],
-    canonicalAnswer: "The injured passenger was taken to hospital immediately.",
+    intentTr: "Eski yönetici dolandırıcılık nedeniyle hapse (mahkûm olarak) gönderildi.",
+    structureHintTr: "Kurumun asli amacı için artikelsiz kullanım: sent to prison.",
+    correctChunks: ["The former director", "was sent", "to prison", "for fraud."],
+    trapChunks: ["to a prison", "sending"],
+    canonicalAnswer: "The former director was sent to prison for fraud.",
     acceptedAnswers: [
-      "The injured passenger was taken to hospital immediately.",
-      "The injured passenger was immediately taken to hospital.",
+      "The former director was sent to prison for fraud.",
     ],
-    whyTr: "İngiliz İngilizcesi ve akademik standartta tedavi amaçlı gidişte artikelsiz “to hospital” (ziyaretçi olsaydı “to the hospital”) asli amacı vurgular.",
+    whyTr: "Amerikan İngilizcesinde “prison / school / college / bed” gibi kurumlarda asli amaç (mahkûm, öğrenci vb.) vurgulanırken artikelsiz “to prison” kullanılır; ziyaretçi olsaydı “to the prison” denirdi.",
   },
+  ...EXTRA_PRODUCTION_ITEMS,
 ];
 
 /**
@@ -1570,10 +1573,10 @@ export const SRS_VARIANT_BANK: readonly SrsVariantQuestion[] = [
     unitId: "b1-05",
     ruleTitleTr: "suggest + V-ing / that (kişi + to V1 yok)",
     promptTr: "“suggest” fiilini doğal İngilizceyle tamamla:",
-    sentence: "The guide suggested ___ the museum early to avoid queues.",
+    sentence: "The guide suggested ___ the museum early to avoid long lines.",
     options: ["us to visit", "visiting", "to visiting"],
     correctIndex: 1,
-    fullSentence: "The guide suggested visiting the museum early to avoid queues.",
+    fullSentence: "The guide suggested visiting the museum early to avoid long lines.",
     explanationTr: "“suggest” asla “suggest someone to do” olmaz; “suggest + V-ing” veya “suggest that we visit” doğrudur.",
   },
   {

@@ -168,10 +168,10 @@ export const GRAMMAR_UNITS_B1: readonly GrammarUnit[] = [
         id: "b1-01-ex3",
         type: "contrast",
         situationTr:
-          "Patronun masasında değil; toplantı için Londra'ya gitti ve hâlâ orada.",
+          "Patronun masasında değil; toplantı için Boston'a gitti ve hâlâ orada.",
         options: [
-          "She has been to London for a conference.",
-          "She has gone to London for a conference.",
+          "She has been to Boston for a conference.",
+          "She has gone to Boston for a conference.",
         ],
         answerIndex: 1,
         explanation:
@@ -289,7 +289,7 @@ export const GRAMMAR_UNITS_B1: readonly GrammarUnit[] = [
         context: "How long",
       },
       {
-        en: "She's been trying to reach customer support for forty minutes.",
+        en: "She has been trying to reach customer support for forty minutes.",
         tr: "Kırk dakikadır müşteri hizmetlerine ulaşmaya çalışıyor.",
         highlight: "has been trying",
         context: "Süreç vurgusu",
@@ -1075,11 +1075,11 @@ export const GRAMMAR_UNITS_B1: readonly GrammarUnit[] = [
         id: "b1-05-ex4",
         type: "order",
         promptTr: "“Sana bahsettiğim kitapçı köşenin hemen arkasında.” cümlesini kur.",
-        chunks: ["The bookshop", "that I told you about", "is just", "around the corner."],
+        chunks: ["The bookstore", "that I told you about", "is just", "around the corner."],
         correctSentence:
-          "The bookshop that I told you about is just around the corner.",
+          "The bookstore that I told you about is just around the corner.",
         explanation:
-          "İngilizcede niteleyici öbek (“that I told you about”) ismin (“The bookshop”) hemen arkasına gelir.",
+          "İngilizcede niteleyici öbek (“that I told you about”) ismin (“The bookstore”) hemen arkasına gelir.",
       },
       {
         id: "b1-05-ex5",

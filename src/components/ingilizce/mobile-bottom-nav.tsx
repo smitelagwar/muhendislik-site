@@ -1,19 +1,14 @@
 "use client";
 
 import { memo } from "react";
-import { AnimatePresence, m } from "motion/react";
 import {
   BookOpen,
   GraduationCap,
   Headphones,
-  Layers,
+  LayoutGrid,
   SlidersHorizontal,
 } from "lucide-react";
-import {
-  EASE_OUT_EXPO,
-  SPRING_BUTTON,
-  SPRING_TAB,
-} from "@/lib/ingilizce/motion-presets";
+import { getMobileBottomTabIndex } from "@/lib/ingilizce/navigation-motion";
 import type { MobileBottomTabId } from "@/lib/ingilizce/resume-deck";
 import { cn } from "@/lib/utils";
 
@@ -26,9 +21,9 @@ export interface MobileBottomNavProps {
 const TABS: readonly {
   id: MobileBottomTabId;
   label: string;
-  Icon: typeof Layers;
+  Icon: typeof LayoutGrid;
 }[] = [
-  { id: "cards", label: "Kartlar", Icon: Layers },
+  { id: "cards", label: "Anasayfa", Icon: LayoutGrid },
   { id: "grammar", label: "Gramer", Icon: GraduationCap },
   { id: "audio-quiz", label: "Duy ve Seç", Icon: Headphones },
   { id: "list", label: "Sözlük", Icon: BookOpen },
@@ -40,65 +35,72 @@ export const MobileBottomNav = memo(function MobileBottomNav({
   activeTab,
   onSelectTab,
 }: MobileBottomNavProps) {
+  const activeIndex = getMobileBottomTabIndex(activeTab);
+
   return (
-    <AnimatePresence initial={false}>
-      {visible ? (
-        <m.nav
-          key="mobile-bottom-nav"
-          aria-label="Ana gezinme"
-          data-testid="mobile-bottom-nav"
-          initial={{ y: 20, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          exit={{ y: 20, opacity: 0 }}
-          transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
-          className="mobile-tab-bar pb-safe fixed inset-x-0 bottom-0 z-40 lg:hidden"
+    <nav
+      aria-label="Ana gezinme"
+      aria-hidden={!visible || undefined}
+      data-testid="mobile-bottom-nav"
+      data-visible={visible ? "true" : "false"}
+      className={cn(
+        "mobile-tab-bar pb-safe fixed inset-x-0 bottom-0 z-40 transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] lg:hidden",
+        visible
+          ? "translate-y-0 opacity-100 pointer-events-auto"
+          : "translate-y-full opacity-0 pointer-events-none"
+      )}
+    >
+      <div className="relative mx-auto grid h-[58px] max-w-[560px] grid-cols-5 items-stretch px-1.5">
+        {/* Pure GPU-composited sliding active indicator (zero FLIP layout measurement) */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 right-1.5 left-1.5 h-[2px] overflow-hidden"
         >
-          <div className="mx-auto grid h-[58px] max-w-[560px] grid-cols-5 items-stretch px-1.5">
-            {TABS.map(({ id, label, Icon }) => {
-              const active = activeTab === id;
-              return (
-                <m.button
-                  key={id}
-                  type="button"
-                  whileTap={{ scale: 0.94 }}
-                  transition={SPRING_BUTTON}
-                  data-testid={`mobile-tab-${id}`}
-                  aria-current={active ? "page" : undefined}
-                  aria-label={label}
-                  onClick={() => onSelectTab(id)}
-                  className={cn(
-                    "relative flex min-h-[48px] flex-col items-center justify-center gap-1 px-1 transition-colors touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                    active
-                      ? "text-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  {active ? (
-                    <m.span
-                      layoutId="mobile-bottom-nav-indicator"
-                      transition={SPRING_TAB}
-                      className="absolute top-0 left-1/2 h-[2px] w-8 -translate-x-1/2 rounded-full bg-foreground"
-                    />
-                  ) : null}
-                  <Icon
-                    className="h-[19px] w-[19px]"
-                    strokeWidth={active ? 2.2 : 1.75}
-                    aria-hidden="true"
-                  />
-                  <span
-                    className={cn(
-                      "text-[10.5px] leading-none tracking-tight whitespace-nowrap",
-                      active ? "font-semibold" : "font-medium"
-                    )}
-                  >
-                    {label}
-                  </span>
-                </m.button>
-              );
-            })}
-          </div>
-        </m.nav>
-      ) : null}
-    </AnimatePresence>
+          <span
+            style={{
+              transform: `translate3d(${activeIndex * 100}%, 0, 0)`,
+            }}
+            className="flex h-full w-1/5 justify-center transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          >
+            <span className="h-full w-8 rounded-full bg-foreground" />
+          </span>
+        </span>
+
+        {TABS.map(({ id, label, Icon }) => {
+          const active = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              tabIndex={visible ? 0 : -1}
+              data-testid={`mobile-tab-${id}`}
+              aria-current={active ? "page" : undefined}
+              aria-label={label}
+              onClick={() => onSelectTab(id)}
+              className={cn(
+                "relative flex min-h-[48px] flex-col items-center justify-center gap-1 px-1 transition-[transform,color] duration-150 ease-out active:scale-[0.94] touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                active
+                  ? "text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <Icon
+                className="h-[19px] w-[19px]"
+                strokeWidth={active ? 2.2 : 1.75}
+                aria-hidden="true"
+              />
+              <span
+                className={cn(
+                  "text-[10.5px] leading-none tracking-tight whitespace-nowrap",
+                  active ? "font-semibold" : "font-medium"
+                )}
+              >
+                {label}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </nav>
   );
 });

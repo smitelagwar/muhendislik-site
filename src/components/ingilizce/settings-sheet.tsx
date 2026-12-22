@@ -1,13 +1,18 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AnimatePresence,
-  m,
-  useDragControls,
-  useReducedMotion,
-  type PanInfo,
-} from "motion/react";
+  memo,
+  startTransition,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import { createPortal } from "react-dom";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import {
   ChevronDown,
   ChevronLeft,
@@ -70,7 +75,6 @@ import {
   shouldDismissSheetDrag,
   SPRING_BUTTON,
   SPRING_SETTINGS_DRILL,
-  SPRING_SHEET,
   SPRING_TAB,
 } from "@/lib/ingilizce/motion-presets";
 import { useOnlineStatus } from "@/lib/ingilizce/pwa";
@@ -237,17 +241,184 @@ const CATEGORY_VISUALS: Record<
   },
 };
 
-export function SettingsSheet(props: SettingsSheetProps) {
-  return (
-    <AnimatePresence>
-      {props.open ? (
-        <SettingsSheetContent key="settings-sheet-open" {...props} />
-      ) : null}
-    </AnimatePresence>
-  );
+interface SettingsSheetContentProps extends Omit<SettingsSheetProps, "open"> {
+  activatedNonce: number;
+  resetNonce: number;
+  isOpenRef: { current: boolean };
+  escapeHandlerRef: { current: (() => void) | null };
+  onGrabPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
 }
 
-function SettingsSheetContent({
+export const SettingsSheet = memo(function SettingsSheet({
+  open,
+  onClose,
+  ...rest
+}: SettingsSheetProps) {
+  const prefersReducedMotion = useReducedMotion();
+  const [renderedOpen, setRenderedOpen] = useState(open);
+  const [entered, setEntered] = useState(false);
+  const [activatedNonce, setActivatedNonce] = useState(0);
+  const [resetNonce, setResetNonce] = useState(0);
+  const isOpenRef = useRef(open);
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const escapeHandlerRef = useRef<(() => void) | null>(null);
+  const onCloseRef = useRef(onClose);
+
+  useLayoutEffect(() => {
+    isOpenRef.current = open;
+    onCloseRef.current = onClose;
+  }, [open, onClose]);
+
+  // Sync keep-alive visibility, smooth first-mount glide, deferred post-glide refresh, and quiet post-close reset
+  useEffect(() => {
+    if (open) {
+      const raf = window.requestAnimationFrame(() => {
+        setRenderedOpen(true);
+        setEntered(true);
+      });
+      const refreshTimer = window.setTimeout(() => {
+        startTransition(() => setActivatedNonce((n) => n + 1));
+      }, 230);
+      return () => {
+        window.cancelAnimationFrame(raf);
+        window.clearTimeout(refreshTimer);
+      };
+    }
+    const closeTimer = window.setTimeout(() => {
+      setEntered(false);
+      setRenderedOpen(false);
+      startTransition(() => setResetNonce((n) => n + 1));
+    }, 210);
+    return () => window.clearTimeout(closeTimer);
+  }, [open]);
+
+  // Keep `inert` synced when closed so hidden keep-alive sheet never traps focus
+  useEffect(() => {
+    const el = backdropRef.current as (HTMLDivElement & { inert?: boolean }) | null;
+    if (!el) return;
+    el.inert = !open;
+  }, [open]);
+
+  // Escape key handled at shell level so body never re-renders on open/close
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      if (escapeHandlerRef.current) {
+        escapeHandlerRef.current();
+      } else {
+        stopSpeech();
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
+  // Zero-React-render native pointer drag-to-dismiss on mobile grab handle & header
+  const handleGrabPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (!isOpenRef.current) return;
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      const sheetEl = sheetRef.current;
+      if (!sheetEl) return;
+
+      const startY = event.clientY;
+      let lastY = startY;
+      let lastTime = performance.now();
+      let velocityY = 0;
+      let dragging = false;
+
+      const onMove = (e: PointerEvent) => {
+        const dy = Math.max(0, e.clientY - startY);
+        if (!dragging && dy < 6) return;
+        dragging = true;
+        const now = performance.now();
+        const dt = Math.max(1, now - lastTime);
+        velocityY = ((e.clientY - lastY) / dt) * 1000;
+        lastY = e.clientY;
+        lastTime = now;
+        sheetEl.style.transition = "none";
+        sheetEl.style.transform = `translate3d(0, ${dy}px, 0)`;
+      };
+
+      const finish = (e: PointerEvent) => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", finish);
+        window.removeEventListener("pointercancel", finish);
+        if (!dragging) return;
+        const dy = Math.max(0, e.clientY - startY);
+        sheetEl.style.transition = "";
+        sheetEl.style.transform = "";
+        if (shouldDismissSheetDrag(dy, velocityY)) {
+          stopSpeech();
+          onCloseRef.current();
+        }
+      };
+
+      window.addEventListener("pointermove", onMove, { passive: true });
+      window.addEventListener("pointerup", finish);
+      window.addEventListener("pointercancel", finish);
+    },
+    []
+  );
+
+  const isVisible = open || renderedOpen;
+  const isShowing = open && entered;
+
+  return (
+    <div
+      ref={backdropRef}
+      aria-hidden={!open || undefined}
+      style={{
+        visibility: isVisible ? "visible" : "hidden",
+        pointerEvents: open ? "auto" : "none",
+        contain: !isVisible ? "strict" : undefined,
+      }}
+      className={cn(
+        "fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-0 transition-opacity duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] sm:items-center sm:p-4 md:bg-black/50 md:backdrop-blur-[4px]",
+        isShowing ? "opacity-100" : "opacity-0"
+      )}
+      role="dialog"
+      aria-modal={open ? "true" : undefined}
+      aria-labelledby="settings-sheet-title"
+      onClick={() => {
+        if (!open) return;
+        stopSpeech();
+        onClose();
+      }}
+    >
+      <div
+        ref={sheetRef}
+        data-testid={open ? "settings-sheet" : undefined}
+        className={cn(
+          "glass-sheet flex max-h-[88dvh] w-full max-w-[540px] flex-col overflow-hidden rounded-t-3xl transition-[transform,opacity] ease-[cubic-bezier(0.22,1,0.36,1)] sm:max-h-[84dvh] sm:rounded-3xl",
+          prefersReducedMotion ? "duration-100" : "duration-200",
+          isShowing
+            ? "translate-y-0 opacity-100"
+            : prefersReducedMotion
+              ? "translate-y-0 opacity-0"
+              : "translate-y-7 opacity-0"
+        )}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <SettingsSheetContent
+          {...rest}
+          onClose={onClose}
+          activatedNonce={activatedNonce}
+          resetNonce={resetNonce}
+          isOpenRef={isOpenRef}
+          escapeHandlerRef={escapeHandlerRef}
+          onGrabPointerDown={handleGrabPointerDown}
+        />
+      </div>
+    </div>
+  );
+});
+
+const SettingsSheetContent = memo(function SettingsSheetContent({
   onClose,
   bundle,
   progress,
@@ -263,7 +434,12 @@ function SettingsSheetContent({
   onResetGrammar,
   onResetAudioQuiz,
   onResetAll,
-}: SettingsSheetProps) {
+  activatedNonce,
+  resetNonce,
+  isOpenRef,
+  escapeHandlerRef,
+  onGrabPointerDown,
+}: SettingsSheetContentProps) {
   const prefersReducedMotion = useReducedMotion();
   const [nav, setNav] = useState<SettingsNavState>(() =>
     createInitialSettingsNav()
@@ -283,9 +459,8 @@ function SettingsSheetContent({
   const [browserPreviewState, setBrowserPreviewState] = useState<
     "idle" | "loading" | "playing"
   >("idle");
-  const [browserVoices, setBrowserVoices] = useState<BrowserVoiceInfo[]>(() =>
-    listBrowserEnglishVoices(settings.accent)
-  );
+  // Lazy-loaded when entering Audio subpage so opening Settings never stalls on speechSynthesis.getVoices()
+  const [browserVoices, setBrowserVoices] = useState<BrowserVoiceInfo[]>([]);
   const [storedLocalVoices, setStoredLocalVoices] = useState<string[]>([]);
   const [voiceManagerTab, setVoiceManagerTab] = useState<VoiceManagerTab>("en");
   const [audioCacheStats, setAudioCacheStats] = useState<CachedAudioStats>({
@@ -300,12 +475,25 @@ function SettingsSheetContent({
   const mountedRef = useRef(true);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const voiceManagerAnchorRef = useRef<HTMLDivElement | null>(null);
-  const dragControls = useDragControls();
 
   const currentRoute = getCurrentSettingsRoute(nav);
   const canGoBack = canGoBackSettings(nav);
   const routeTitle = getSettingsRouteTitle(currentRoute);
   const backLabel = getSettingsBackLabel(nav);
+
+  // Reset drill-down route & search quietly AFTER the close glide completes
+  useEffect(() => {
+    if (resetNonce === 0) return;
+    const timer = window.setTimeout(() => {
+      setNav(createInitialSettingsNav());
+      setSearchQuery("");
+      setConfirmResetTarget(null);
+      setVoicePickerOpen(false);
+      setSectionPickerOpen(false);
+      setBrowserPreviewState("idle");
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [resetNonce]);
 
   const navigateToCategory = useCallback(
     (category: SettingsCategoryId, options?: { voiceTab?: VoiceManagerTab }) => {
@@ -324,15 +512,6 @@ function SettingsSheetContent({
     setNav((prev) => popSettingsCategory(prev));
   }, []);
 
-  // Portal adaptörü: kategori değişince (veri ekranı dışındakilerde) sıfır onayı temizlenir.
-  const [previousSettingsRoute, setPreviousSettingsRoute] = useState(currentRoute);
-  if (previousSettingsRoute !== currentRoute) {
-    setPreviousSettingsRoute(currentRoute);
-    if (currentRoute !== "data") {
-      setConfirmResetTarget(null);
-    }
-  }
-
   // Reset scroll to top cleanly when switching between root and subcategories
   useEffect(() => {
     if (scrollRef.current) {
@@ -341,98 +520,65 @@ function SettingsSheetContent({
   }, [currentRoute]);
 
   useEffect(() => {
-    const refresh = () => setAudioQuizStats(loadAudioQuizStats());
-    const timer = window.setTimeout(refresh, 0);
-    const unsubscribe = subscribeAudioQuizStats(refresh);
-    return () => {
-      window.clearTimeout(timer);
-      unsubscribe();
-    };
-  }, []);
+    if (activatedNonce === 0) return;
+    const timer = window.setTimeout(() => {
+      if (isOpenRef.current) {
+        setAudioQuizStats(loadAudioQuizStats());
+        setInteractiveLabsSnap(loadInteractiveLabsProgress());
+        setListeningSnap(loadListeningProgress());
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [activatedNonce, isOpenRef]);
 
   useEffect(() => {
-    const refreshLabs = () =>
-      setInteractiveLabsSnap(loadInteractiveLabsProgress());
-    const timer = window.setTimeout(refreshLabs, 0);
-    const unsubscribe = subscribeInteractiveLabsProgress(refreshLabs);
+    const unsubQuiz = subscribeAudioQuizStats(() => {
+      if (isOpenRef.current) setAudioQuizStats(loadAudioQuizStats());
+    });
+    const unsubLabs = subscribeInteractiveLabsProgress(() => {
+      if (isOpenRef.current) setInteractiveLabsSnap(loadInteractiveLabsProgress());
+    });
+    const unsubListen = subscribeListeningComprehensionProgress(() => {
+      if (isOpenRef.current) setListeningSnap(loadListeningProgress());
+    });
     return () => {
-      window.clearTimeout(timer);
-      unsubscribe();
+      unsubQuiz();
+      unsubLabs();
+      unsubListen();
     };
-  }, []);
-
-  useEffect(() => {
-    const refreshListening = () => setListeningSnap(loadListeningProgress());
-    const timer = window.setTimeout(refreshListening, 0);
-    const unsubscribe =
-      subscribeListeningComprehensionProgress(refreshListening);
-    return () => {
-      window.clearTimeout(timer);
-      unsubscribe();
-    };
-  }, []);
-
-  // Drag-to-dismiss on mobile sheet handle
-  const handleDragEnd = (
-    _event: MouseEvent | TouchEvent | PointerEvent,
-    info: PanInfo
-  ) => {
-    if (shouldDismissSheetDrag(info.offset.y, info.velocity.y)) {
-      stopSpeech();
-      onClose();
-    }
-  };
+  }, [isOpenRef]);
 
   useEffect(() => {
     mountedRef.current = true;
-    const refresh = window.setTimeout(() => {
-      setBrowserVoices(listBrowserEnglishVoices(settings.accent));
-    }, 0);
-    const unsubscribe = subscribeSpeechVoices(() => {
-      if (mountedRef.current) {
-        setBrowserVoices(listBrowserEnglishVoices(settings.accent));
-      }
-    });
     return () => {
       mountedRef.current = false;
-      window.clearTimeout(refresh);
-      unsubscribe();
       stopSpeech();
     };
-  }, [settings.accent]);
+  }, []);
 
-  // Refresh offline storage & cache metrics
+  // Defer offline storage, OPFS neural voice list, and cache stats until AFTER the 200ms open glide settles
   useEffect(() => {
+    if (activatedNonce === 0 && !isOpenRef.current) return;
     let active = true;
-    void Promise.all([getCachedAudioStats(), isLexiconCachedOffline()]).then(
-      ([stats, cached]) => {
+    const refreshStorage = () => {
+      void Promise.all([
+        getCachedAudioStats().catch(() => ({ count: 0, bytes: 0 })),
+        isLexiconCachedOffline().catch(() => false),
+        listStoredLocalNeuralVoices().catch(() => [] as string[]),
+      ]).then(([stats, cached, voiceIds]) => {
         if (!active) return;
         setAudioCacheStats(stats);
         setLexiconOfflineReady(cached);
-      }
-    );
-    return () => {
-      active = false;
+        setStoredLocalVoices(voiceIds);
+      });
     };
-  }, [settings.ttsEngine, settings.ttsVoice]);
-
-  // Track installed Piper neural voices (for live summaries & Turkish voice status)
-  useEffect(() => {
-    let active = true;
-    const refresh = () => {
-      void listStoredLocalNeuralVoices()
-        .then((ids) => {
-          if (active) setStoredLocalVoices(ids);
-        })
-        .catch(() => {});
-    };
-    refresh();
-    const unsub = subscribeLocalNeuralStorage(refresh);
+    refreshStorage();
+    const unsub = subscribeLocalNeuralStorage(refreshStorage);
     return () => {
       active = false;
       unsub();
     };
-  }, []);
+  }, [activatedNonce, isOpenRef, settings.ttsEngine, settings.ttsVoice]);
 
   const handleClearAudioCache = async () => {
     await clearCachedAudio();
@@ -443,23 +589,23 @@ function SettingsSheetContent({
     toast.success("Ses önbelleği temizlendi.");
   };
 
-  // Subscribe to browser SpeechSynthesis voice list updates
+  // Load browser SpeechSynthesis voices lazily ONLY when Audio subpage is active (zero IPC stall on sheet open)
   useEffect(() => {
+    if (currentRoute !== "audio") return;
     const refresh = () => {
       setBrowserVoices(listBrowserEnglishVoices(settings.accent));
     };
-    refresh();
+    const timer = window.setTimeout(refresh, 60);
     const unsub = subscribeSpeechVoices(refresh);
     return () => {
+      window.clearTimeout(timer);
       unsub();
     };
-  }, [settings.accent]);
+  }, [currentRoute, settings.accent]);
 
-  // Escape key: pop subcategory first -> clear search -> close sheet
+  // Expose Escape handler via ref so shell doesn't re-render body on open/close
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
+    escapeHandlerRef.current = () => {
       if (canGoBack) {
         navigateBack();
       } else if (searchQuery.trim().length > 0) {
@@ -469,9 +615,10 @@ function SettingsSheetContent({
         onClose();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [canGoBack, navigateBack, onClose, searchQuery]);
+    return () => {
+      escapeHandlerRef.current = null;
+    };
+  }, [canGoBack, escapeHandlerRef, navigateBack, onClose, searchQuery]);
 
   const deckMeta = activeDeck ? getDeckMeta(activeDeck) : null;
   const deckSections = useMemo(
@@ -531,7 +678,7 @@ function SettingsSheetContent({
     audioQuizStats.bestStreak > 0 ||
     listeningStats.answeredCount > 0;
 
-  const totalLexiconCount = bundle?.items.length ?? 9452;
+  const totalLexiconCount = bundle?.items.length ?? 9700;
 
   const summaries = useMemo(
     () =>
@@ -682,48 +829,20 @@ function SettingsSheetContent({
   );
 
   return (
-    <m.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
-      className="fixed inset-0 z-[130] flex items-end justify-center bg-black/55 p-0 sm:items-center sm:p-4 md:bg-black/50 md:backdrop-blur-[4px]"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="settings-sheet-title"
-      onClick={() => {
-        stopSpeech();
-        onClose();
-      }}
-    >
-      <m.div
-        data-testid="settings-sheet"
-        initial={{ y: 36, opacity: 0, scale: 0.985 }}
-        animate={{ y: 0, opacity: 1, scale: 1 }}
-        exit={{ y: 28, opacity: 0, scale: 0.985 }}
-        transition={SPRING_SHEET}
-        drag="y"
-        dragControls={dragControls}
-        dragListener={false}
-        dragConstraints={{ top: 0, bottom: 0 }}
-        dragElastic={{ top: 0, bottom: 0.45 }}
-        onDragEnd={handleDragEnd}
-        className="glass-sheet flex max-h-[88dvh] w-full max-w-[540px] flex-col overflow-hidden rounded-t-3xl sm:max-h-[84dvh] sm:rounded-3xl"
-        onClick={(e) => e.stopPropagation()}
+    <>
+      {/* Mobile grab handle */}
+      <div
+        onPointerDown={onGrabPointerDown}
+        className="flex cursor-grab justify-center pt-2.5 pb-1 active:cursor-grabbing sm:hidden touch-none"
       >
-        {/* Mobile grab handle */}
-        <div
-          onPointerDown={(e) => dragControls.start(e)}
-          className="flex cursor-grab justify-center pt-2.5 pb-1 active:cursor-grabbing sm:hidden touch-none"
-        >
-          <span className="h-1 w-10 rounded-full bg-foreground/20" />
-        </div>
+        <span className="h-1 w-10 rounded-full bg-foreground/20" />
+      </div>
 
-        {/* Dynamic Sticky Navigation Header */}
-        <div
-          onPointerDown={(e) => dragControls.start(e)}
-          className="relative flex min-h-[56px] shrink-0 items-center justify-between gap-2 border-b border-border/70 px-4 py-2 sm:px-5"
-        >
+      {/* Dynamic Sticky Navigation Header */}
+      <div
+        onPointerDown={onGrabPointerDown}
+        className="relative flex min-h-[56px] shrink-0 items-center justify-between gap-2 border-b border-border/70 px-4 py-2 sm:px-5"
+      >
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <AnimatePresence mode="wait" initial={false}>
               {canGoBack ? (
@@ -787,30 +906,24 @@ function SettingsSheetContent({
           </m.button>
         </div>
 
-        {/* Animated Drill-Down Body */}
+        {/* Animated Drill-Down Body (GPU-only, zero popLayout FLIP stall) */}
         <div
           ref={scrollRef}
           className="relative flex-1 overflow-x-hidden overflow-y-auto px-4 pt-3.5 pb-6 sm:px-5"
         >
-          <AnimatePresence
-            mode="popLayout"
-            initial={false}
-            custom={nav.direction}
+          <m.div
+            key={currentRoute}
+            initial={
+              nav.stack.length === 1 && currentRoute === "root" && nav.direction === 1
+                ? false
+                : drillVariants.initial
+            }
+            animate={{
+              ...drillVariants.animate,
+              transition: SPRING_SETTINGS_DRILL,
+            }}
+            className="w-full"
           >
-            <m.div
-              key={currentRoute}
-              custom={nav.direction}
-              initial={drillVariants.initial}
-              animate={{
-                ...drillVariants.animate,
-                transition: SPRING_SETTINGS_DRILL,
-              }}
-              exit={{
-                ...drillVariants.exit,
-                transition: { duration: 0.14, ease: EASE_OUT_EXPO },
-              }}
-              className="w-full"
-            >
               {/* ================= ROOT MENU ================= */}
               {currentRoute === "root" ? (
                 <div className="space-y-4">
@@ -2322,64 +2435,70 @@ function SettingsSheetContent({
                   </p>
                 </div>
               ) : null}
-            </m.div>
-          </AnimatePresence>
+          </m.div>
         </div>
-      </m.div>
 
-      <SectionPickerSheet
-        open={voicePickerOpen}
-        title={`Cihaz sesi (${settings.accent})`}
-        subtitle="Tarayıcının yerleşik ses motoru"
-        selectedValue={effectiveBrowserVoice}
-        layout="list"
-        hapticsEnabled={settings.haptics}
-        testId="voice-picker-sheet"
-        options={
-          [
-            {
-              value: "auto",
-              label: "Otomatik (en doğal cihaz sesi)",
-              subtitle: "Cihazdaki en kaliteli sesi seçer",
-            },
-            ...browserVoices.map((v) => ({
-              value: v.name,
-              label: v.name,
-              subtitle: v.lang,
-            })),
-          ] satisfies SectionPickerOption[]
-        }
-        onSelect={(val) => {
-          stopSpeech();
-          setBrowserPreviewState("idle");
-          onUpdateSettings({ ttsVoice: val });
-        }}
-        onClose={() => setVoicePickerOpen(false)}
-      />
+      {typeof document !== "undefined"
+        ? createPortal(
+            <>
+              <SectionPickerSheet
+                open={voicePickerOpen}
+                title={`Cihaz sesi (${settings.accent})`}
+                subtitle="Tarayıcının yerleşik ses motoru"
+                selectedValue={effectiveBrowserVoice}
+                layout="list"
+                hapticsEnabled={settings.haptics}
+                testId="voice-picker-sheet"
+                options={
+                  [
+                    {
+                      value: "auto",
+                      label: "Otomatik (en doğal cihaz sesi)",
+                      subtitle: "Cihazdaki en kaliteli sesi seçer",
+                    },
+                    ...browserVoices.map((v) => ({
+                      value: v.name,
+                      label: v.name,
+                      subtitle: v.lang,
+                    })),
+                  ] satisfies SectionPickerOption[]
+                }
+                onSelect={(val) => {
+                  stopSpeech();
+                  setBrowserPreviewState("idle");
+                  onUpdateSettings({ ttsVoice: val });
+                }}
+                onClose={() => setVoicePickerOpen(false)}
+              />
 
-      {!isCefrDeck && deckSections.length > 0 ? (
-        <SectionPickerSheet
-          open={sectionPickerOpen}
-          title="Bölüme atla"
-          subtitle={
-            deckMeta ? `${deckMeta.shortLabel} — ${deckMeta.label}` : undefined
-          }
-          selectedValue=""
-          layout="list"
-          hapticsEnabled={settings.haptics}
-          testId="deck-section-picker-sheet"
-          options={deckSections.map((sec) => ({
-            value: sec,
-            label: sec,
-          }))}
-          onSelect={(sec) => {
-            onJumpToSection(sec);
-            onClose();
-          }}
-          onClose={() => setSectionPickerOpen(false)}
-        />
-      ) : null}
-    </m.div>
+              {!isCefrDeck && deckSections.length > 0 ? (
+                <SectionPickerSheet
+                  open={sectionPickerOpen}
+                  title="Bölüme atla"
+                  subtitle={
+                    deckMeta
+                      ? `${deckMeta.shortLabel} — ${deckMeta.label}`
+                      : undefined
+                  }
+                  selectedValue=""
+                  layout="list"
+                  hapticsEnabled={settings.haptics}
+                  testId="deck-section-picker-sheet"
+                  options={deckSections.map((sec) => ({
+                    value: sec,
+                    label: sec,
+                  }))}
+                  onSelect={(sec) => {
+                    onJumpToSection(sec);
+                    onClose();
+                  }}
+                  onClose={() => setSectionPickerOpen(false)}
+                />
+              ) : null}
+            </>,
+            document.body
+          )
+        : null}
+    </>
   );
-}
-
+});

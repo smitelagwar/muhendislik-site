@@ -42,14 +42,14 @@ export function LabHeader({
   fullKicker,
   title,
   onBack,
-  maxWidthClass = "max-w-[1040px]",
+  maxWidthClass = "max-w-[1120px]",
   stackActionOnMobile = false,
   rightSlot,
 }: LabHeaderProps) {
   return (
     <header
       className={cn(
-        "pt-safe mx-auto flex w-full shrink-0 gap-2.5 border-b border-border/55 px-4 py-2.5 sm:min-h-[68px] sm:flex-row sm:items-center sm:justify-between sm:py-2 lg:px-8",
+        "pt-safe mx-auto flex w-full shrink-0 gap-3 border-b border-border/65 px-4 py-3 sm:min-h-[72px] sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8",
         stackActionOnMobile ? "flex-col" : "items-center justify-between",
         maxWidthClass
       )}
@@ -62,21 +62,32 @@ export function LabHeader({
           transition={SPRING_BUTTON}
           data-testid="lab-back-btn"
           onClick={onBack}
-          aria-label="Laboratuvarlara dön"
-          className="glass-control inline-flex h-10 w-10 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-foreground"
+          aria-label="İnteraktif araçlara dön"
+          className="glass-control inline-flex h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-foreground"
         >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          <ArrowLeft className="h-[18px] w-[18px]" aria-hidden="true" />
         </m.button>
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5 truncate font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
+          <div className="flex items-center gap-1.5 truncate font-mono text-[11.5px] font-medium text-muted-foreground tabular-nums">
+            <span className="hidden text-muted-foreground/80 sm:inline">
+              Araçlar
+            </span>
+            <span
+              aria-hidden="true"
+              className="hidden text-muted-foreground/45 sm:inline"
+            >
+              ›
+            </span>
             <span className="font-semibold text-teal-700 dark:text-teal-300">
               {indexLabel}
             </span>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true" className="text-muted-foreground/45">
+              ·
+            </span>
             <span className="truncate sm:hidden">{compactKicker}</span>
             <span className="hidden truncate sm:inline">{fullKicker}</span>
           </div>
-          <h1 className="truncate text-[16.5px] leading-tight font-semibold tracking-[-0.02em] text-foreground sm:text-[17.5px]">
+          <h1 className="truncate text-[16.5px] leading-tight font-semibold tracking-[-0.02em] text-foreground sm:text-[19px]">
             {title}
           </h1>
         </div>

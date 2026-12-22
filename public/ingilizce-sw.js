@@ -1,12 +1,18 @@
 /* İngilizce PWA Service Worker — scoped strictly to /ingilizce, never touching other portal routes. */
 "use strict";
 
-const PAGE_CACHE = "ingilizce-pages-v1";
-const ASSET_CACHE = "ingilizce-app-assets-v1";
-const LEXICON_CACHE = "ingilizce-lexicon-v1";
+const PAGE_CACHE = "ingilizce-pages-v2";
+const ASSET_CACHE = "ingilizce-app-assets-v2";
+const LEXICON_CACHE = "ingilizce-lexicon-v2";
 const VOICE_SAMPLES_CACHE = "ingilizce-voice-samples-v1";
 const PIPER_WASM_CACHE = "piper-wasm-runtime-v2";
 const LEGACY_PIPER_WASM_CACHES = ["piper-wasm-runtime-v1"];
+// v1 -> v2 gecisinde eski 9.452 kelimelik sozluk ve v1 uygulama varliklari temizlenir.
+const LEGACY_CACHES = [
+  "ingilizce-lexicon-v1",
+  "ingilizce-app-assets-v1",
+  "ingilizce-pages-v1",
+];
 
 const KNOWN_CACHES = new Set([
   PAGE_CACHE,
@@ -44,6 +50,10 @@ self.addEventListener("activate", (event) => {
       // Eski Piper runtime onbellegi temizlenir (v1 -> v2 gecisi).
       await Promise.all(
         LEGACY_PIPER_WASM_CACHES.map((key) => caches.delete(key))
+      );
+      // Eski sozluk/uygulama varligi onbellekleri temizlenir (v1 -> v2 gecisi).
+      await Promise.all(
+        LEGACY_CACHES.map((key) => caches.delete(key))
       );
       await self.clients.claim();
     })()
@@ -124,11 +134,13 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 5. Next.js static chunks & /ingilizce PWA icons/manifest (CacheFirst)
+  // 5. Next.js static chunks, /ingilizce PWA icons/manifest ve stüdyo metalik kart
+  //    dokuları (CacheFirst)
   if (
     url.pathname.startsWith("/_next/static/") ||
     url.pathname === "/ingilizce-pwa.webmanifest" ||
-    url.pathname.startsWith("/ingilizce-pwa-icon/")
+    url.pathname.startsWith("/ingilizce-pwa-icon/") ||
+    url.pathname.startsWith("/ingilizce/assets/")
   ) {
     event.respondWith(cacheFirst(ASSET_CACHE, req));
   }

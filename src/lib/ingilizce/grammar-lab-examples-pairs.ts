@@ -317,8 +317,8 @@ export const MINIMAL_PAIR_EXAMPLES_CORE: Record<string, MinimalPairExampleSet> =
     ],
     side1: [
       {
-        en: "I can lend you my travel adapter if you're flying to London.",
-        tr: "Londra'ya uçuyorsan sana seyahat adaptörümü ödünç verebilirim.",
+        en: "I can lend you my travel adapter if you're flying to Europe.",
+        tr: "Avrupa'ya uçuyorsan sana seyahat adaptörümü ödünç verebilirim.",
         highlight: "lend",
         contextTr: "Seyahat",
       },
@@ -946,7 +946,7 @@ export const MINIMAL_PAIR_EXAMPLES_CORE: Record<string, MinimalPairExampleSet> =
         contextTr: "İş",
       },
       {
-        en: "They tried to persuade the landlord to repair the roof before autumn.",
+        en: "They tried to persuade the landlord to repair the roof before fall.",
         tr: "Ev sahibini sonbahardan önce çatıyı onarmaya ikna etmeye çalıştılar.",
         highlight: "tried to persuade",
         contextTr: "Günlük",
@@ -975,8 +975,8 @@ export const MINIMAL_PAIR_EXAMPLES_CORE: Record<string, MinimalPairExampleSet> =
         contextTr: "Ev",
       },
       {
-        en: "She thought hard before turning down the London scholarship.",
-        tr: "Londra bursunu reddetmeden önce iyice düşündü.",
+        en: "She thought hard before turning down the Boston scholarship.",
+        tr: "Boston bursunu reddetmeden önce iyice düşündü.",
         highlight: "thought hard",
         contextTr: "Karar",
       },
@@ -1048,7 +1048,7 @@ export const MINIMAL_PAIR_EXAMPLES_CORE: Record<string, MinimalPairExampleSet> =
         contextTr: "İş",
       },
       {
-        en: "There were so many umbrellas on the street that you couldn't see the pavement.",
+        en: "There were so many umbrellas on the street that you couldn't see the sidewalk.",
         tr: "Caddede o kadar çok şemsiye vardı ki kaldırım görünmüyordu.",
         highlight: "so many",
         contextTr: "Şehir",
@@ -1091,7 +1091,7 @@ export const MINIMAL_PAIR_EXAMPLES_CORE: Record<string, MinimalPairExampleSet> =
   "mp-b1-05": {
     side0: [
       {
-        en: "Please keep your mobile phone silent during the performance.",
+        en: "Please keep your cell phone silent during the performance.",
         tr: "Lütfen gösteri sırasında cep telefonunuzu sessizde tutun.",
         highlight: "during the performance",
         contextTr: "Kültür",

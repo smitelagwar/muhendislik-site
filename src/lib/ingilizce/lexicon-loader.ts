@@ -6,10 +6,7 @@ import type {
   MasteryStatus,
   ProgressRecord,
 } from "./types";
-import {
-  hydrateWordNetworkCoreIndex,
-  type SerializedWordNetworkCoreIndex,
-} from "./word-network";
+import type { SerializedWordNetworkCoreIndex } from "./word-network";
 
 export interface TrackMeta {
   id: LexiconTrack;
@@ -129,12 +126,29 @@ export function buildSearchIndex(bundle: LexiconBundle): string[] {
   return state.entries;
 }
 
-export const LEXICON_DATA_REV = "2026-12-08-phrases-v1";
+export const LEXICON_DATA_REV = "2026-12-20-us-english-v6";
 const LEXICON_BUNDLE_PATH = "/data/ingilizce-lexicon.v1.json";
 const LEXICON_BUNDLE_URL = `${LEXICON_BUNDLE_PATH}?rev=${LEXICON_DATA_REV}`;
 const LEXICON_CACHE_NAME = "ingilizce-lexicon-v1";
 
 let bundlePromise: Promise<LexiconBundle> | null = null;
+let activeLexiconWorker: Worker | null = null;
+let appEnteredSignaled = false;
+
+/**
+ * Signals the background lexicon Worker that the user has exited the welcome screen,
+ * immediately releasing the pre-parsed bundle from Worker RAM and warming derived indices.
+ */
+export function signalLexiconAppEntered(): void {
+  appEnteredSignaled = true;
+  if (activeLexiconWorker) {
+    try {
+      activeLexiconWorker.postMessage({ type: "deliverBundle" });
+    } catch {
+      // Ignore if worker already terminated
+    }
+  }
+}
 
 function hydrateSearchIndexFromWorker(
   bundle: LexiconBundle,
@@ -207,7 +221,9 @@ export async function isLexiconCachedOffline(): Promise<boolean> {
   }
 }
 
-function loadLexiconViaWorker(): Promise<LexiconBundle> | null {
+function loadLexiconViaWorker(
+  deferDeliveryUntilEnter = false
+): Promise<LexiconBundle> | null {
   if (typeof window === "undefined" || typeof Worker === "undefined") {
     return null;
   }
@@ -216,6 +232,7 @@ function loadLexiconViaWorker(): Promise<LexiconBundle> | null {
       new URL("./lexicon.worker.ts", import.meta.url),
       { type: "module" }
     );
+    activeLexiconWorker = worker;
     const absoluteUrl = new URL(
       LEXICON_BUNDLE_URL,
       window.location.href
@@ -243,7 +260,11 @@ function loadLexiconViaWorker(): Promise<LexiconBundle> | null {
           try {
             resolvedBundle = validateLexiconBundle(payload.bundle);
             resolve(resolvedBundle);
+            if (appEnteredSignaled) {
+              worker.postMessage({ type: "warmIndices" });
+            }
           } catch (err) {
+            activeLexiconWorker = null;
             worker.terminate();
             reject(err);
           }
@@ -251,8 +272,16 @@ function loadLexiconViaWorker(): Promise<LexiconBundle> | null {
         }
 
         if (payload.type === "wordNetworkCore") {
-          if (resolvedBundle) {
-            hydrateWordNetworkCoreIndex(resolvedBundle, payload.core);
+          const targetBundle = resolvedBundle;
+          if (targetBundle) {
+            const corePayload = payload.core;
+            void import("./word-network")
+              .then((mod) => {
+                mod.hydrateWordNetworkCoreIndex(targetBundle, corePayload);
+              })
+              .catch(() => {
+                // Lazy fallback on demand
+              });
           }
           return;
         }
@@ -265,11 +294,13 @@ function loadLexiconViaWorker(): Promise<LexiconBundle> | null {
         }
 
         if (payload.type === "done") {
+          activeLexiconWorker = null;
           worker.terminate();
           return;
         }
 
         if (payload.type === "error") {
+          activeLexiconWorker = null;
           worker.terminate();
           if (!resolvedBundle) {
             reject(new Error(payload.message || "Sözlük verisi yüklenemedi."));
@@ -278,6 +309,7 @@ function loadLexiconViaWorker(): Promise<LexiconBundle> | null {
       };
 
       worker.onerror = () => {
+        activeLexiconWorker = null;
         worker.terminate();
         if (!resolvedBundle) {
           reject(new Error("WORKER_FAILED"));
@@ -289,6 +321,7 @@ function loadLexiconViaWorker(): Promise<LexiconBundle> | null {
         url: absoluteUrl,
         fallbackPath: absoluteFallbackPath,
         cacheName: LEXICON_CACHE_NAME,
+        deferDelivery: deferDeliveryUntilEnter && !appEnteredSignaled,
       });
     });
   } catch {
@@ -328,17 +361,30 @@ async function loadLexiconOnMainThread(): Promise<LexiconBundle> {
   }
 }
 
+export interface LoadLexiconOptions {
+  /**
+   * When true, the Web Worker fetches, caches, and JSON.parses the 7.9 MB lexicon
+   * off-thread immediately, but holds main-thread structured-clone delivery until
+   * `signalLexiconAppEntered()` is called so welcome animations face zero main-thread stalls.
+   */
+  deferDeliveryUntilEnter?: boolean;
+}
+
 /**
  * /data/ingilizce-lexicon.v1.json sözlüğünü Web Worker üzerinde ana iş parçacığını
- * hiç kilitlemeden yükler, ayrıştırır ve 9.452 kayıtlık arama dizinini arka planda hazırlar.
+ * hiç kilitlemeden yükler, ayrıştırır ve 9.528 kayıtlık arama dizinini arka planda hazırlar.
  */
-export function loadLexiconBundle(): Promise<LexiconBundle> {
+export function loadLexiconBundle(
+  options?: LoadLexiconOptions
+): Promise<LexiconBundle> {
   if (bundlePromise) {
     return bundlePromise;
   }
 
+  const deferDelivery = Boolean(options?.deferDeliveryUntilEnter);
+
   bundlePromise = (async () => {
-    const workerAttempt = loadLexiconViaWorker();
+    const workerAttempt = loadLexiconViaWorker(deferDelivery);
     if (workerAttempt) {
       try {
         return await workerAttempt;
@@ -367,7 +413,7 @@ export function resetLexiconBundleCache(): void {
 }
 
 /**
- * 9.452 kaydı tek geçişte deste, durum ve arama sorgusuna göre süzer.
+ * 9.528 kaydı tek geçişte deste, durum ve arama sorgusuna göre süzer.
  */
 export function filterLexicon(
   bundle: LexiconBundle,
@@ -376,6 +422,9 @@ export function filterLexicon(
 ): LexiconItem[] {
   const items = bundle.items;
   const normalizedQuery = normalizeSearchText(filter.query);
+  if (filter.deck === "ALL" && filter.status === "ALL" && !normalizedQuery) {
+    return items;
+  }
   const queryTokens = normalizedQuery ? normalizedQuery.split(" ") : [];
   const searchIndex =
     queryTokens.length > 0 ? buildSearchIndex(bundle) : undefined;
@@ -409,4 +458,3 @@ export function filterLexicon(
 
   return out;
 }
-

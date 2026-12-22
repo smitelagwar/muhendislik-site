@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, m, useIsPresent } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import {
   ArrowLeft,
   Check,
@@ -37,6 +37,7 @@ import { triggerHaptic } from "@/lib/ingilizce/haptics";
 import {
   buildListeningPlan,
   estimateSpeechDurationMs,
+  formatTurkishMeaningForSpeech,
   getSpeechSafetyTimeoutMs,
 } from "@/lib/ingilizce/listening";
 import {
@@ -60,6 +61,7 @@ import {
 } from "@/lib/ingilizce/speech";
 import type { CursorAdvanceOptions } from "@/lib/ingilizce/storage";
 import type {
+  CustomWeakWord,
   DeckId,
   EnglishSettings,
   LexiconBundle,
@@ -93,6 +95,7 @@ import {
   type UndoArrivalHint,
 } from "./swipe-card";
 import {
+  useIsRangeSelecting,
   useRegisterWordLookupCardNavigator,
   useWordLookup,
 } from "./word-lookup-popover";
@@ -115,6 +118,7 @@ export interface StudyScreenProps {
   initialCursor: number;
   shuffleSeed: number;
   progress: Record<string, ProgressRecord>;
+  customWeakWords?: Record<string, CustomWeakWord>;
   settings: EnglishSettings;
   undoStack: UndoEntry[];
   settingsOpen: boolean;
@@ -143,6 +147,7 @@ export const StudyScreen = memo(function StudyScreen({
   initialCursor,
   shuffleSeed,
   progress,
+  customWeakWords,
   settings,
   undoStack,
   settingsOpen,
@@ -157,8 +162,8 @@ export const StudyScreen = memo(function StudyScreen({
   onMarkNetworkStatus,
   onUndo,
 }: StudyScreenProps) {
-  const isPresent = useIsPresent();
   const wordLookup = useWordLookup();
+  const isRangeSelecting = useIsRangeSelecting();
   const closeWordLookup = wordLookup?.closeLookup;
   useEffect(() => {
     return () => {
@@ -175,7 +180,8 @@ export const StudyScreen = memo(function StudyScreen({
       initialCursor,
       settings.skipKnown,
       settings.order,
-      shuffleSeed
+      shuffleSeed,
+      customWeakWords
     )
   );
   const [queueIndex, setQueueIndex] = useState<number>(session.startIndex);
@@ -215,18 +221,14 @@ export const StudyScreen = memo(function StudyScreen({
   }, []);
 
   // Ayarlar'dan "Anlamı doğrudan göster" değiştirilirse aktif görünümü eşitle.
-  const [previousRevealSetting, setPreviousRevealSetting] = useState(settings.revealImmediate);
-  if (previousRevealSetting !== settings.revealImmediate) {
-    setPreviousRevealSetting(settings.revealImmediate);
+  useEffect(() => {
     setViewRevealed(settings.revealImmediate);
-  }
+  }, [settings.revealImmediate]);
 
-  const trailAnchor = `${deckId}:${queueIndex}:${selectedSection}`;
-  const [previousTrailAnchor, setPreviousTrailAnchor] = useState(trailAnchor);
-  if (previousTrailAnchor !== trailAnchor) {
-    setPreviousTrailAnchor(trailAnchor);
+  // Deste, bölüm veya sıra değiştiğinde keşif geçmişini temizle.
+  useEffect(() => {
     setNetworkTrail(null);
-  }
+  }, [deckId, queueIndex, selectedSection]);
 
   const studyRootRef = useRef<HTMLDivElement | null>(null);
   const swipeCardRef = useRef<SwipeCardHandle | null>(null);
@@ -323,7 +325,6 @@ export const StudyScreen = memo(function StudyScreen({
 
   const isReverse = settings.direction === "tr-en";
   const listeningActive =
-    isPresent &&
     isListening &&
     settings.listeningMode &&
     !settingsOpen &&
@@ -441,9 +442,7 @@ export const StudyScreen = memo(function StudyScreen({
   useEffect(() => {
     if (!isListening) return;
     if (!settings.listeningMode || settingsOpen || isFinished) {
-      stopSpeech();
-      const reset = window.setTimeout(stopListening, 0);
-      return () => window.clearTimeout(reset);
+      stopListening();
     }
   }, [isFinished, isListening, settings.listeningMode, settingsOpen, stopListening]);
 
@@ -472,6 +471,16 @@ export const StudyScreen = memo(function StudyScreen({
       speakExample: settings.listeningSpeakExample,
     });
 
+    // Geçişlerde sıfır bekleme için bu kartın Türkçe anlamı ve örnek cümlesini aktif hızla önbelleğe al.
+    if (settings.listeningSpeakTurkish) {
+      const trSpeech = formatTurkishMeaningForSpeech(currentEntry.item.tr);
+      if (trSpeech) {
+        prefetchSpeech(trSpeech, "tr-TR", undefined, settings.rate);
+      }
+    }
+    if (settings.listeningSpeakExample && currentEntry.item.ex) {
+      prefetchSpeech(currentEntry.item.ex, settings.accent, undefined, settings.rate);
+    }
 
     const runStep = (stepIndex: number) => {
       if (cancelled) return;
@@ -586,7 +595,7 @@ export const StudyScreen = memo(function StudyScreen({
   // - EN → TR: yeni kart gelince kelimeyi okur.
   // - TR → EN: cevabı açık etmemek için yalnızca kart açıldığında (revealed) okur.
   useEffect(() => {
-    if (!isPresent || listeningActive || isExploring || !currentEntry) return;
+    if (listeningActive || isExploring || !currentEntry) return;
     if (settings.direction === "tr-en" && !revealed) {
       stopSpeech();
       return;
@@ -607,7 +616,6 @@ export const StudyScreen = memo(function StudyScreen({
   }, [
     currentEntry,
     isExploring,
-    isPresent,
     listeningActive,
     queueIndex,
     revealed,
@@ -621,7 +629,7 @@ export const StudyScreen = memo(function StudyScreen({
 
   // Keşif modunda yeni bir akraba/bağlam kartına zıplandığında otomatik seslendir.
   useEffect(() => {
-    if (!isPresent || !exploredItem || !settings.autoSpeak || settingsOpen) return;
+    if (!exploredItem || !settings.autoSpeak || settingsOpen) return;
     speakText(exploredItem.w, {
       accent: settings.accent,
       rate: settings.rate,
@@ -631,7 +639,6 @@ export const StudyScreen = memo(function StudyScreen({
     });
   }, [
     exploredItem,
-    isPresent,
     settings.accent,
     settings.autoSpeak,
     settings.rate,
@@ -640,51 +647,42 @@ export const StudyScreen = memo(function StudyScreen({
     settingsOpen,
   ]);
 
-  // Only prepare a card that the current audio mode will actually read.
+  // Sıradaki kartın telaffuzunu arka planda önbelleğe al (0 ms geçiş gecikmesi).
   useEffect(() => {
-    if (!isPresent || !nextEntry || settingsOpen || isExploring || !(
-      listeningActive || (settings.autoSpeak && settings.direction === "en-tr")
-    )) return;
-    const controller = new AbortController();
+    if (!nextEntry || settingsOpen) return;
     const timer = setTimeout(() => {
-      const nextStep = listeningActive
-        ? buildListeningPlan(nextEntry.item, {
-            direction: settings.direction,
-            revealImmediate: settings.revealImmediate,
-            pauseSec: settings.listeningPauseSec,
-            speakTurkish: settings.listeningSpeakTurkish,
-            speakExample: settings.listeningSpeakExample,
-          }).find((step) => step.type === "speak")
-        : null;
-      if (nextStep?.type === "speak") {
-        const accent = nextStep.lang === "tr" ? "tr-TR" : settings.accent;
-        prefetchSpeech(
-          nextStep.text,
-          accent,
-          nextStep.phase === "word" ? nextEntry.item.p : undefined,
-          settings.rate,
-          controller.signal
-        );
-      } else if (!listeningActive) {
-        prefetchSpeech(
-          nextEntry.item.w,
-          settings.accent,
-          nextEntry.item.p,
-          settings.rate,
-          controller.signal
-        );
+      prefetchSpeech(
+        nextEntry.item.w,
+        settings.accent,
+        nextEntry.item.p,
+        settings.rate
+      );
+      if (settings.listeningMode && settings.listeningSpeakTurkish) {
+        const nextTr = formatTurkishMeaningForSpeech(nextEntry.item.tr);
+        if (nextTr) {
+          prefetchSpeech(nextTr, "tr-TR", undefined, settings.rate);
+        }
       }
     }, 350);
+    return () => clearTimeout(timer);
+  }, [
+    nextEntry,
+    settings.accent,
+    settings.listeningMode,
+    settings.listeningSpeakTurkish,
+    settings.rate,
+    settings.ttsEngine,
+    settings.ttsTurkishVoice,
+    settings.ttsVoice,
+    settingsOpen,
+  ]);
 
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [isExploring, isPresent, listeningActive, nextEntry, settings, settingsOpen]);
-
+  // Ekrandan çıkarken aktif seslendirmeyi durdur.
   useEffect(() => {
-    if (!isPresent) stopSpeech();
-  }, [isPresent]);
+    return () => {
+      stopSpeech();
+    };
+  }, []);
 
   const handleToggleListening = useCallback(() => {
     if (isFinished || !settings.listeningMode) return;
@@ -876,7 +874,7 @@ export const StudyScreen = memo(function StudyScreen({
   // Sol kenardan sağa kaydırarak geri dön (keşif modunda bir adım geri, normalde destelere)
   const edgeSwipe = useEdgeSwipeBack({
     containerRef: studyRootRef,
-    enabled: !settingsOpen,
+    enabled: !settingsOpen && !isRangeSelecting,
     onBack: () => {
       triggerHaptic("tap", settings.haptics);
       if (isExploring) {
@@ -1088,9 +1086,9 @@ export const StudyScreen = memo(function StudyScreen({
   const summaryCounts = useMemo(
     () =>
       isFinished
-        ? computeSingleDeckCounts(bundle, progress, deckId)
+        ? computeSingleDeckCounts(bundle, progress, deckId, customWeakWords)
         : null,
-    [bundle, deckId, isFinished, progress]
+    [bundle, customWeakWords, deckId, isFinished, progress]
   );
 
   const showGestureHint = shouldShowStudyGestureHint({

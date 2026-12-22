@@ -17,7 +17,19 @@ import {
   type PanInfo,
 } from "motion/react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowLeft, Check, Search, X } from "lucide-react";
+import {
+  ArrowLeft,
+  BookOpen,
+  Check,
+  GraduationCap,
+  Headphones,
+  LayoutGrid,
+  Moon,
+  Search,
+  SlidersHorizontal,
+  Sun,
+  X,
+} from "lucide-react";
 import { getTrackItems } from "@/lib/ingilizce/deck";
 import { triggerHaptic } from "@/lib/ingilizce/haptics";
 import { filterLexicon } from "@/lib/ingilizce/lexicon-loader";
@@ -26,6 +38,7 @@ import {
   SPRING_BUTTON,
   SPRING_SHEET,
 } from "@/lib/ingilizce/motion-presets";
+import type { ResolvedTheme } from "@/lib/ingilizce/theme";
 import {
   evaluateRowSwipeMove,
   shouldCommitRowSwipe,
@@ -60,13 +73,21 @@ import {
   useWordLookup,
 } from "./word-lookup-popover";
 
+import { PWAInstallButton } from "./pwa-controls";
+
 const numberFmt = new Intl.NumberFormat("tr-TR");
 
 export interface WordListProps {
   bundle: LexiconBundle;
   progress: Record<string, ProgressRecord>;
   settings: EnglishSettings;
+  resolvedTheme?: ResolvedTheme;
+  closeSheetRef?: { current: (() => void) | null };
   onBack: () => void;
+  onNavigateGrammar?: () => void;
+  onNavigateAudioQuiz?: () => void;
+  onToggleTheme?: () => void;
+  onOpenSettings?: () => void;
   onMarkItem: (id: string, status: RowSwipeMarkAction) => void;
 }
 
@@ -349,13 +370,12 @@ const VirtualizedWordRows = memo(function VirtualizedWordRows({
 }: VirtualizedWordRowsProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  // Portal adaptörü: portal lint yapılandırmasında incompatible-library kuralı
-  // etkin değil; kaynaktaki eslint-disable yönergesi kullanılmaz (unused directive).
+  // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => 56,
-    overscan: isMobileViewport ? 5 : 9,
+    overscan: isMobileViewport ? 3 : 7,
   });
 
   useEffect(() => {
@@ -406,7 +426,13 @@ export const WordList = memo(function WordList({
   bundle,
   progress,
   settings,
+  resolvedTheme = "dark",
+  closeSheetRef,
   onBack,
+  onNavigateGrammar,
+  onNavigateAudioQuiz,
+  onToggleTheme,
+  onOpenSettings,
   onMarkItem,
 }: WordListProps) {
   const [query, setQuery] = useState("");
@@ -490,7 +516,21 @@ export const WordList = memo(function WordList({
     };
   }, []);
 
-  useRegisterWordLookupCardNavigator(sheetTrail ? handleOpenNetworkCard : null);
+  // Expose imperative close hook so keep-alive tab switches can dismiss open sheet without re-rendering WordList
+  useEffect(() => {
+    if (!closeSheetRef) return;
+    closeSheetRef.current = () => {
+      wordLookup?.closeLookup();
+      setSheetTrail((prev) => (prev ? null : prev));
+    };
+    return () => {
+      closeSheetRef.current = null;
+    };
+  }, [closeSheetRef, wordLookup]);
+
+  useRegisterWordLookupCardNavigator(
+    sheetTrail ? handleOpenNetworkCard : null
+  );
 
   useEffect(() => {
     if (selectedItem?.id) {
@@ -553,32 +593,111 @@ export const WordList = memo(function WordList({
       data-testid="word-list-screen"
       className="flex h-full w-full flex-col overflow-hidden"
     >
-      {/* Üst başlık */}
-      <header className="pt-safe mx-auto flex min-h-15 w-full max-w-[680px] shrink-0 items-center justify-between px-4">
+      {/* Üst başlık — masaüstünde tüm sekmelerle tutarlı 4-sekme gezinme çubuğu */}
+      <header className="pt-safe mx-auto flex min-h-14 w-full max-w-[680px] shrink-0 items-center justify-between gap-4 px-4 lg:min-h-16 lg:max-w-[1040px] lg:px-8">
         <div className="flex items-center gap-2.5">
-          <m.button
+          <button
             type="button"
-            whileTap={{ scale: 0.92 }}
-            transition={SPRING_BUTTON}
             data-testid="list-back-btn"
             onClick={onBack}
             aria-label="Destelere dön"
-            className="glass-control hidden h-11 w-11 min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-full text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:inline-flex"
+            className="glass-control hidden h-10 w-10 min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-full text-foreground/85 transition-[transform,color] duration-150 ease-out hover:text-foreground active:scale-[0.92] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:inline-flex"
           >
-            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-          </m.button>
-          <h1 className="text-[19px] font-semibold tracking-tight text-foreground lg:text-[17px]">
+            <ArrowLeft className="h-[18px] w-[18px]" aria-hidden="true" />
+          </button>
+          <h1 className="text-[19px] font-semibold tracking-[-0.025em] text-foreground whitespace-nowrap">
             <span className="lg:hidden">Sözlük</span>
-            <span className="hidden lg:inline">Kelime listesi</span>
+            <span className="hidden lg:inline">İngilizce</span>
           </h1>
         </div>
 
-        <span
-          data-testid="word-list-count"
-          className="pr-1 font-mono text-xs tabular-nums text-muted-foreground"
+        {/* Desktop 4-link primary navigation matching Anasayfa / Gramer / Duy ve Seç */}
+        <nav
+          aria-label="Ana bölümler"
+          className="hidden items-center gap-1 lg:flex"
         >
-          {numberFmt.format(filtered.length)}
-        </span>
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3.5 text-[13.5px] font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
+          >
+            <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Anasayfa</span>
+          </button>
+
+          {onNavigateGrammar ? (
+            <button
+              type="button"
+              onClick={onNavigateGrammar}
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3.5 text-[13.5px] font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
+            >
+              <GraduationCap className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Gramer</span>
+            </button>
+          ) : null}
+
+          {onNavigateAudioQuiz ? (
+            <button
+              type="button"
+              onClick={onNavigateAudioQuiz}
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3.5 text-[13.5px] font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
+            >
+              <Headphones className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Duy ve Seç</span>
+            </button>
+          ) : null}
+
+          <button
+            type="button"
+            aria-current="page"
+            data-testid="desktop-nav-list-active"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-card px-3.5 text-[13.5px] font-medium whitespace-nowrap text-foreground shadow-xs ring-1 ring-border"
+          >
+            <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Sözlük</span>
+          </button>
+        </nav>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span
+            data-testid="word-list-count"
+            className="pr-1 font-mono text-xs tabular-nums text-muted-foreground lg:pr-2"
+          >
+            {numberFmt.format(filtered.length)}
+          </span>
+          <PWAInstallButton variant="compact" />
+          {onToggleTheme ? (
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={
+                resolvedTheme === "dark"
+                  ? "Açık temaya geç"
+                  : "Koyu temaya geç"
+              }
+              className="glass-control hidden h-10 w-10 min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-foreground/80 transition-[transform,color] duration-150 ease-out hover:text-foreground active:scale-[0.92] lg:inline-flex"
+            >
+              {resolvedTheme === "dark" ? (
+                <Sun className="h-[18px] w-[18px]" aria-hidden="true" />
+              ) : (
+                <Moon className="h-[18px] w-[18px]" aria-hidden="true" />
+              )}
+            </button>
+          ) : null}
+          {onOpenSettings ? (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label="Ayarlar"
+              className="glass-control hidden h-10 w-10 min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-foreground/80 transition-[transform,color] duration-150 ease-out hover:text-foreground active:scale-[0.92] lg:inline-flex"
+            >
+              <SlidersHorizontal
+                className="h-[17px] w-[17px]"
+                aria-hidden="true"
+              />
+            </button>
+          ) : null}
+        </div>
       </header>
 
       {/* Arama ve yatay kaydırılabilir dokunmatik filtre çipleri */}
@@ -712,7 +831,7 @@ export const WordList = memo(function WordList({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
-            className="fixed inset-0 z-[130] flex items-end justify-center bg-black/45 md:items-center md:bg-black/40 md:p-4 md:backdrop-blur-[6px]"
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 md:items-center md:bg-black/40 md:p-4 md:backdrop-blur-[6px]"
             onClick={closeSheet}
           >
             <m.div
@@ -844,4 +963,3 @@ export const WordList = memo(function WordList({
     </div>
   );
 });
-

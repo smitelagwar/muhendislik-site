@@ -1,6 +1,7 @@
 import { computeSingleDeckCounts, getDeckMeta, isDeckId } from "./deck";
 import {
   DECK_IDS,
+  type CustomWeakWord,
   type DeckCursorMap,
   type DeckId,
   type LexiconBundle,
@@ -36,23 +37,38 @@ export interface ResumeDeckSuggestion {
  * 3) Sıfırdan büyük imlece (`deckCursor`) sahip ilk deste
  * 4) Hiç çalışma yoksa A1 Temel başlangıç önerisi (`isResume: false`)
  */
+const bundleTrackMapCache = new WeakMap<LexiconBundle, Map<string, DeckId>>();
+
+function getBundleTrackMap(bundle: LexiconBundle): Map<string, DeckId> {
+  let map = bundleTrackMapCache.get(bundle);
+  if (!map) {
+    map = new Map<string, DeckId>();
+    for (const item of bundle.items) {
+      map.set(item.id, item.t);
+    }
+    bundleTrackMapCache.set(bundle, map);
+  }
+  return map;
+}
+
 export function resolveResumeDeckSuggestion(
   bundle: LexiconBundle,
   progress: Record<string, ProgressRecord>,
   deckCursor: DeckCursorMap,
-  lastActiveDeck: DeckId | null
+  lastActiveDeck: DeckId | null,
+  customWeakWords?: Record<string, CustomWeakWord>
 ): ResumeDeckSuggestion {
-  const itemTrackMap = new Map<string, DeckId>();
-  for (const item of bundle.items) {
-    itemTrackMap.set(item.id, item.t);
-  }
-
   let candidate: DeckId | null = null;
   let hasPriorActivity = false;
 
   // 1) Kayıtlı son aktif deste
   if (lastActiveDeck && isDeckId(lastActiveDeck)) {
-    const counts = computeSingleDeckCounts(bundle, progress, lastActiveDeck);
+    const counts = computeSingleDeckCounts(
+      bundle,
+      progress,
+      lastActiveDeck,
+      customWeakWords
+    );
     if (counts.total > 0) {
       candidate = lastActiveDeck;
       hasPriorActivity =
@@ -65,20 +81,24 @@ export function resolveResumeDeckSuggestion(
 
   // 2) En son işaretlenen kaydın destesi (eski kayıt geçişi için)
   if (!candidate) {
-    let latestTime = 0;
-    let latestDeck: DeckId | null = null;
-    for (const rec of Object.values(progress)) {
-      if (rec.status === "none") continue;
-      const track = itemTrackMap.get(rec.id);
-      if (!track) continue;
-      if (rec.updatedAt >= latestTime) {
-        latestTime = rec.updatedAt;
-        latestDeck = track;
+    const progressRecords = Object.values(progress);
+    if (progressRecords.length > 0) {
+      const itemTrackMap = getBundleTrackMap(bundle);
+      let latestTime = 0;
+      let latestDeck: DeckId | null = null;
+      for (const rec of progressRecords) {
+        if (rec.status === "none") continue;
+        const track = itemTrackMap.get(rec.id);
+        if (!track) continue;
+        if (rec.updatedAt >= latestTime) {
+          latestTime = rec.updatedAt;
+          latestDeck = track;
+        }
       }
-    }
-    if (latestDeck) {
-      candidate = latestDeck;
-      hasPriorActivity = true;
+      if (latestDeck) {
+        candidate = latestDeck;
+        hasPriorActivity = true;
+      }
     }
   }
 
@@ -97,7 +117,12 @@ export function resolveResumeDeckSuggestion(
   // 4) Hiç geçmiş yoksa A1 Temel ile başla
   const deckId: DeckId = candidate ?? "A1";
   const meta = getDeckMeta(deckId);
-  const counts = computeSingleDeckCounts(bundle, progress, deckId);
+  const counts = computeSingleDeckCounts(
+    bundle,
+    progress,
+    deckId,
+    customWeakWords
+  );
   const rawCursor = Math.max(0, Math.floor(deckCursor[deckId] ?? 0));
   const currentPosition =
     counts.total > 0 ? Math.min(counts.total, rawCursor + 1) : 0;

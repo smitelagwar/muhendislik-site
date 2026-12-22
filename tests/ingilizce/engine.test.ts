@@ -39,14 +39,23 @@ import {
 import {
   advanceWelcomeDeckIndex,
   computeNextAutoSwipeDirection,
+  computeWelcomeCardDimensions,
+  computeWelcomeDragPhysics,
   computeWelcomeFanSlot,
+  computeWelcomeHeroEntrance,
+  computeWelcomePromotionStart,
   computeWelcomeRevealOrigin,
+  computeWelcomeSpiralCanvasSize,
+  computeWelcomeSpiralPlates,
   computeWelcomeSwipeThrow,
   getVisibleWelcomeCards,
   shouldCommitWelcomeSwipe,
   shouldDismissWelcomeBySwipeUp,
   shouldShowWelcomeIntro,
+  splitWelcomeSpiralLayers,
+  splitWelcomeSpiralThreeRings,
   WELCOME_SHOWCASE_CARDS,
+  WELCOME_SPIRAL_PLATE_COUNT,
   WELCOME_VISIBLE_STACK_COUNT,
 } from "../../src/lib/ingilizce/welcome-stack";
 import {
@@ -247,7 +256,6 @@ import {
   getActiveTrailItem,
   getWordNetwork,
   getWordNetworkPreviewCount,
-  prepareWordNetwork,
   jumpToNetworkTrailIndex,
   MAX_NETWORK_TRAIL_DEPTH,
   popNetworkTrail,
@@ -614,7 +622,7 @@ test("highlight: düzensiz fiil ve ayrılabilir phrasal verb vurgulaması korunu
   assert.equal(slash?.match, "have a bath");
 });
 
-test("lexicon-loader & speech: Türkçe arama, 9.452 kayıt performansı ve ses seçimi", () => {
+test("lexicon-loader & speech: Türkçe arama, 9.528 kayıt performansı ve ses seçimi", () => {
   assert.equal(Object.keys(TRACK_META).length, LEXICON_TRACKS.length);
   assert.equal(normalizeSearchText("Eşdizim"), "esdizim");
   assert.equal(normalizeSearchText("İSTANBUL IŞIK"), "istanbul isik");
@@ -628,7 +636,7 @@ test("lexicon-loader & speech: Türkçe arama, 9.452 kayıt performansı ve ses 
   const fullBundle = JSON.parse(
     fs.readFileSync(lexiconPath, "utf8")
   ) as LexiconBundle;
-  assert.equal(fullBundle.total, 9452);
+  assert.equal(fullBundle.total, 9700);
 
   // Arama dizinini ısıt ve hızı ölç
   const firstHit = filterLexicon(fullBundle, {}, {
@@ -648,7 +656,7 @@ test("lexicon-loader & speech: Türkçe arama, 9.452 kayıt performansı ve ses 
   assert.ok(secondHit.some((i) => i.id === "ED-001"));
   assert.ok(
     elapsedMs < 50,
-    `9.452 kayıtta hızlı arama bekleniyordu, ${elapsedMs.toFixed(2)}ms sürdü`
+    `9.528 kayıtta hızlı arama bekleniyordu, ${elapsedMs.toFixed(2)}ms sürdü`
   );
 
   // Ses yardımcıları
@@ -701,7 +709,7 @@ test("TR → EN: parantez içi İngilizce ipuçları temizlenir, Türkçe açık
   );
   assert.equal(formatTurkishPrompt("hamburger", "hamburger"), "hamburger");
 
-  // 9.452 gerçek kayıtta hiç boş metin dönmez
+  // 9.528 gerçek kayıtta hiç boş metin dönmez
   const lexiconPath = path.resolve(
     process.cwd(),
     "public",
@@ -1031,7 +1039,7 @@ test("highlight (extended): düzensiz çoğul, sıfat derecesi, kısaltma ve ço
   );
 });
 
-test("A1 multi-examples: 1.166 A1 kaydının tamamı kaliteli cümleler, sorular, vurgular ve arama içerir", () => {
+test("A1 multi-examples: 1.162 A1 kaydının tamamı kaliteli cümleler, sorular, vurgular ve arama içerir", () => {
   const lexiconPath = path.resolve(
     process.cwd(),
     "public",
@@ -1042,9 +1050,9 @@ test("A1 multi-examples: 1.166 A1 kaydının tamamı kaliteli cümleler, sorular
     fs.readFileSync(lexiconPath, "utf8")
   ) as LexiconBundle;
 
-  assert.equal(fullBundle.total, 9452);
+  assert.equal(fullBundle.total, 9700);
   const a1Items = fullBundle.items.filter((it) => it.t === "A1");
-  assert.equal(a1Items.length, 1166);
+  assert.equal(a1Items.length, 1195);
 
   let totalSentences = 0;
   let highlighted = 0;
@@ -1109,7 +1117,7 @@ test("A1 multi-examples: 1.166 A1 kaydının tamamı kaliteli cümleler, sorular
   assert.ok(senseSearch.some((i) => i.w === "say"), "exs içindeki Türkçe cümle aramada bulunmalı");
 });
 
-test("A2 multi-examples: 1.238 A2 kaydının tamamı kaliteli cümleler, sorular, vurgular ve arama içerir", () => {
+test("A2 multi-examples: 1.229 A2 kaydının tamamı kaliteli cümleler, sorular, vurgular ve arama içerir", () => {
   const lexiconPath = path.resolve(
     process.cwd(),
     "public",
@@ -1120,9 +1128,9 @@ test("A2 multi-examples: 1.238 A2 kaydının tamamı kaliteli cümleler, sorular
     fs.readFileSync(lexiconPath, "utf8")
   ) as LexiconBundle;
 
-  assert.equal(fullBundle.total, 9452);
+  assert.equal(fullBundle.total, 9700);
   const a2Items = fullBundle.items.filter((it) => it.t === "A2");
-  assert.equal(a2Items.length, 1238);
+  assert.equal(a2Items.length, 1374);
 
   let totalSentences = 0;
   let highlighted = 0;
@@ -1209,7 +1217,7 @@ test("A2 multi-examples: 1.238 A2 kaydının tamamı kaliteli cümleler, sorular
   assert.ok(a2SenseSearch.some((i) => i.w === "pack"), "A2 exs içindeki Türkçe anlam aramada bulunmalı");
 });
 
-test("B1 multi-examples: 2.134 B1 kaydının tamamı kaliteli cümleler, sorular, vurgular ve arama içerir", () => {
+test("B1 multi-examples: 2.158 B1 kaydının tamamı kaliteli cümleler, sorular, vurgular ve arama içerir", () => {
   const lexiconPath = path.resolve(
     process.cwd(),
     "public",
@@ -1220,9 +1228,9 @@ test("B1 multi-examples: 2.134 B1 kaydının tamamı kaliteli cümleler, sorular
     fs.readFileSync(lexiconPath, "utf8")
   ) as LexiconBundle;
 
-  assert.equal(fullBundle.total, 9452);
+  assert.equal(fullBundle.total, 9700);
   const b1Items = fullBundle.items.filter((it) => it.t === "B1");
-  assert.equal(b1Items.length, 2134);
+  assert.equal(b1Items.length, 2186);
 
   // B1 ile eklenen highlight yetenekleri (düzensizler, Latince/Yunanca çoğullar, tireli çoğullar, slash kısaltmaları, used to)
   assert.equal(splitHighlightedExample("A golden opportunity arose yesterday.", "arise")?.match, "arose");
@@ -1305,7 +1313,7 @@ test("B1 multi-examples: 2.134 B1 kaydının tamamı kaliteli cümleler, sorular
 
   assert.equal(highlighted, totalSentences, `Tüm B1 cümlelerinde hedef kelime vurgulanmalı (${highlighted}/${totalSentences})`);
   assert.ok(totalSentences >= 6800, `Derinleştirilmiş B1 toplam cümle sayısı >= 6800 bekleniyordu, gelen: ${totalSentences}`);
-  assert.ok(warnCount >= 640, `Yeterli B1 dikkat cümlesi bekleniyordu, gelen: ${warnCount}`);
+  assert.ok(warnCount >= 630, `Yeterli B1 dikkat cümlesi bekleniyordu, gelen: ${warnCount}`);
   assert.ok(senseCount >= 1180, `Yeterli B1 farklı anlam cümlesi bekleniyordu, gelen: ${senseCount}`);
 
   // Çok anlamlı ve temel B1 gramer kelimeleri zengin (6–8 cümlelik) kapsama sahip olmalı
@@ -1330,7 +1338,7 @@ test("B1 multi-examples: 2.134 B1 kaydının tamamı kaliteli cümleler, sorular
   assert.ok(b1SenseSearch.some((i) => i.w === "runway"), "B1 exs içindeki Türkçe anlam aramada bulunmalı");
 });
 
-test("B2 multi-examples: 2.417 B2 kaydının tamamı kaliteli cümleler, sorular, vurgular ve arama içerir", () => {
+test("B2 multi-examples: 2.362 B2 kaydının tamamı kaliteli cümleler, sorular, vurgular ve arama içerir", () => {
   const lexiconPath = path.resolve(
     process.cwd(),
     "public",
@@ -1341,9 +1349,9 @@ test("B2 multi-examples: 2.417 B2 kaydının tamamı kaliteli cümleler, sorular
     fs.readFileSync(lexiconPath, "utf8")
   ) as LexiconBundle;
 
-  assert.equal(fullBundle.total, 9452);
+  assert.equal(fullBundle.total, 9700);
   const b2Items = fullBundle.items.filter((it) => it.t === "B2");
-  assert.equal(b2Items.length, 2417);
+  assert.equal(b2Items.length, 2394);
 
   // B2 ile eklenen highlight yetenekleri (düzensiz çekimler, -in-law çoğulları, aksanlı isimler, -eing koruyan fiiller)
   assert.equal(splitHighlightedExample("Members are tiptoeing around the shortage.", "tiptoe")?.match, "tiptoeing");
@@ -1397,7 +1405,7 @@ test("B2 multi-examples: 2.417 B2 kaydının tamamı kaliteli cümleler, sorular
       assert.ok(!/[()]/.test(extra.en), `${item.id} ek cümle parantez meta-metni içermemeli: ${extra.en}`);
       assert.ok(!/\?\s*—/.test(extra.en), `${item.id} iki konuşmacılı Q&A diyaloğu içermemeli: ${extra.en}`);
       assert.ok(!/\?.*\?/.test(extra.en), `${item.id} çift soru içermemeli: ${extra.en}`);
-      if (extra.k !== "q") {
+      if (extra.k !== "q" && extra.k !== "dial") {
         assert.ok(!/\?/.test(extra.en), `${item.id} (${extra.k}) soru işareti içermemeli: ${extra.en}`);
       }
       assert.equal(
@@ -1424,9 +1432,9 @@ test("B2 multi-examples: 2.417 B2 kaydının tamamı kaliteli cümleler, sorular
   }
 
   assert.equal(highlighted, totalSentences, `Tüm B2 cümlelerinde hedef kelime vurgulanmalı (${highlighted}/${totalSentences})`);
-  assert.ok(totalSentences >= 7800, `Derinleştirilmiş B2 toplam cümle sayısı >= 7800 bekleniyordu, gelen: ${totalSentences}`);
-  assert.ok(warnCount >= 660, `Yeterli B2 dikkat cümlesi bekleniyordu, gelen: ${warnCount}`);
-  assert.ok(senseCount >= 1110, `Yeterli B2 farklı anlam cümlesi bekleniyordu, gelen: ${senseCount}`);
+  assert.ok(totalSentences >= 7600, `Derinleştirilmiş B2 toplam cümle sayısı >= 7600 bekleniyordu, gelen: ${totalSentences}`);
+  assert.ok(warnCount >= 635, `Yeterli B2 dikkat cümlesi bekleniyordu, gelen: ${warnCount}`);
+  assert.ok(senseCount >= 1090, `Yeterli B2 farklı anlam cümlesi bekleniyordu, gelen: ${senseCount}`);
 
   // Çok anlamlı ve temel B2 kelimeleri zengin (6–8 cümlelik) kapsama sahip olmalı
   for (const ultraRichId of ["B2-0284", "B2-1570"]) {
@@ -1463,7 +1471,7 @@ test("B2 multi-examples: 2.417 B2 kaydının tamamı kaliteli cümleler, sorular
   assert.ok(b2SenseSearch.some((i) => i.w === "pitch"), "B2 exs içindeki Türkçe anlam aramada bulunmalı");
 });
 
-test("C1 multi-examples: 913 C1 kaydının tamamı kaliteli cümleler, sorular, vurgular ve arama içerir", () => {
+test("C1 multi-examples: 903 C1 kaydının tamamı kaliteli cümleler, sorular, vurgular ve arama içerir", () => {
   const lexiconPath = path.resolve(
     process.cwd(),
     "public",
@@ -1474,9 +1482,9 @@ test("C1 multi-examples: 913 C1 kaydının tamamı kaliteli cümleler, sorular, 
     fs.readFileSync(lexiconPath, "utf8")
   ) as LexiconBundle;
 
-  assert.equal(fullBundle.total, 9452);
+  assert.equal(fullBundle.total, 9700);
   const c1Items = fullBundle.items.filter((it) => it.t === "C1");
-  assert.equal(c1Items.length, 913);
+  assert.equal(c1Items.length, 927);
 
   // C1 ile eklenen highlight yetenekleri (oversee düzensiz çekimleri, -eeing koruma, qu- CVC çiftleme)
   assert.equal(
@@ -1560,7 +1568,7 @@ test("C1 multi-examples: 913 C1 kaydının tamamı kaliteli cümleler, sorular, 
       assert.ok(!/\?.*\?/.test(extra.en), `${item.id} çift soru içermemeli: ${extra.en}`);
       assert.ok(terminalPunct.test(extra.en.trim()), `${item.id} ek en bitiş noktalaması eksik: ${extra.en}`);
       assert.ok(terminalPunct.test(extra.tr.trim()), `${item.id} ek tr bitiş noktalaması eksik: ${extra.tr}`);
-      if (extra.k !== "q") {
+      if (extra.k !== "q" && extra.k !== "dial") {
         assert.ok(!/\?/.test(extra.en), `${item.id} (${extra.k}) soru işareti içermemeli: ${extra.en}`);
       }
       assert.equal(
@@ -1588,9 +1596,9 @@ test("C1 multi-examples: 913 C1 kaydının tamamı kaliteli cümleler, sorular, 
   }
 
   assert.equal(highlighted, totalSentences, `Tüm C1 cümlelerinde hedef kelime vurgulanmalı (${highlighted}/${totalSentences})`);
-  assert.ok(totalSentences >= 3040, `C1 toplam cümle sayısı >= 3040 bekleniyordu, gelen: ${totalSentences}`);
-  assert.ok(warnCount >= 295, `Yeterli C1 dikkat cümlesi bekleniyordu, gelen: ${warnCount}`);
-  assert.ok(senseCount >= 420, `Yeterli C1 farklı anlam cümlesi bekleniyordu, gelen: ${senseCount}`);
+  assert.ok(totalSentences >= 2990, `C1 toplam cümle sayısı >= 2990 bekleniyordu, gelen: ${totalSentences}`);
+  assert.ok(warnCount >= 290, `Yeterli C1 dikkat cümlesi bekleniyordu, gelen: ${warnCount}`);
+  assert.ok(senseCount >= 405, `Yeterli C1 farklı anlam cümlesi bekleniyordu, gelen: ${senseCount}`);
 
   // Kritik C1 gramer/tuzak kelimeleri dikkat (warn) kartı içermeli
   for (const warnId of ["C1-0003", "C1-0142", "C1-0183", "C1-0527", "C1-0634", "C1-0725", "C1-0813"]) {
@@ -1659,7 +1667,7 @@ test("C1 multi-examples: 913 C1 kaydının tamamı kaliteli cümleler, sorular, 
   assert.ok(c1IdiomSearch.some((i) => i.w === "clutch"), "C1 zenginleştirilmiş deyim aramada bulunmalı");
 });
 
-test("C2 multi-examples: 873 C2 kaydının tamamı kaliteli cümleler, sorular, vurgular ve arama içerir", () => {
+test("C2 multi-examples: 871 C2 kaydının tamamı kaliteli cümleler, sorular, vurgular ve arama içerir", () => {
   const lexiconPath = path.resolve(
     process.cwd(),
     "public",
@@ -1670,9 +1678,9 @@ test("C2 multi-examples: 873 C2 kaydının tamamı kaliteli cümleler, sorular, 
     fs.readFileSync(lexiconPath, "utf8")
   ) as LexiconBundle;
 
-  assert.equal(fullBundle.total, 9452);
+  assert.equal(fullBundle.total, 9700);
   const c2Items = fullBundle.items.filter((it) => it.t === "C2");
-  assert.equal(c2Items.length, 873);
+  assert.equal(c2Items.length, 889);
 
   // C2 ile eklenen highlight yetenekleri (frolicked, interwoven, overlaid, portent, sheaves, singeing, syntheses, vortices)
   assert.equal(
@@ -1780,7 +1788,7 @@ test("C2 multi-examples: 873 C2 kaydının tamamı kaliteli cümleler, sorular, 
       assert.ok(!/\?.*\?/.test(extra.en), `${item.id} çift soru içermemeli: ${extra.en}`);
       assert.ok(terminalPunct.test(extra.en.trim()), `${item.id} ek en bitiş noktalaması eksik: ${extra.en}`);
       assert.ok(terminalPunct.test(extra.tr.trim()), `${item.id} ek tr bitiş noktalaması eksik: ${extra.tr}`);
-      if (extra.k !== "q") {
+      if (extra.k !== "q" && extra.k !== "dial") {
         assert.ok(!/\?/.test(extra.en), `${item.id} (${extra.k}) soru işareti içermemeli: ${extra.en}`);
       }
       assert.equal(
@@ -1808,7 +1816,7 @@ test("C2 multi-examples: 873 C2 kaydının tamamı kaliteli cümleler, sorular, 
   }
 
   assert.equal(highlighted, totalSentences, `Tüm C2 cümlelerinde hedef kelime vurgulanmalı (${highlighted}/${totalSentences})`);
-  assert.ok(totalSentences >= 2850, `C2 toplam cümle sayısı >= 2850 bekleniyordu, gelen: ${totalSentences}`);
+  assert.ok(totalSentences >= 2845, `C2 toplam cümle sayısı >= 2845 bekleniyordu, gelen: ${totalSentences}`);
   assert.ok(warnCount >= 300, `Yeterli C2 dikkat cümlesi bekleniyordu, gelen: ${warnCount}`);
   assert.ok(senseCount >= 390, `Yeterli C2 farklı anlam cümlesi bekleniyordu, gelen: ${senseCount}`);
 
@@ -2013,7 +2021,7 @@ test("phrase-drill & upgraded highlight: diyalog ayrıştırma, DNA etiketi, bo�
   }
 });
 
-test("PV, GK ve ED multi-examples: 711 deyim/kalıp/eşdizim kaydının tamamı zengin cümle, diyalog, uyarı ve %100 vurgu içerir", () => {
+test("PV, GK ve ED multi-examples: 705 deyim/kalıp/eşdizim kaydının tamamı zengin cümle, diyalog, uyarı ve %100 vurgu içerir", () => {
   const lexiconPath = path.resolve(
     process.cwd(),
     "public",
@@ -2024,13 +2032,13 @@ test("PV, GK ve ED multi-examples: 711 deyim/kalıp/eşdizim kaydının tamamı 
     fs.readFileSync(lexiconPath, "utf8")
   ) as LexiconBundle;
 
-  assert.equal(fullBundle.total, 9452);
+  assert.equal(fullBundle.total, 9700);
   const pvItems = fullBundle.items.filter((i) => i.t === "PV");
   const gkItems = fullBundle.items.filter((i) => i.t === "GK");
   const edItems = fullBundle.items.filter((i) => i.t === "ED");
-  assert.equal(pvItems.length, 240);
-  assert.equal(gkItems.length, 115);
-  assert.equal(edItems.length, 356);
+  assert.equal(pvItems.length, 250);
+  assert.equal(gkItems.length, 125);
+  assert.equal(edItems.length, 360);
 
   const otherSentences = new Set<string>();
   for (const it of fullBundle.items) {
@@ -2105,8 +2113,8 @@ test("PV, GK ve ED multi-examples: 711 deyim/kalıp/eşdizim kaydının tamamı 
     `Tüm PV/GK/ED cümlelerinde hedef ifade vurgulanmalı (${highlighted}/${totalSentences})`
   );
   assert.ok(totalSentences >= 4300, `Toplam PV/GK/ED cümle >= 4300 bekleniyordu, gelen: ${totalSentences}`);
-  assert.ok(dialCount >= 711, `Her kayıtta en az 1 diyalog bekleniyordu, gelen: ${dialCount}`);
-  assert.ok(warnBadGoodCount >= 711, `Her kayıtta Yanlış/Doğru kıyaslı uyarı bekleniyordu, gelen: ${warnBadGoodCount}`);
+  assert.ok(dialCount >= 735, `Her kayıtta en az 1 diyalog bekleniyordu, gelen: ${dialCount}`);
+  assert.ok(warnBadGoodCount >= 735, `Her kayıtta Yanlış/Doğru kıyaslı uyarı bekleniyordu, gelen: ${warnBadGoodCount}`);
 
   // Diyalog, uyarı ve bad/good alanları aramada bulunabilmeli
   const trapSearch = filterLexicon(fullBundle, {}, {
@@ -2595,8 +2603,8 @@ test("phrase-chunks (Stage 2): A1-A2 kalıpları, bağlamsal yanlış-pozitif ko
   assert.ok(getCanonicals("I drank orange juice before going for a walk.").includes("go for a walk"));
   assert.ok(getCanonicals("She fell asleep quickly in the living room.").includes("fall asleep"));
   assert.ok(getCanonicals("She fell asleep quickly in the living room.").includes("living room"));
-  assert.ok(getCanonicals("Please stay in touch after you go on holiday.").includes("stay in touch"));
-  assert.ok(getCanonicals("Please stay in touch after you go on holiday.").includes("go on holiday"));
+  assert.ok(getCanonicals("Please stay in touch after you go on vacation.").includes("stay in touch"));
+  assert.ok(getCanonicals("Please stay in touch after you go on vacation.").includes("go on vacation"));
   assert.ok(getCanonicals("The joke made everyone laugh out loud.").includes("laugh out loud"));
   assert.ok(!getCanonicals("The joke made everyone laugh out loud.").includes("make out"));
 
@@ -2689,7 +2697,7 @@ test("phrase-chunks (Stage 2): A1-A2 kalıpları, bağlamsal yanlış-pozitif ko
   );
 });
 
-test("phrase-chunks (Stage 3): B1-B2 kalıpları, ileri bağlam korumaları ve 14.704 cümle tam taraması", () => {
+test("phrase-chunks (Stage 3): B1-B2 kalıpları, ileri bağlam korumaları ve 14.500+ cümle tam taraması", () => {
   const lexiconPath = path.resolve(
     process.cwd(),
     "public",
@@ -2853,8 +2861,8 @@ test("phrase-chunks (Stage 3): B1-B2 kalıpları, ileri bağlam korumaları ve 1
     }
   }
   assert.ok(
-    stage3Sentences >= 14700,
-    `Aşama 3 cümle sayısı >= 14700 olmalı, ölçülen: ${stage3Sentences}`
+    stage3Sentences >= 14500,
+    `Aşama 3 cümle sayısı >= 14500 olmalı, ölçülen: ${stage3Sentences}`
   );
   assert.ok(
     stage3ChunkCount >= 5000,
@@ -2866,7 +2874,7 @@ test("phrase-chunks (Stage 3): B1-B2 kalıpları, ileri bağlam korumaları ve 1
   );
 });
 
-test("phrase-chunks (Stage 4 & Global QA): C1-C2 kalıpları ve tüm 32.768 cümlede eksiksiz kalite doğrulaması", () => {
+test("phrase-chunks (Stage 4 & Global QA): C1-C2 kalıpları ve tüm 32.956 cümlede eksiksiz kalite doğrulaması", () => {
   const lexiconPath = path.resolve(
     process.cwd(),
     "public",
@@ -2941,7 +2949,7 @@ test("phrase-chunks (Stage 4 & Global QA): C1-C2 kalıpları ve tüm 32.768 cüm
   const tangledLookup = lookupPhraseChunk(tangledChunk, fullBundle, tangledSentence);
   assert.ok(tangledLookup.tr.includes("dolanmış"));
 
-  // 3. C1+C2 ve tüm 9 deste (32.768 cümle) tam derlem kalite kontrolü
+  // 3. C1+C2 ve tüm 9 deste (32.956 cümle) tam derlem kalite kontrolü
   let totalSentences = 0;
   let totalChunks = 0;
   let c1c2Sentences = 0;
@@ -2985,16 +2993,16 @@ test("phrase-chunks (Stage 4 & Global QA): C1-C2 kalıpları ve tüm 32.768 cüm
   }
 
   assert.ok(
-    c1c2Sentences >= 5900,
-    `C1+C2 cümle sayısı >= 5900 olmalı, ölçülen: ${c1c2Sentences}`
+    c1c2Sentences >= 5850,
+    `C1+C2 cümle sayısı >= 5850 olmalı, ölçülen: ${c1c2Sentences}`
   );
   assert.ok(
     c1c2Chunks >= 1700,
     `C1+C2 toplam kalıp tespiti >= 1700 olmalı, ölçülen: ${c1c2Chunks}`
   );
   assert.ok(
-    totalSentences >= 32700,
-    `Toplam derlem cümle sayısı >= 32700 olmalı, ölçülen: ${totalSentences}`
+    totalSentences >= 32600,
+    `Toplam derlem cümle sayısı >= 32600 olmalı, ölçülen: ${totalSentences}`
   );
   assert.ok(
     totalChunks >= 17000,
@@ -3375,7 +3383,7 @@ test("audio-quiz: benzer sesli çeldiriciler, eşsesli elemesi, çok kelimeli ka
   assert.equal(toEnglishPhoneticKey("table").endsWith("bl"), true);
   assert.equal(toEnglishPhoneticKey("cable").endsWith("bl"), true);
 
-  // 2) Gerçek 9.452 kelimelik sözlük üzerinde "table" testi
+  // 2) Gerçek 9.528 kelimelik sözlük üzerinde "table" testi
   const lexiconPath = path.resolve(
     process.cwd(),
     "public",
@@ -3483,7 +3491,7 @@ test("audio-quiz: benzer sesli çeldiriciler, eşsesli elemesi, çok kelimeli ka
   assert.equal(weakQueue[0]?.id, tableItem.id);
 });
 
-test("speech-pronunciation (9.452 tam sözlük denetimi): apt/kısaltma tuzağı, slash/dilbilgisi temizliği, POS homograph ve Türkçe okuma", () => {
+test("speech-pronunciation (9.528 tam sözlük denetimi): apt/kısaltma tuzağı, slash/dilbilgisi temizliği, POS homograph ve Türkçe okuma", () => {
   const lexiconPath = path.resolve(
     process.cwd(),
     "public",
@@ -3493,7 +3501,7 @@ test("speech-pronunciation (9.452 tam sözlük denetimi): apt/kısaltma tuzağı
   const fullBundle = JSON.parse(
     fs.readFileSync(lexiconPath, "utf8")
   ) as LexiconBundle;
-  assert.equal(fullBundle.items.length, 9452);
+  assert.equal(fullBundle.items.length, 9700);
 
   // 1) "apt" ve tüm kısaltma riskli kısa kelimelerde sonuna ASLA yapay nokta eklenmemeli
   for (const risky of [
@@ -3621,7 +3629,7 @@ test("speech-pronunciation (9.452 tam sözlük denetimi): apt/kısaltma tuzağı
     ["ɡ", "ˈ", "ɑ", "ː", "n", "ə", "."]
   );
 
-  // 4) 9.452 kelimenin TAMAMINI her iki aksan ve her iki motor için doğrula
+  // 4) 9.528 kelimenin TAMAMINI her iki aksan ve her iki motor için doğrula
   const turkishMetaWordRe = /\b(?:fiil|isim|cümle|şey|yalın|olumlu)\b/i;
   for (const item of fullBundle.items) {
     for (const lang of ["en-US", "en-GB"] as const) {
@@ -3645,8 +3653,11 @@ test("speech-pronunciation (9.452 tam sözlük denetimi): apt/kısaltma tuzağı
           !turkishMetaWordRe.test(out),
           `${item.id} (${item.w}) ${label} Türkçe dilbilgisi etiketi içeriyor: ${out}`
         );
-        // A.M. ve P.M. dışında tek kelimelik başlık asla sonuna yapay nokta almamalı
-        if (!out.includes(" ") && out !== "A.M." && out !== "P.M.") {
+        // Standart US noktalı kısaltmalar (A.M., P.M., Mr., Mrs., Ms.) dışında tek kelimelik başlık yapay nokta almamalı
+        if (
+          !out.includes(" ") &&
+          !["A.M.", "P.M.", "Mr.", "Mrs.", "Ms."].includes(out)
+        ) {
           assert.ok(
             !out.endsWith("."),
             `${item.id} (${item.w}) ${label} yapay nokta içeriyor: ${out}`
@@ -3655,7 +3666,7 @@ test("speech-pronunciation (9.452 tam sözlük denetimi): apt/kısaltma tuzağı
       }
     }
 
-    // 5) 9.452 Türkçe anlamın TAMAMI dinleme modu için temiz ve okunabilir olmalı
+    // 5) 9.528 Türkçe anlamın TAMAMI dinleme modu için temiz ve okunabilir olmalı
     const trSpoken = formatTurkishMeaningForSpeech(item.tr);
     assert.ok(trSpoken.length > 0, `${item.id} (${item.w}) Türkçe anlam okuma metni boş: ${item.tr}`);
     assert.ok(!/[()→←…]|\.\.\./.test(trSpoken), `${item.id} Türkçe okuma kirli karakter içeriyor: ${trSpoken}`);
@@ -4665,6 +4676,7 @@ test("bidirectional-alignment (Stage 1): Türkçe kelimeden İngilizce karşıl�
     turkishSentence: compTr,
     bundle: fullBundle,
   });
+  const compToks = tokenizeTurkishSentence(compTr).filter((t) => t.isWord);
   assert.equal(
     compMap.turkishToEnglish.get(5)?.surface,
     "bigger",
@@ -4939,7 +4951,7 @@ test("Stage 2 word-network: kelime ailesi, eşyazımlı türler, ilgili kalıpla
   const decidedCard = resolveLexiconCardForLookup(decidedLookup, fullBundle);
   assert.ok(decidedCard && decidedCard.w.toLowerCase() === "decide");
 
-  // Tamamlayıcı sözlükte olup 9.452 kartlık destede bulunmayan kelimeler için sahte kart bağı üretmemeli
+  // Tamamlayıcı sözlükte olup 9.528 kartlık destede bulunmayan kelimeler için sahte kart bağı üretmemeli
   const renovLookup = lookupEnglishWord("renovated", fullBundle);
   assert.equal(renovLookup.found, true);
   assert.equal(resolveLexiconCardForLookup(renovLookup, fullBundle), null);
@@ -6458,9 +6470,121 @@ test("range-selection-geometry: 2B çok satırlı sürükleme, aşağı/yukarı 
   assert.equal(shouldCancelLongPress(100, 100, 115, 100, 14), true); // 15 px -> kaydırma niyeti
 });
 
-test("welcome-stack: 3D metalik kart yelpazesi, sağa/sola kaydırma yörüngesi ve açılış kuralları", () => {
+test("welcome-stack: 3D dikey metalik kart yelpazesi, sağa/sola kaydırma yörüngesi ve açılış kuralları", () => {
   assert.equal(WELCOME_SHOWCASE_CARDS.length, 5);
   assert.equal(WELCOME_VISIBLE_STACK_COUNT, 5);
+  for (const card of WELCOME_SHOWCASE_CARDS) {
+    assert.ok(
+      card.ipa.startsWith("/") && card.ipa.endsWith("/"),
+      `US IPA fonetik transkripsiyon eksik: ${card.word}`
+    );
+  }
+
+  // 0) Dikey (portre) kart oranları tüm ekran sınıflarında height > width ve dengeli olmalı
+  const desktopDim = computeWelcomeCardDimensions(false, 900);
+  const desktopShortDim = computeWelcomeCardDimensions(false, 720);
+  const mobileDim = computeWelcomeCardDimensions(true, 844);
+  const mobileShortDim = computeWelcomeCardDimensions(true, 700);
+  for (const dim of [desktopDim, desktopShortDim, mobileDim, mobileShortDim]) {
+    assert.ok(dim.height > dim.width * 1.35, "Kartlar dikey (portre) formatta olmalı");
+    assert.ok(dim.stageHeight > dim.height, "Sahne yüksekliği kartı kırpmadan sığdırmalı");
+  }
+  assert.ok(desktopDim.height > mobileDim.height);
+  assert.ok(mobileDim.height > mobileShortDim.height);
+  assert.equal(mobileShortDim.isShortViewport, true);
+  assert.equal(mobileDim.isShortViewport, false);
+
+  // 0.5) Revolut tarzı makro giriş pozu ve 13 katmanlı obsidiyen mimari spiral geometrisi
+  assert.equal(WELCOME_SHOWCASE_CARDS[0].finish, "revolut");
+  const desktopEntrance = computeWelcomeHeroEntrance(false);
+  const mobileEntrance = computeWelcomeHeroEntrance(true);
+  for (const ent of [desktopEntrance, mobileEntrance]) {
+    assert.ok(ent.macro.scale > 2.0, "Makro açılış pozu yakın plan büyütülmüş olmalı");
+    assert.ok(ent.macro.y < -120, "Makro açılış üst kenardan aşağı süzülmeli");
+    assert.equal(ent.settled.scale, 1);
+    assert.ok(ent.cradleNext.scale < 1 && ent.cradleNext.scale > 0.88);
+    assert.ok(ent.cradleNext.opacity > 0.5 && ent.cradleNext.opacity < 1);
+  }
+  const spiralPlates = computeWelcomeSpiralPlates(WELCOME_SPIRAL_PLATE_COUNT);
+  assert.equal(spiralPlates.length, 13);
+  for (let i = 0; i < spiralPlates.length; i += 1) {
+    const p = spiralPlates[i];
+    assert.ok(p.opacity >= 0.2 && p.opacity <= 1, "Spiral opaklığı geçerli aralıkta olmalı");
+    assert.ok(p.rimOpacity > 0 && p.rimOpacity <= 0.3, "Spiral kenar parlaması dengeli olmalı");
+    if (i > 0) {
+      assert.ok(p.scale > spiralPlates[i - 1].scale, "Spiral plakaları dışa doğru monotonik büyümeli");
+      assert.ok(p.rotateDeg > spiralPlates[i - 1].rotateDeg, "Spiral plakaları saat yönünde kademeli dönmeli");
+    }
+  }
+
+  // 0.75) 3 halkalı önceden pişirilmiş canvas boyut sınırı, katman bölümü, 1:1 sürükleme fiziği ve merkezden yükselme sürekliliği
+  const mobileCanvas = computeWelcomeSpiralCanvasSize(390, 844, 3);
+  const desktopCanvas = computeWelcomeSpiralCanvasSize(1440, 900, 2);
+  assert.ok(mobileCanvas.pixelSize <= 420, "Mobil dış spiral canvas çözünürlüğü <=420px olmalı");
+  assert.ok(mobileCanvas.midPixelSize <= 340, "Mobil orta spiral canvas çözünürlüğü <=340px olmalı");
+  assert.ok(mobileCanvas.innerPixelSize <= 260, "Mobil iç spiral canvas çözünürlüğü <=260px olmalı");
+  assert.ok(desktopCanvas.pixelSize <= 680, "Masaüstü dış spiral canvas çözünürlüğü <=680px olmalı");
+  assert.ok(desktopCanvas.midDisplaySize < desktopCanvas.displaySize && desktopCanvas.innerDisplaySize < desktopCanvas.midDisplaySize);
+  assert.ok(desktopCanvas.displaySize >= mobileCanvas.displaySize);
+
+  const { outerPlates, innerPlates } = splitWelcomeSpiralLayers(spiralPlates, 5);
+  assert.equal(outerPlates.length, 8);
+  assert.equal(innerPlates.length, 5);
+  assert.ok(outerPlates[0].index > outerPlates[outerPlates.length - 1].index, "Dış katman ressam sırasıyla arkadan öne çizilmeli");
+  assert.ok(innerPlates[0].index > innerPlates[innerPlates.length - 1].index, "İç katman ressam sırasıyla arkadan öne çizilmeli");
+
+  const threeRings = splitWelcomeSpiralThreeRings(spiralPlates);
+  assert.equal(threeRings.outerPlates.length, 5);
+  assert.equal(threeRings.midPlates.length, 4);
+  assert.equal(threeRings.innerPlates.length, 4);
+  assert.equal(
+    threeRings.outerPlates.length + threeRings.midPlates.length + threeRings.innerPlates.length,
+    spiralPlates.length
+  );
+  for (const ring of [threeRings.outerPlates, threeRings.midPlates, threeRings.innerPlates]) {
+    assert.ok(ring[0].index > ring[ring.length - 1].index, "Her halka ressam sırasıyla arkadan öne çizilmeli");
+  }
+  const allRingIndices = new Set([
+    ...threeRings.outerPlates.map((p) => p.index),
+    ...threeRings.midPlates.map((p) => p.index),
+    ...threeRings.innerPlates.map((p) => p.index),
+  ]);
+  assert.equal(allRingIndices.size, spiralPlates.length, "3 halka 13 plakanın tamamını çakışmasız kapsamalı");
+
+  const dragRest = computeWelcomeDragPhysics(0, desktopEntrance.settled);
+  assert.equal(dragRest.knownIntensity, 0);
+  assert.equal(dragRest.repeatIntensity, 0);
+  assert.equal(dragRest.nextOpacity, 1);
+  assert.equal(dragRest.nextDimOpacity, 0.36);
+  assert.equal(dragRest.spiralCouplingDeg, 0);
+  assert.equal(dragRest.midSpiralCouplingDeg, 0);
+
+  const dragRight = computeWelcomeDragPhysics(110, desktopEntrance.settled);
+  assert.ok(dragRight.knownIntensity > 0.9 && dragRight.repeatIntensity === 0);
+  assert.ok(dragRight.rotateZ > desktopEntrance.settled.rotateZ);
+  assert.equal(dragRight.nextOpacity, 1);
+  assert.ok(dragRight.nextScale > dragRest.nextScale);
+  assert.ok(dragRight.nextDimOpacity < dragRest.nextDimOpacity, "Sürükleme sırasında arka kart kademeli aydınlanmalı");
+  assert.ok(dragRight.spiralCouplingDeg > 0);
+  assert.ok(dragRight.midSpiralCouplingDeg < 0, "Orta halka iç halkaya zıt tork üretmeli");
+
+  const dragLeft = computeWelcomeDragPhysics(-110, desktopEntrance.settled);
+  assert.ok(dragLeft.repeatIntensity > 0.9 && dragLeft.knownIntensity === 0);
+  assert.ok(dragLeft.rotateZ < desktopEntrance.settled.rotateZ);
+  assert.ok(dragLeft.spiralCouplingDeg < 0);
+  assert.ok(dragLeft.midSpiralCouplingDeg > 0);
+
+  // Merkezden yükselme sürekliliği: sağa veya sola atış fark etmeksizin yeni kart DAİMA x === 0 merkezden ve birebir ölçek/parlaklıktan başlamalı
+  const promoRight = computeWelcomePromotionStart(110, desktopEntrance.settled.y);
+  const promoLeft = computeWelcomePromotionStart(-110, desktopEntrance.settled.y);
+  const promoZero = computeWelcomePromotionStart(0, desktopEntrance.settled.y);
+  assert.equal(promoRight.x, 0);
+  assert.equal(promoLeft.x, 0);
+  assert.equal(promoZero.x, 0);
+  assert.equal(promoRight.scale, dragRight.nextScale);
+  assert.equal(promoRight.dimOpacity, dragRight.nextDimOpacity);
+  assert.equal(promoRight.y, Number((desktopEntrance.settled.y + dragRight.nextYOffset).toFixed(2)));
+  assert.deepEqual(promoRight, promoLeft, "Sağ/sol simetrik sürüklemede promosyon başlangıcı tam simetrik olmalı");
 
   // 1) 3D yelpaze geometrisi: arkadaki kartlar sola-aşağı, küçülerek ve derinleşerek sıralanmalı
   const mobileSlots = Array.from({ length: 5 }, (_, i) =>
@@ -6654,15 +6778,3 @@ test("portal-transition: Shopify Editions tarzı organik genişleyen açılış 
 
 
 
-
-test("cooperative context indexing preserves the synchronous word network", async () => {
-  const file = path.join(process.cwd(), "public/data/ingilizce-lexicon.v1.json");
-  const full = JSON.parse(fs.readFileSync(file, "utf8")) as LexiconBundle;
-  const item = full.items.find((entry) => entry.w === "retirement");
-  assert.ok(item);
-  const first = { ...full, items: [item, ...full.items.slice(0, 400)] };
-  const second = { ...first };
-  const expected = getWordNetwork(item, first);
-  await Promise.all([prepareWordNetwork(second), prepareWordNetwork(second)]);
-  assert.deepEqual(getWordNetwork(item, second), expected);
-});

@@ -1,6 +1,8 @@
 import { TRACK_META } from "./lexicon-loader";
+import { customWeakWordToLexiconItem } from "./lookup-weak-words";
 import {
   LEXICON_TRACKS,
+  type CustomWeakWord,
   type DeckId,
   type DeckOrder,
   type LexiconBundle,
@@ -104,7 +106,7 @@ type TrackBucketMap = Record<LexiconTrack, LexiconItem[]>;
 const trackBucketCache = new WeakMap<LexiconBundle, TrackBucketMap>();
 
 /**
- * 9.452 maddelik sözlüğü deste (track) bazında tek seferde indeksler (WeakMap).
+ * 9.528 maddelik sözlüğü deste (track) bazında tek seferde indeksler (WeakMap).
  * Sonraki oturum kurulumları, bölüm aramaları ve sayaçlar O(trackSize) hızında çalışır.
  */
 export function getTrackItems(
@@ -149,12 +151,28 @@ export function getDeckMeta(deckId: DeckId): DeckMeta {
   };
 }
 
+function getActiveCustomWeakWords(
+  progress: Record<string, ProgressRecord>,
+  customWeakWords?: Record<string, CustomWeakWord>
+): CustomWeakWord[] {
+  if (!customWeakWords) return [];
+  const active: CustomWeakWord[] = [];
+  for (const word of Object.values(customWeakWords)) {
+    if (progress[word.id]?.status === "bilmiyorum") {
+      active.push(word);
+    }
+  }
+  active.sort((a, b) => b.addedAt - a.addedAt);
+  return active;
+}
+
 /**
  * Tüm desteler için "biliyorum / toplam" ve "bilmediklerim" sayılarını hesaplar.
  */
 export function computeDeckSummaries(
   bundle: LexiconBundle,
-  progress: Record<string, ProgressRecord>
+  progress: Record<string, ProgressRecord>,
+  customWeakWords?: Record<string, CustomWeakWord>
 ): { decks: DeckSummary[]; weakCount: number } {
   const decks: DeckSummary[] = [];
   let weakCount = 0;
@@ -184,6 +202,8 @@ export function computeDeckSummaries(
     });
   }
 
+  weakCount += getActiveCustomWeakWords(progress, customWeakWords).length;
+
   return { decks, weakCount };
 }
 
@@ -198,7 +218,8 @@ export function buildDeckSession(
   savedCursor: number,
   skipKnown: boolean,
   order: DeckOrder = "sequential",
-  shuffleSeed = 1
+  shuffleSeed = 1,
+  customWeakWords?: Record<string, CustomWeakWord>
 ): DeckSession {
   const safeCursor =
     Number.isFinite(savedCursor) && savedCursor > 0
@@ -212,6 +233,13 @@ export function buildDeckSession(
       if (progress[item.id]?.status === "bilmiyorum") {
         rawQueue.push({ item, deckIndex: rawQueue.length });
       }
+    }
+    const activeCustom = getActiveCustomWeakWords(progress, customWeakWords);
+    for (let i = 0; i < activeCustom.length; i += 1) {
+      rawQueue.push({
+        item: customWeakWordToLexiconItem(activeCustom[i]),
+        deckIndex: rawQueue.length,
+      });
     }
 
     if (order === "shuffle") {
@@ -317,7 +345,8 @@ export function getDeckSections(
 export function computeSingleDeckCounts(
   bundle: LexiconBundle,
   progress: Record<string, ProgressRecord>,
-  deckId: DeckId
+  deckId: DeckId,
+  customWeakWords?: Record<string, CustomWeakWord>
 ): { known: number; unknown: number; total: number } {
   let known = 0;
   let unknown = 0;
@@ -328,6 +357,7 @@ export function computeSingleDeckCounts(
         unknown += 1;
       }
     }
+    unknown += getActiveCustomWeakWords(progress, customWeakWords).length;
     return { known: 0, unknown, total: unknown };
   }
 

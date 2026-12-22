@@ -1,6 +1,5 @@
 "use client";
 
-import { discardPiperWorker, preparePiperWorker } from "@/lib/ingilizce/piper-worker-client";
 import { memo, useEffect, useRef, useState } from "react";
 import { m } from "motion/react";
 import {
@@ -207,14 +206,11 @@ export const VoiceManager = memo(function VoiceManager({
     if (downloadProgress) return;
 
     try {
-      const prepare = preparePiperWorker();
       await downloadLocalNeuralVoice(voice.id, (progress) => {
         if (mountedRef.current) {
           setDownloadProgress(progress);
         }
       });
-      await prepare;
-      await preparePiperWorker(voice.id);
 
       const ids = await listStoredLocalNeuralVoices();
       if (mountedRef.current) {
@@ -246,7 +242,6 @@ export const VoiceManager = memo(function VoiceManager({
     try {
       await removeLocalNeuralVoice(voice.id);
       await clearCachedAudioForVoice(voice.id);
-      discardPiperWorker();
       const ids = await listStoredLocalNeuralVoices();
       if (mountedRef.current) {
         onStoredVoicesChangeRef.current(ids);

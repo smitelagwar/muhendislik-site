@@ -6,6 +6,8 @@ export type UtteranceKind =
   | "short-phrase"
   | "sentence";
 
+export type SpeechDeliveryStyle = "natural" | "articulated";
+
 export interface VitsScalePlanInput {
   baseNoiseScale: number;
   baseLengthScale: number;
@@ -14,6 +16,7 @@ export interface VitsScalePlanInput {
   phonemeCount: number;
   requestedRate: number;
   lang: TtsSpeechLang;
+  delivery?: SpeechDeliveryStyle;
 }
 
 export interface VitsScalePlan {
@@ -492,6 +495,209 @@ export function refinePhonemesForTeaching(
   return result;
 }
 
+const PHONEME_PAUSE_PUNCT = new Set([
+  ",",
+  ";",
+  ":",
+  ".",
+  "!",
+  "?",
+  "—",
+  "–",
+  "…",
+]);
+
+const PHONEME_THOUGHT_GROUP_PUNCT = new Set([",", ";", ":", "—", "–"]);
+const GROUP_END_PUNCT_RE = /[,;:—–.!?…]$/;
+
+/**
+ * Ana dili İngilizce olan bir konuşmacının cümleyi ayırdığı anlam/nefes
+ * öbeklerini (`Thought Groups`) her iki çevrimdışı ses motorunun (Piper VITS
+ * ve Cihaz Sesi) doğal devam tonlaması + hafif nefes boşluğuyla okuyabileceği
+ * temiz metne dönüştürür. Mevcut noktalama işaretlerini asla çiftlemez.
+ */
+export function formatThoughtGroupsForSpeech(
+  breathGroups: readonly string[]
+): string {
+  const cleaned = breathGroups
+    .map((g) => g.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  if (cleaned.length === 0) return "";
+  if (cleaned.length === 1) return cleaned[0];
+
+  let out = cleaned[0];
+  for (let i = 1; i < cleaned.length; i += 1) {
+    const next = cleaned[i];
+    if (GROUP_END_PUNCT_RE.test(out) || /^[—–,.;:!?…]/.test(next)) {
+      out = `${out} ${next}`;
+    } else {
+      out = `${out}, ${next}`;
+    }
+  }
+
+  return out
+    .replace(/\s*,\s*,\s*/g, ", ")
+    .replace(/\s+([,.;:!?])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Önceden anlam öbeklerine (`Thought Groups`) ayrılıp tek bütün hâlinde
+ * fonemleştirilmiş İngilizce cümlede:
+ * 1) Öbek içi akışı doğal bırakır; artikel ("a", "the") gibi 1–2 fonemli
+ *    kısa kelimeleri robotlaştırmaz, ancak tamamen vurgusuz kalıp yutulma
+ *    riski taşıyan 3+ fonemli bağlaç/edat/yardımcı fiillere yumuşak ikincil
+ *    vurgu (`ˌ`) ekleyerek her kelimenin net duyulmasını sağlar.
+ * 2) Öbek sınırlarındaki nefes duraklarına (`, ; : — –`) kalibre edilmiş
+ *    temiz mikro-nefes boşluğu ekler; mevcut boşlukları asla üçlemez.
+ */
+export function applyThoughtGroupPhonemeBreaths(
+  phonemes: readonly string[],
+  phonemeIdMap: Readonly<Record<string, readonly number[]>>,
+  lang: TtsSpeechLang
+): string[] {
+  if (lang === "tr-TR" || phonemes.length === 0 || !phonemeIdMap[" "]) {
+    return [...phonemes];
+  }
+
+  const supportsSecondaryStress = Boolean(phonemeIdMap["ˌ"]);
+
+  // Kelime boşluğu (" ") sınırlarından segmentlere ayırarak 3+ fonemli tamamen
+  // vurgusuz sözcüklere yumuşak ikincil vurgu (ˌ) ver; 1-2 fonemli artikelleri
+  // ("a", "the") doğal bağlı akışında bırak.
+  const lifted: string[] = [];
+  let segStart = 0;
+  for (let i = 0; i <= phonemes.length; i += 1) {
+    const isEnd = i === phonemes.length;
+    const isSpace = !isEnd && phonemes[i] === " ";
+    if (!isEnd && !isSpace) continue;
+
+    const seg = phonemes.slice(segStart, i);
+    if (seg.length > 0) {
+      const corePhonemeCount = seg.filter(
+        (p) => !PHONEME_PAUSE_PUNCT.has(p) && p !== "ː"
+      ).length;
+      if (
+        supportsSecondaryStress &&
+        corePhonemeCount >= 3 &&
+        !seg.includes("ˈ") &&
+        !seg.includes("ˌ")
+      ) {
+        const firstVowelIdx = seg.findIndex((p) => VOWEL_PHONEMES.has(p));
+        if (firstVowelIdx !== -1) {
+          const copy = [...seg];
+          copy.splice(firstVowelIdx, 0, "ˌ");
+          lifted.push(...copy);
+        } else {
+          lifted.push(...seg);
+        }
+      } else {
+        lifted.push(...seg);
+      }
+    }
+
+    if (isSpace) {
+      lifted.push(" ");
+    }
+    segStart = i + 1;
+  }
+
+  const out: string[] = [];
+  for (let i = 0; i < lifted.length; i += 1) {
+    const sym = lifted[i];
+    out.push(sym);
+
+    if (PHONEME_THOUGHT_GROUP_PUNCT.has(sym) && i < lifted.length - 1) {
+      if (lifted[i + 1] === " " && lifted[i + 2] === " ") {
+        // Zaten çift nefes boşluğu varsa ekleme yapma.
+        continue;
+      }
+      if (lifted[i + 1] === " ") {
+        out.push(" ");
+      } else {
+        out.push(" ", " ");
+      }
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Özel anlam öbeği (`breathGroups`) verilmediğinde kullanılan yedek fonem
+ * nefesleyici: doğal cümle ezgisini bozmadan kelime boşluklarına hafif nefes
+ * ve vurgusuz işlev kelimelerine yumuşak ikincil vurgu (`ˌ`) ekler.
+ */
+export function applyArticulatedPhonemeBreaths(
+  phonemes: readonly string[],
+  phonemeIdMap: Readonly<Record<string, readonly number[]>>,
+  lang: TtsSpeechLang
+): string[] {
+  if (lang === "tr-TR" || phonemes.length === 0 || !phonemeIdMap[" "]) {
+    return [...phonemes];
+  }
+
+  const supportsSecondaryStress = Boolean(phonemeIdMap["ˌ"]);
+
+  // Önce fonem dizisini kelime boşluğu (" ") sınırlarından segmentlere ayır.
+  const segments: string[][] = [[]];
+  for (const sym of phonemes) {
+    if (sym === " ") {
+      segments.push([]);
+    } else {
+      segments[segments.length - 1].push(sym);
+    }
+  }
+
+  const nonEmptySegments = segments.filter((seg) => seg.length > 0);
+  if (nonEmptySegments.length <= 1) {
+    return [...phonemes];
+  }
+
+  // Tamamen vurgusuz kalan çok-fonemli kelimelere hafif ikincil vurgu (ˌ) ver;
+  // cümlenin ana vurgularını (ˈ) koruduğu için doğal entonasyon bozulmaz.
+  const liftedSegments = nonEmptySegments.map((seg) => {
+    if (
+      !supportsSecondaryStress ||
+      seg.length < 2 ||
+      seg.includes("ˈ") ||
+      seg.includes("ˌ")
+    ) {
+      return seg;
+    }
+    const firstVowelIdx = seg.findIndex((p) => VOWEL_PHONEMES.has(p));
+    if (firstVowelIdx === -1) {
+      return seg;
+    }
+    const copy = [...seg];
+    copy.splice(firstVowelIdx, 0, "ˌ");
+    return copy;
+  });
+
+  // Kelime sınırlarına mevcut noktalama duraksamasını çiftlemeden hafif nefes ekle.
+  const out: string[] = [];
+  for (let i = 0; i < liftedSegments.length; i += 1) {
+    const seg = liftedSegments[i];
+    out.push(...seg);
+
+    if (i < liftedSegments.length - 1) {
+      const prevLast = seg[seg.length - 1];
+      const nextFirst = liftedSegments[i + 1][0];
+      const hasPunctBoundary =
+        PHONEME_PAUSE_PUNCT.has(prevLast) || PHONEME_PAUSE_PUNCT.has(nextFirst);
+
+      if (hasPunctBoundary) {
+        out.push(" ");
+      } else {
+        out.push(" ", " ", " ");
+      }
+    }
+  }
+
+  return out;
+}
+
 /**
  * Fonem dizisini Piper VITS modelinin phoneme_id_map sözlüğüyle BOS/PAD/EOS
  * çerçeveli int64 indeks dizisine dönüştürür.
@@ -553,13 +759,19 @@ export function planVitsScales(input: VitsScalePlanInput): VitsScalePlan {
   }
 
   const clampedRate = Math.max(0.55, Math.min(1.35, input.requestedRate || 1));
-  // İstenen hız 1.0'dan düşükse (ör. yavaş 0.68× veya dinleme 0.75×), modelin
+  const isArticulated =
+    input.delivery === "articulated" &&
+    !isTurkish &&
+    (effectiveKind === "sentence" || effectiveKind === "short-phrase");
+
+  // İstenen hız 1.0'dan düşükse (ör. yavaş 0.68× veya dinleme 0.78×), modelin
   // kendi süre ölçeğini yumuşak biçimde artır; doğal üst sınırı aşma.
   let rateScale = 1;
   if (clampedRate < 0.99) {
-    const slowness = (1 - clampedRate) / 0.32; // 0.68 -> 1.0, 0.75 -> 0.78
-    const extraStep =
-      effectiveKind === "ultra-short-word"
+    const slowness = (1 - clampedRate) / 0.32; // 0.68 -> 1.0, 0.78 -> 0.69, 0.86 -> 0.44
+    const extraStep = isArticulated
+      ? 0.36
+      : effectiveKind === "ultra-short-word"
         ? 0.42
         : effectiveKind === "word"
           ? 0.42
@@ -573,23 +785,215 @@ export function planVitsScales(input: VitsScalePlanInput): VitsScalePlan {
 
   const maxLengthScale =
     effectiveKind === "ultra-short-word" ? 1.94 : 1.72;
-  const lengthScale = Math.round(
-    Math.max(0.75, Math.min(maxLengthScale, baseLength * citationBoost * rateScale)) *
-      100
-  ) / 100;
+  const lengthScale =
+    Math.round(
+      Math.max(
+        0.75,
+        Math.min(maxLengthScale, baseLength * citationBoost * rateScale)
+      ) * 100
+    ) / 100;
 
-  // Tekil kelimelerde süre varyansını hafifçe daraltarak daha kararlı ve net
-  // öğretmen tonu elde et.
-  const noiseW =
-    effectiveKind === "ultra-short-word" || effectiveKind === "word"
+  // Tekil kelimelerde veya nefesli-net cümle okumasında süre varyansını hafifçe
+  // daraltarak yutulmayan, kararlı ve doğal öğretmen telaffuzu elde et.
+  const noiseW = isArticulated
+    ? Math.round(baseNoiseW * 0.82 * 1000) / 1000
+    : effectiveKind === "ultra-short-word" || effectiveKind === "word"
       ? Math.round(baseNoiseW * 0.85 * 1000) / 1000
       : baseNoiseW;
 
+  const noiseScale = isArticulated
+    ? Math.round(baseNoise * 0.94 * 1000) / 1000
+    : baseNoise;
+
   return {
-    noiseScale: baseNoise,
+    noiseScale,
     lengthScale,
     noiseW,
   };
+}
+
+const ARTICULATED_LEADING_GLUE = new Set([
+  "a",
+  "an",
+  "the",
+  "to",
+  "of",
+  "in",
+  "on",
+  "at",
+  "by",
+  "for",
+  "with",
+  "from",
+  "into",
+  "onto",
+  "along",
+  "until",
+  "and",
+  "but",
+  "or",
+  "my",
+  "your",
+  "his",
+  "her",
+  "its",
+  "our",
+  "their",
+  "this",
+  "that",
+  "these",
+  "those",
+  "some",
+  "any",
+  "every",
+  "each",
+  "no",
+]);
+
+const ARTICULATED_BREATH_BEFORE = new Set([
+  "to",
+  "in",
+  "on",
+  "at",
+  "by",
+  "for",
+  "of",
+  "with",
+  "from",
+  "into",
+  "onto",
+  "along",
+  "until",
+  "before",
+  "after",
+  "during",
+  "through",
+  "across",
+  "around",
+  "between",
+  "without",
+  "because",
+  "although",
+  "though",
+  "while",
+  "whereas",
+  "unless",
+  "since",
+  "when",
+  "where",
+  "and",
+  "but",
+  "or",
+  "so",
+  "yet",
+  "than",
+  "which",
+  "who",
+]);
+
+const ARTICULATED_PREP_STARTERS = new Set([
+  "of",
+  "in",
+  "on",
+  "at",
+  "by",
+  "for",
+  "with",
+  "from",
+  "into",
+  "onto",
+  "along",
+  "until",
+  "during",
+  "through",
+  "across",
+  "around",
+  "between",
+  "without",
+]);
+
+function normalizeArticulatedWordKey(token: string): string {
+  return token
+    .replace(/^[^a-zA-Z']+|[^a-zA-Z']+$/g, "")
+    .replace(/’/g, "'")
+    .toLowerCase();
+}
+
+/**
+ * Cihaz Sesi (Web Speech API) çoklu boşlukları yok saydığı için, "Nefesli"
+ * okuma modunda İngilizce cümleyi sözdizimine saygılı 2–3 kelimelik doğal
+ * nefes öbeklerine ayırır. Hiçbir zaman her kelimeden sonra robotik virgül
+ * koymaz ve artikel/edatları ("the", "to", "of"...) öbek sonunda yalnız bırakmaz.
+ */
+export function formatArticulatedBrowserSentence(sentence: string): string {
+  const clean = sentence.replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+
+  // Mevcut noktalama sınırlarını (virgül, noktalı virgül, iki nokta, tire) koru.
+  const parts = clean.split(/([,;:—–]\s*)/);
+  const formattedParts = parts.map((part, idx) => {
+    if (idx % 2 === 1) {
+      return part;
+    }
+    const trimmed = part.trim();
+    if (!trimmed) return "";
+
+    const words = trimmed.split(/\s+/).filter(Boolean);
+    if (words.length <= 2) {
+      return words.join(" ");
+    }
+
+    const groups: string[][] = [];
+    let current: string[] = [];
+
+    for (let i = 0; i < words.length; i += 1) {
+      const word = words[i];
+      const lower = normalizeArticulatedWordKey(word);
+      const remainingAfterThis = words.length - i;
+
+      if (current.length > 0) {
+        const firstLower = normalizeArticulatedWordKey(current[0]);
+        const prevLower = normalizeArticulatedWordKey(
+          current[current.length - 1]
+        );
+        const prevIsGlue = ARTICULATED_LEADING_GLUE.has(prevLower);
+        const isNaturalBoundary = ARTICULATED_BREATH_BEFORE.has(lower);
+        const waitingForPrepNoun =
+          current.length === 2 &&
+          ARTICULATED_PREP_STARTERS.has(firstLower) &&
+          !isNaturalBoundary;
+
+        const shouldBreak =
+          !prevIsGlue &&
+          !waitingForPrepNoun &&
+          ((current.length >= 2 && isNaturalBoundary && remainingAfterThis >= 2) ||
+            (current.length >= 2 &&
+              remainingAfterThis >= 2 &&
+              !ARTICULATED_LEADING_GLUE.has(lower)) ||
+            (current.length >= 3 && remainingAfterThis >= 2));
+
+        if (shouldBreak) {
+          groups.push(current);
+          current = [];
+        }
+      }
+
+      current.push(word);
+    }
+
+    if (current.length > 0) {
+      groups.push(current);
+    }
+
+    return groups.map((g) => g.join(" ")).join(", ");
+  });
+
+  return formattedParts
+    .join("")
+    .replace(/\s*,\s*,\s*/g, ", ")
+    .replace(/\s+([,.;:!?])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /**
@@ -599,11 +1003,14 @@ export function planVitsScales(input: VitsScalePlanInput): VitsScalePlan {
  * - Metnin sonuna ASLA yapay nokta (".") eklemez; böylece "apt." -> "apartment",
  *   "fig." -> "figure", "sun." -> "Sunday", "no." -> "number" gibi işletim sistemi
  *   kısaltma genişletmeleri kesin olarak önlenir.
+ * - "articulated" modunda cümlelere doğal 2–3 kelimelik nefes öbekleri uygular.
  */
 export function prepareBrowserSpeech(
   rawText: string,
   lang: TtsSpeechLang,
-  requestedRate: number
+  requestedRate: number,
+  delivery: SpeechDeliveryStyle = "natural",
+  breathGroups?: readonly string[]
 ): BrowserSpeechPlan {
   const clean = rawText.replace(/\s+/g, " ").trim();
   const clampedRate = Math.max(0.5, Math.min(1.5, requestedRate || 1));
@@ -619,7 +1026,25 @@ export function prepareBrowserSpeech(
   const normalized = prepareLexiconTextForSpeech(clean, lang);
   const utteranceKind = classifyUtterance(normalized);
 
-  if (utteranceKind === "sentence") {
+  const hasExplicitGroups = Boolean(breathGroups && breathGroups.length > 1);
+  if (
+    utteranceKind === "sentence" ||
+    (utteranceKind === "short-phrase" &&
+      delivery === "articulated" &&
+      hasExplicitGroups)
+  ) {
+    if (delivery === "articulated") {
+      const balancedRate =
+        Math.round(Math.max(0.8, Math.min(0.92, clampedRate)) * 100) / 100;
+      const phrasedText = hasExplicitGroups
+        ? formatThoughtGroupsForSpeech(breathGroups!)
+        : formatArticulatedBrowserSentence(normalized);
+      return {
+        text: phrasedText,
+        rate: balancedRate,
+        utteranceKind,
+      };
+    }
     return { text: normalized, rate: clampedRate, utteranceKind };
   }
 

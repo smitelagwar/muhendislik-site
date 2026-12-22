@@ -1102,6 +1102,755 @@ export const VOICE_REFLEX_DRILLS: VoiceReflexDrill[] = [
       },
     ],
   },
+  // ── GENİŞLETİLMİŞ GERÇEK HAYAT US ENGLISH GÖREVLERİ (+12 -> 48) ──
+  {
+    id: "vr-neg-06",
+    level: "A2",
+    category: "negation",
+    sourceEn: "We booked a rental car at the airport.",
+    sourceTr: "Havalimanında bir kiralık araba ayırttık.",
+    instructionTr: "Geçmiş zaman olumsuz olarak söyle",
+    targetEn: "We didn't book a rental car at the airport.",
+    acceptedVariants: [
+      "We didn't book a rental car at the airport.",
+      "We did not book a rental car at the airport.",
+    ],
+    focusStructure: "didn't book",
+    requiredAnyPatterns: ["didn't book", "did not book"],
+    hintChunks: ["We", "didn't", "book (yalın)", "a rental car at the airport"],
+    grammarRuleTr:
+      "Geçmiş olumsuzda 'didn't + V1' kullanılır; 'booked' yalın hâline ('book') döner.",
+    commonMistakeTrapTr:
+      "Sık refleks hatası: 'We didn't booked' — geçmiş zaman zaten 'didn't' içindedir.",
+    traps: [
+      {
+        pattern: "did(n't| not)\\s+booked",
+        feedbackTr:
+          "'didn't booked' dedin; 'didn't' sonrası fiil yalın ('book') kalmalı.",
+      },
+    ],
+  },
+  {
+    id: "vr-neg-07",
+    level: "B1",
+    category: "negation",
+    sourceEn: "She used to commute by train every morning.",
+    sourceTr: "Eskiden her sabah trenle işe giderdi.",
+    instructionTr: "Eski alışkanlığı olumsuz yap (didn't use to)",
+    targetEn: "She didn't use to commute by train every morning.",
+    acceptedVariants: [
+      "She didn't use to commute by train every morning.",
+      "She did not use to commute by train every morning.",
+    ],
+    focusStructure: "didn't use to",
+    requiredAnyPatterns: ["didn't use to", "did not use to"],
+    hintChunks: ["She", "didn't", "use to (d yok)", "commute by train every morning"],
+    grammarRuleTr:
+      "'used to' olumsuzda 'didn't' aldığı için 'd' düşer ve 'didn't use to + V1' olur.",
+    commonMistakeTrapTr:
+      "Sık hata: 'She wasn't used to commute' (alışık değildi anlamıyla karışır).",
+    traps: [
+      {
+        pattern: "wasn't used to commute",
+        feedbackTr:
+          "'wasn't used to' alışık olmamak demektir; eski alışkanlık olumsuzunda 'didn't use to commute' kullanılır.",
+      },
+    ],
+  },
+  {
+    id: "vr-q-06",
+    level: "A2",
+    category: "question",
+    sourceEn: "The pharmacy closes at nine tonight.",
+    sourceTr: "Eczane bu akşam dokuzda kapanıyor.",
+    instructionTr: "'What time...' ile soru sor",
+    targetEn: "What time does the pharmacy close tonight?",
+    acceptedVariants: [
+      "What time does the pharmacy close tonight?",
+      "What time does the pharmacy close?",
+    ],
+    focusStructure: "does the pharmacy close",
+    requiredAnyPatterns: ["does the pharmacy close"],
+    requiredAllGroups: [
+      ["what time"],
+      ["does the pharmacy close"],
+    ],
+    hintChunks: ["What time", "does", "the pharmacy", "close (-s yok) tonight?"],
+    grammarRuleTr:
+      "Tekil öznede geniş zaman sorusu 'What time + does + özne + V1' düzeniyle kurulur; '-s' düşer.",
+    commonMistakeTrapTr:
+      "Sık hata: 'What time the pharmacy closes?' — 'does' yardımcı fiili unutulur.",
+    traps: [
+      {
+        pattern: "what time the pharmacy closes",
+        feedbackTr:
+          "Soru cümlesinde yardımcı fiili öznenin önüne al: 'What time does the pharmacy close?'",
+      },
+      {
+        pattern: "does the pharmacy closes",
+        feedbackTr:
+          "'does' varken fiil yalın kalır: 'closes' değil 'close'.",
+      },
+    ],
+  },
+  {
+    id: "vr-q-07",
+    level: "B2",
+    category: "question",
+    sourceEn: "Where does the shuttle bus stop?",
+    sourceTr: "Servis otobüsü nerede duruyor?",
+    instructionTr: "'Could you tell me...' ile kibar dolaylı soru yap",
+    targetEn: "Could you tell me where the shuttle bus stops?",
+    acceptedVariants: [
+      "Could you tell me where the shuttle bus stops?",
+      "Can you tell me where the shuttle bus stops?",
+    ],
+    focusStructure: "where the shuttle bus stops",
+    requiredAnyPatterns: ["where the shuttle bus stops"],
+    requiredAllGroups: [
+      ["could you tell me", "can you tell me"],
+      ["where the shuttle bus stops"],
+    ],
+    hintChunks: ["Could you tell me", "where", "the shuttle bus stops (düz sıra)"],
+    grammarRuleTr:
+      "Dolaylı kibar sorularda ('Could you tell me...') ikinci bölüm soru sırasıyla değil, düz cümle sırasıyla ('where the shuttle bus stops') devam eder.",
+    commonMistakeTrapTr:
+      "Sık hata: 'Could you tell me where does the shuttle bus stop?'",
+    traps: [
+      {
+        pattern: "where does the shuttle bus stop",
+        feedbackTr:
+          "Dolaylı soruda ikinci 'does' düşer ve düz sıra kullanılır: 'where the shuttle bus stops'.",
+      },
+    ],
+  },
+  {
+    id: "vr-ts-07",
+    level: "B2",
+    category: "tense-shift",
+    sourceEn: "We started troubleshooting the outage three hours ago, and we are still working on it.",
+    sourceTr: "Kesintiyi üç saat önce incelemeye başladık ve hâlâ üstünde çalışıyoruz.",
+    instructionTr: "'for three hours' ile Present Perfect Continuous kur",
+    targetEn: "We have been troubleshooting the outage for three hours.",
+    acceptedVariants: [
+      "We have been troubleshooting the outage for three hours.",
+      "We've been troubleshooting the outage for three hours.",
+      "We have been troubleshooting the outage for 3 hours.",
+      "We've been troubleshooting the outage for 3 hours.",
+    ],
+    focusStructure: "have been troubleshooting",
+    requiredAnyPatterns: ["have been troubleshooting", "ve been troubleshooting"],
+    requiredAllGroups: [
+      ["have been troubleshooting", "ve been troubleshooting"],
+      ["for three hours", "for 3 hours"],
+    ],
+    hintChunks: ["We", "have been", "troubleshooting", "the outage for three hours"],
+    grammarRuleTr:
+      "Geçmişte başlayıp tam şu an hâlâ süren aktif çabayı 'have/has been + V-ing + for/since' taşır.",
+    commonMistakeTrapTr:
+      "Sık Turklish hatası: 'We are troubleshooting since three hours.'",
+    traps: [
+      {
+        pattern: "are troubleshooting",
+        feedbackTr:
+          "Süre ('for three hours') geçmişten bugüne uzandığı için 'are' değil 'have been troubleshooting' gerekir.",
+      },
+      {
+        pattern: "since (three|3) hours",
+        feedbackTr:
+          "Süre uzunluğunda 'since' değil 'for three hours' kullanılır.",
+      },
+    ],
+  },
+  {
+    id: "vr-ts-08",
+    level: "C1",
+    category: "tense-shift",
+    sourceEn: "By December, she will finish leading the clinic for ten years.",
+    sourceTr: "Aralık ayına gelindiğinde kliniği on yıldır yönetiyor olacak.",
+    instructionTr: "Future Perfect Continuous ('will have been leading') ile söyle",
+    targetEn: "By December, she will have been leading the clinic for ten years.",
+    acceptedVariants: [
+      "By December, she will have been leading the clinic for ten years.",
+      "By December, she'll have been leading the clinic for ten years.",
+      "By December, she will have been leading the clinic for 10 years.",
+      "She will have been leading the clinic for ten years by December.",
+    ],
+    focusStructure: "will have been leading",
+    requiredAnyPatterns: ["will have been leading", "ll have been leading"],
+    requiredAllGroups: [
+      ["will have been leading", "ll have been leading"],
+      ["for ten years", "for 10 years"],
+    ],
+    hintChunks: ["By December,", "she will have been", "leading the clinic", "for ten years"],
+    grammarRuleTr:
+      "Gelecekteki belirli bir tarihte ne kadar süredir devam ediyor olacağını 'will have been + V-ing' anlatır.",
+    commonMistakeTrapTr:
+      "Sık hata: 'will be leading for ten years' — süreç birikimini 'have been' taşır.",
+    traps: [
+      {
+        pattern: "will be leading",
+        feedbackTr:
+          "'for ten years' birikimini göstermek için 'will be' yerine 'will have been leading' kullan.",
+      },
+    ],
+  },
+  {
+    id: "vr-pas-06",
+    level: "B2",
+    category: "passive",
+    sourceEn: "They had already shipped the replacement parts before we called.",
+    sourceTr: "Biz aramadan önce yedek parçaları çoktan kargolamışlardı.",
+    instructionTr: "'The replacement parts...' ile Past Perfect Passive yap",
+    targetEn: "The replacement parts had already been shipped before we called.",
+    acceptedVariants: [
+      "The replacement parts had already been shipped before we called.",
+      "The replacement parts had been shipped before we called.",
+    ],
+    focusStructure: "had already been shipped",
+    requiredAnyPatterns: ["had already been shipped", "had been shipped"],
+    hintChunks: ["The replacement parts", "had already been", "shipped", "before we called"],
+    grammarRuleTr:
+      "Past Perfect Passive 'had + been + V3' ile kurulur; 'been' atlanırsa etken anlama döner.",
+    commonMistakeTrapTr:
+      "Sık hata: 'The replacement parts had already shipped' — 'been' unutulur.",
+    traps: [
+      {
+        pattern: "had (already )?shipped",
+        feedbackTr:
+          "Edilgen çatıda 'been' şarttır: 'had already been shipped'.",
+      },
+    ],
+  },
+  {
+    id: "vr-cond-06",
+    level: "C1",
+    category: "conditional",
+    sourceEn: "She didn't take the Boston job, so she isn't living near her sister now.",
+    sourceTr: "Boston'daki işi kabul etmedi, bu yüzden şimdi ablasına yakın yaşamıyor.",
+    instructionTr: "Karma Koşul (Mixed Conditional: geçmiş koşul → şimdiki sonuç) kur",
+    targetEn: "If she had taken the Boston job, she would be living near her sister now.",
+    acceptedVariants: [
+      "If she had taken the Boston job, she would be living near her sister now.",
+      "If she'd taken the Boston job, she'd be living near her sister now.",
+      "If she had taken the Boston job, she would live near her sister now.",
+    ],
+    focusStructure: "had taken ... would be living",
+    requiredAnyPatterns: ["had taken", "d taken"],
+    requiredAllGroups: [
+      ["if she had taken", "if she'd taken"],
+      ["would be living", "d be living", "would live", "d live"],
+    ],
+    hintChunks: ["If she had taken", "the Boston job,", "she would be living", "near her sister now"],
+    grammarRuleTr:
+      "Geçmişteki bir kararın BUGÜNKÜ sonucunu anlatırken 'If + had V3, would (be) + V1/V-ing' (Mixed Conditional) kullanılır.",
+    commonMistakeTrapTr:
+      "Sık hata: sonuç tarafına 'would have lived now' diyerek şimdiki zamanı geçmişe kilitlemek.",
+    traps: [
+      {
+        pattern: "would have lived.*now",
+        feedbackTr:
+          "Sonuç ŞU AN ('now') olduğu için 'would have lived' değil 'would be living' kullan.",
+      },
+    ],
+  },
+  {
+    id: "vr-rep-04",
+    level: "B2",
+    category: "reported",
+    sourceEn: "The barista asked me, 'Do you want oat milk in your latte?'",
+    sourceTr: "Barista bana 'Lattende yulaf sütü ister misin?' diye sordu.",
+    instructionTr: "Dolaylı evet/hayır sorusu ('if / whether') olarak aktar",
+    targetEn: "The barista asked me if I wanted oat milk in my latte.",
+    acceptedVariants: [
+      "The barista asked me if I wanted oat milk in my latte.",
+      "The barista asked me whether I wanted oat milk in my latte.",
+      "The barista asked if I wanted oat milk in my latte.",
+    ],
+    focusStructure: "if I wanted",
+    requiredAnyPatterns: ["if i wanted", "whether i wanted"],
+    requiredAllGroups: [
+      ["asked"],
+      ["if i wanted", "whether i wanted"],
+    ],
+    hintChunks: ["The barista asked me", "if / whether", "I wanted (düz sıra)", "oat milk in my latte"],
+    grammarRuleTr:
+      "Evet/hayır soruları dolaylı anlatıma geçerken 'if/whether + düz cümle + bir zaman geri' (want → wanted) olur; 'did' kullanılmaz.",
+    commonMistakeTrapTr:
+      "Sık hata: 'asked me if did I want' veya 'asked me if I want'.",
+    traps: [
+      {
+        pattern: "(if|whether)\\s+did\\s+i",
+        feedbackTr:
+          "Dolaylı soruda 'did' kullanılmaz; düz cümle sırasıyla 'if I wanted' de.",
+      },
+    ],
+  },
+  {
+    id: "vr-mod-05",
+    level: "B2",
+    category: "modal",
+    sourceEn: "It's impossible that David wrote that code; he was offline all weekend.",
+    sourceTr: "O kodu David'in yazmış olması imkânsız; tüm hafta sonu çevrimdışıydı.",
+    instructionTr: "Geçmişe dair kesin olumsuz çıkarım ('can't have + V3') kur",
+    targetEn: "David can't have written that code.",
+    acceptedVariants: [
+      "David can't have written that code.",
+      "David cannot have written that code.",
+      "David couldn't have written that code.",
+    ],
+    focusStructure: "can't have written",
+    requiredAnyPatterns: [
+      "can't have written",
+      "cannot have written",
+      "couldn't have written",
+    ],
+    hintChunks: ["David", "can't have", "written (V3)", "that code"],
+    grammarRuleTr:
+      "Geçmişte bir şeyin OLAMAYACAĞINA dair güçlü çıkarım 'mustn't have' değil, 'can't have / couldn't have + V3' ile yapılır.",
+    commonMistakeTrapTr:
+      "Sık hata: 'David mustn't have written' — olumsuz çıkarımda 'mustn't' kullanılmaz.",
+    traps: [
+      {
+        pattern: "must(n't| not) have written",
+        feedbackTr:
+          "Olumsuz geçmiş çıkarımında 'mustn't have' yerine 'can't have written' kullanılır.",
+      },
+    ],
+  },
+  {
+    id: "vr-mod-06",
+    level: "B1",
+    category: "modal",
+    sourceEn: "We need to leave now or we'll miss the last ferry.",
+    sourceTr: "Şimdi çıkmamız lazım yoksa son feribotu kaçıracağız.",
+    instructionTr: "'had better' ile güçlü tavsiye/uyarı cümlesi kur",
+    targetEn: "We had better leave now or we will miss the last ferry.",
+    acceptedVariants: [
+      "We had better leave now or we will miss the last ferry.",
+      "We'd better leave now or we'll miss the last ferry.",
+      "We had better leave now.",
+      "We'd better leave now.",
+    ],
+    focusStructure: "had better leave",
+    requiredAnyPatterns: ["had better leave", "d better leave"],
+    hintChunks: ["We'd better", "leave (to yok!)", "now or we'll miss the last ferry"],
+    grammarRuleTr:
+      "'had better + V1' acil ve somut sonucu olan durumlarda güçlü tavsiyedir; ardından asla 'to' gelmez.",
+    commonMistakeTrapTr:
+      "Sık hata: 'We had better to leave now' — 'had better' sonrası yalın fiil gelir.",
+    traps: [
+      {
+        pattern: "better to leave",
+        feedbackTr:
+          "'had better' sonrası 'to' kullanılmaz: 'We'd better leave now'.",
+      },
+    ],
+  },
+  {
+    id: "vr-inv-04",
+    level: "C2",
+    category: "inversion",
+    sourceEn: "The flight had barely landed when my phone started ringing nonstop.",
+    sourceTr: "Uçak iner inmez telefonum durmaksızın çalmaya başladı.",
+    instructionTr: "'No sooner ... than' ile devrik cümle kur",
+    targetEn: "No sooner had the flight landed than my phone started ringing.",
+    acceptedVariants: [
+      "No sooner had the flight landed than my phone started ringing.",
+      "No sooner had the flight landed than my phone started ringing nonstop.",
+    ],
+    focusStructure: "No sooner had ... than",
+    requiredAnyPatterns: ["no sooner had the flight landed"],
+    requiredAllGroups: [
+      ["no sooner had the flight landed"],
+      ["than my phone started"],
+    ],
+    hintChunks: ["No sooner", "had the flight landed", "than", "my phone started ringing"],
+    grammarRuleTr:
+      "'No sooner + had + özne + V3 + than + Past Simple' ardışık iki olayı dramatik biçimde bağlar; bağlacı 'when' değil 'than' olur.",
+    commonMistakeTrapTr:
+      "Sık hata: 'No sooner had the flight landed when...' ('when' değil 'than'!).",
+    traps: [
+      {
+        pattern: "no sooner.*when",
+        feedbackTr:
+          "'No sooner' çifti 'when' değil 'than' ile tamamlanır: '...landed than my phone started'.",
+      },
+      {
+        pattern: "no sooner the flight had",
+        feedbackTr:
+          "'No sooner' başa gelince 'had' öznenin önüne geçer: 'No sooner had the flight landed'.",
+      },
+    ],
+  },
+  // ── T-27 ÇEŞİTLİLİK GENİŞLEMESİ (+12 → 60 KONUŞMA DÖNÜŞÜMÜ) ──
+  {
+    id: "vr-neg-08",
+    level: "A2",
+    category: "negation",
+    sourceEn: "There are some seats left on the express bus.",
+    sourceTr: "Ekspres otobüste hâlâ birkaç boş koltuk var.",
+    instructionTr: "'any' kullanarak olumsuz cümle kur",
+    targetEn: "There aren't any seats left on the express bus.",
+    acceptedVariants: [
+      "There aren't any seats left on the express bus.",
+      "There are not any seats left on the express bus.",
+    ],
+    focusStructure: "aren't any seats",
+    requiredAnyPatterns: ["aren't any seats", "are not any seats"],
+    hintChunks: ["There aren't", "any seats", "left on the express bus"],
+    grammarRuleTr:
+      "Olumlu cümledeki 'some', olumsuz cümleye dönerken 'any' olur: 'There aren't any seats left.'",
+    commonMistakeTrapTr:
+      "Sık hata: 'There aren't some seats left' — olumsuzda 'some' yerine 'any' kullanılır.",
+    traps: [
+      {
+        pattern: "(aren't|are not)\\s+some\\b",
+        feedbackTr:
+          "Olumsuz cümlede 'some' kullanılmaz: 'There aren't any seats left' de.",
+      },
+    ],
+  },
+  {
+    id: "vr-q-08",
+    level: "B1",
+    category: "question",
+    sourceEn: "You haven't heard back from the recruiter yet.",
+    sourceTr: "İşe alım uzmanından henüz geri dönüş almadın.",
+    instructionTr: "Sonuna onay sorusu (tag question: ', have you?') ekle",
+    targetEn: "You haven't heard back from the recruiter yet, have you?",
+    acceptedVariants: [
+      "You haven't heard back from the recruiter yet, have you?",
+      "You have not heard back from the recruiter yet, have you?",
+    ],
+    focusStructure: "haven't heard ... have you",
+    requiredAnyPatterns: ["have you"],
+    requiredAllGroups: [
+      ["haven't heard", "have not heard"],
+      ["have you"],
+    ],
+    hintChunks: ["You haven't heard back", "from the recruiter yet,", "have you? (olumlu kuyruk)"],
+    grammarRuleTr:
+      "Ana cümle olumsuzsa ('haven't'), sondaki tag question OLUMLU ('have you?') olur.",
+    commonMistakeTrapTr:
+      "Sık hata: 'You haven't heard back yet, isn't it?' — Türkçedeki 'değil mi' her zaman 'isn't it' olmaz!",
+    traps: [
+      {
+        pattern: "isn't it",
+        feedbackTr:
+          "Tag question ana cümlenin yardımcı fiilini ('haven't' → 'have you?') tersine çevirir; 'isn't it' kullanılmaz.",
+      },
+      {
+        pattern: "haven't you",
+        feedbackTr:
+          "Ana cümle zaten olumsuz ('haven't') olduğu için kuyruk olumlu olmalı: 'have you?'.",
+      },
+    ],
+  },
+  {
+    id: "vr-q-09",
+    level: "B2",
+    category: "question",
+    sourceEn: "Is the downtown branch open on Sundays?",
+    sourceTr: "Şehir merkezi şubesi pazar günleri açık mı?",
+    instructionTr: "'Do you know if...' ile kibar dolaylı soru sor",
+    targetEn: "Do you know if the downtown branch is open on Sundays?",
+    acceptedVariants: [
+      "Do you know if the downtown branch is open on Sundays?",
+      "Do you know whether the downtown branch is open on Sundays?",
+    ],
+    focusStructure: "if the downtown branch is open",
+    requiredAnyPatterns: [
+      "if the downtown branch is open",
+      "whether the downtown branch is open",
+    ],
+    requiredAllGroups: [
+      ["do you know"],
+      ["if the downtown branch is open", "whether the downtown branch is open"],
+    ],
+    hintChunks: ["Do you know", "if / whether", "the downtown branch is open (düz sıra)", "on Sundays?"],
+    grammarRuleTr:
+      "Evet/hayır sorusu 'Do you know if/whether...' içine girdiğinde 'is' öznenin arkasına geçerek düz sıraya döner.",
+    commonMistakeTrapTr:
+      "Sık hata: 'Do you know is the downtown branch open?' veya 'if is the branch open'.",
+    traps: [
+      {
+        pattern: "(if|whether)\\s+is\\s+the",
+        feedbackTr:
+          "Dolaylı soruda soru sırası bozulur: 'if the downtown branch is open' şeklinde düz sıra kullan.",
+      },
+    ],
+  },
+  {
+    id: "vr-ts-09",
+    level: "B1",
+    category: "tense-shift",
+    sourceEn: "The freezing Chicago winters don't bother me anymore.",
+    sourceTr: "Chicago'nun dondurucu kışları artık beni rahatsız etmiyor.",
+    instructionTr: "'be used to' (alışkın olmak) kalıbıyla söyle",
+    targetEn: "I am used to the freezing Chicago winters.",
+    acceptedVariants: [
+      "I am used to the freezing Chicago winters.",
+      "I'm used to the freezing Chicago winters.",
+      "I am used to freezing Chicago winters.",
+      "I'm used to freezing Chicago winters.",
+    ],
+    focusStructure: "am used to",
+    requiredAnyPatterns: ["am used to", "m used to"],
+    hintChunks: ["I'm", "used to (be + used to)", "the freezing Chicago winters"],
+    grammarRuleTr:
+      "'be used to + isim / V-ing' = bir şeye alışkın olmak. 'be' fiili olmadan 'I used to' derseniz 'eskiden yapardım' anlamına kayar!",
+    commonMistakeTrapTr:
+      "Sık hata: 'I used to the freezing winters' ('am' fiilini unutmak).",
+    traps: [
+      {
+        pattern: "^i used to\\b",
+        feedbackTr:
+          "Alışkın olmak için 'be' şarttır: 'I'm used to the freezing Chicago winters' de.",
+      },
+    ],
+  },
+  {
+    id: "vr-ts-10",
+    level: "B2",
+    category: "tense-shift",
+    sourceEn: "I regret not backing up my photos before my phone broke.",
+    sourceTr: "Telefonum bozulmadan önce fotoğraflarımı yedeklemediğime pişmanım.",
+    instructionTr: "'I wish...' ile geçmiş pişmanlığı kur (had + V3)",
+    targetEn: "I wish I had backed up my photos before my phone broke.",
+    acceptedVariants: [
+      "I wish I had backed up my photos before my phone broke.",
+      "I wish I'd backed up my photos before my phone broke.",
+      "I wish I had backed up my photos.",
+      "I wish I'd backed up my photos.",
+    ],
+    focusStructure: "wish I had backed up",
+    requiredAnyPatterns: ["wish i had backed up", "wish i'd backed up"],
+    hintChunks: ["I wish", "I had backed up (Past Perfect)", "my photos before my phone broke"],
+    grammarRuleTr:
+      "Geçmişte yapılmamış bir şeye pişmanlık 'I wish + özne + had + V3' ile anlatılır.",
+    commonMistakeTrapTr:
+      "Sık hata: 'I wish I backed up' (şimdiki zaman dileği olur) veya 'I wish I would have backed up'.",
+    traps: [
+      {
+        pattern: "wish i backed up",
+        feedbackTr:
+          "Geçmiş pişmanlığı için Past Simple yetmez; 'I wish I had backed up' (Past Perfect) kullan.",
+      },
+    ],
+  },
+  {
+    id: "vr-pas-07",
+    level: "B1",
+    category: "passive",
+    sourceEn: "A mechanic is going to replace my brake pads tomorrow.",
+    sourceTr: "Yarın bir tamirci fren balatalarımı değiştirecek.",
+    instructionTr: "Ettirgen yapı ('have/get ... replaced') ile ben öznesiyle söyle",
+    targetEn: "I am going to have my brake pads replaced tomorrow.",
+    acceptedVariants: [
+      "I am going to have my brake pads replaced tomorrow.",
+      "I'm going to have my brake pads replaced tomorrow.",
+      "I am going to get my brake pads replaced tomorrow.",
+      "I'm going to get my brake pads replaced tomorrow.",
+    ],
+    focusStructure: "have my brake pads replaced",
+    requiredAnyPatterns: [
+      "have my brake pads replaced",
+      "get my brake pads replaced",
+    ],
+    hintChunks: ["I'm going to", "have / get", "my brake pads", "replaced (V3) tomorrow"],
+    grammarRuleTr:
+      "Bir hizmeti başkasına yaptırmak 'have/get + nesne + V3' kalıbıyla söylenir; 'replaced' nesneden sonra gelir.",
+    commonMistakeTrapTr:
+      "Sık hata: 'have replaced my brake pads' (kelime sırası Present Perfect gibi kayar!).",
+    traps: [
+      {
+        pattern: "(have|get)\\s+replaced\\s+my",
+        feedbackTr:
+          "Ettirgen yapıda nesne ortaya girer: 'have my brake pads replaced' şeklinde sırala.",
+      },
+    ],
+  },
+  {
+    id: "vr-pas-08",
+    level: "C1",
+    category: "passive",
+    sourceEn: "People believe the stone bridge was built over a century ago.",
+    sourceTr: "İnsanlar taş köprünün bir asırdan fazla zaman önce inşa edildiğine inanıyor.",
+    instructionTr: "'The stone bridge is believed...' ile Perfect Passive Infinitive kur",
+    targetEn: "The stone bridge is believed to have been built over a century ago.",
+    acceptedVariants: [
+      "The stone bridge is believed to have been built over a century ago.",
+      "The bridge is believed to have been built over a century ago.",
+    ],
+    focusStructure: "is believed to have been built",
+    requiredAnyPatterns: ["is believed to have been built"],
+    hintChunks: ["The stone bridge", "is believed", "to have been built", "over a century ago"],
+    grammarRuleTr:
+      "İnanış şimdi ('is believed') ama olay geçmişte edilgen gerçekleştiyse 'to have been + V3' kullanılır.",
+    commonMistakeTrapTr:
+      "Sık hata: 'is believed to be built a century ago' (zaman farkını siler).",
+    traps: [
+      {
+        pattern: "believed to be built",
+        feedbackTr:
+          "İnşaat bir asır önce bittiği için 'to be built' yerine 'to have been built' gerekir.",
+      },
+    ],
+  },
+  {
+    id: "vr-cond-07",
+    level: "B2",
+    category: "conditional",
+    sourceEn: "If the fog doesn't clear, we won't hike the ridge.",
+    sourceTr: "Sis dağılmazsa sırt yürüyüşüne çıkmayacağız.",
+    instructionTr: "'unless' kullanarak (çift olumsuzluk yapmadan) yeniden kur",
+    targetEn: "We won't hike the ridge unless the fog clears.",
+    acceptedVariants: [
+      "We won't hike the ridge unless the fog clears.",
+      "We will not hike the ridge unless the fog clears.",
+      "Unless the fog clears, we won't hike the ridge.",
+      "Unless the fog clears, we will not hike the ridge.",
+    ],
+    focusStructure: "unless the fog clears",
+    requiredAnyPatterns: ["unless the fog clears"],
+    hintChunks: ["We won't hike the ridge", "unless", "the fog clears (olumlu fiil!)"],
+    grammarRuleTr:
+      "'unless' = 'if ... not' anlamını zaten içinde taşır; bu yüzden ardından OLUMLU fiil ('clears') gelir.",
+    commonMistakeTrapTr:
+      "Sık hata: 'unless the fog doesn't clear' (çift olumsuzluk tuzağı!).",
+    traps: [
+      {
+        pattern: "unless the fog does(n't| not)",
+        feedbackTr:
+          "'unless' zaten olumsuzdur; ardından 'doesn't' gelmez: 'unless the fog clears' de.",
+      },
+    ],
+  },
+  {
+    id: "vr-cond-08",
+    level: "C1",
+    category: "conditional",
+    sourceEn: "I'd prefer for us to leave before rush hour starts.",
+    sourceTr: "Yoğun saat başlamadan önce çıkmamızı tercih ederim.",
+    instructionTr: "'I'd rather we...' kalıbıyla (Past Simple) söyle",
+    targetEn: "I'd rather we left before rush hour starts.",
+    acceptedVariants: [
+      "I'd rather we left before rush hour starts.",
+      "I would rather we left before rush hour starts.",
+      "I'd rather we left before rush hour.",
+      "I would rather we left before rush hour.",
+    ],
+    focusStructure: "rather we left",
+    requiredAnyPatterns: ["rather we left"],
+    hintChunks: ["I'd rather", "we left (Past Simple!)", "before rush hour starts"],
+    grammarRuleTr:
+      "'would rather' arkasından FARKLI bir özne ('we') geldiğinde şimdiki/gelecek tercih için Past Simple ('left') kullanılır.",
+    commonMistakeTrapTr:
+      "Sık hata: 'I'd rather we leave' yerine 'I'd rather we left' akademik/standart doğrudur; 'to leave' ise tamamen yanlıştır.",
+    traps: [
+      {
+        pattern: "rather we to leave",
+        feedbackTr:
+          "'would rather + özne' yapısında 'to' kullanılmaz: 'I'd rather we left' de.",
+      },
+    ],
+  },
+  {
+    id: "vr-rep-05",
+    level: "B2",
+    category: "reported",
+    sourceEn: "My doctor told me, 'Don't skip breakfast before the blood test.'",
+    sourceTr: "Doktorum bana 'Kan tahlilinden önce kahvaltıyı atlama' dedi.",
+    instructionTr: "Dolaylı olumsuz uyarı ('told me not to...') olarak aktar",
+    targetEn: "My doctor told me not to skip breakfast before the blood test.",
+    acceptedVariants: [
+      "My doctor told me not to skip breakfast before the blood test.",
+      "The doctor told me not to skip breakfast before the blood test.",
+    ],
+    focusStructure: "told me not to skip",
+    requiredAnyPatterns: ["told me not to skip"],
+    hintChunks: ["My doctor told me", "not to skip ('not' önce!)", "breakfast before the blood test"],
+    grammarRuleTr:
+      "Olumsuz emir ve uyarılar dolaylı anlatımda 'told/asked + kişi + not to + V1' düzeniyle aktarılır.",
+    commonMistakeTrapTr:
+      "Sık hata: 'told me to not skip' veya 'told me don't skip'.",
+    traps: [
+      {
+        pattern: "told me don't skip",
+        feedbackTr:
+          "Dolaylı anlatımda 'don't' düşer ve 'not to skip' kullanılır.",
+      },
+    ],
+  },
+  {
+    id: "vr-mod-07",
+    level: "B2",
+    category: "modal",
+    sourceEn: "I'm almost certain you left your sunglasses at the diner.",
+    sourceTr: "Güneş gözlüğünü lokantada bıraktığından neredeyse eminim.",
+    instructionTr: "Geçmişe dair güçlü çıkarım ('must have + V3') ile söyle",
+    targetEn: "You must have left your sunglasses at the diner.",
+    acceptedVariants: [
+      "You must have left your sunglasses at the diner.",
+      "You must've left your sunglasses at the diner.",
+    ],
+    focusStructure: "must have left",
+    requiredAnyPatterns: ["must have left", "must've left"],
+    hintChunks: ["You", "must have", "left (V3)", "your sunglasses at the diner"],
+    grammarRuleTr:
+      "Geçmişte neredeyse kesin olmuş bir çıkarım 'must have + V3' ile kurulur; burada zorunluluk değil mantıksal kesinlik taşır.",
+    commonMistakeTrapTr:
+      "Sık hata: 'You must left' veya 'You had to leave' (anlamı 'bırakmak zorundaydın'a kayar!).",
+    traps: [
+      {
+        pattern: "must left",
+        feedbackTr:
+          "Geçmiş çıkarımında 'have' atlanmaz: 'You must have left your sunglasses at the diner.'",
+      },
+      {
+        pattern: "had to leave",
+        feedbackTr:
+          "'had to leave' zorunluluk anlatır; güçlü geçmiş tahmin için 'must have left' kullan.",
+      },
+    ],
+  },
+  {
+    id: "vr-inv-05",
+    level: "C2",
+    category: "inversion",
+    sourceEn: "She had barely sat down at her desk when the fire alarm went off.",
+    sourceTr: "Masasına yeni oturmuştu ki yangın alarmı çaldı.",
+    instructionTr: "'Hardly had ... when' ile devrik cümle kur",
+    targetEn: "Hardly had she sat down at her desk when the fire alarm went off.",
+    acceptedVariants: [
+      "Hardly had she sat down at her desk when the fire alarm went off.",
+      "Hardly had she sat down when the fire alarm went off.",
+    ],
+    focusStructure: "Hardly had she sat down ... when",
+    requiredAnyPatterns: ["hardly had she sat down"],
+    requiredAllGroups: [
+      ["hardly had she sat down"],
+      ["when the fire alarm went off"],
+    ],
+    hintChunks: ["Hardly", "had she sat down", "at her desk", "when the fire alarm went off"],
+    grammarRuleTr:
+      "'Hardly / Scarcely + had + özne + V3 + when + Past Simple' ardışık ani olayları vurgular ('No sooner ... than' ile eş kardeştir ama bağlacı 'when' olur!).",
+    commonMistakeTrapTr:
+      "Sık hata: 'Hardly had she sat down than...' ('than' yalnızca 'No sooner' ile kullanılır!).",
+    traps: [
+      {
+        pattern: "hardly.*than",
+        feedbackTr:
+          "'Hardly' çifti 'than' değil 'when' ile tamamlanır: '...sat down when the fire alarm went off'.",
+      },
+      {
+        pattern: "hardly she had",
+        feedbackTr:
+          "'Hardly' başa gelince 'had' öznenin önüne geçer: 'Hardly had she sat down'.",
+      },
+    ],
+  },
 ];
 
 export type VoiceReflexVerdict =

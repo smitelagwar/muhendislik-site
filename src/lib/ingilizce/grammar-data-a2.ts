@@ -345,8 +345,8 @@ export const GRAMMAR_UNITS_A2: readonly GrammarUnit[] = [
     ],
     traps: [
       {
-        wrong: "Did you went to the cinema last night?",
-        right: "Did you go to the cinema last night?",
+        wrong: "Did you went to the movie theater last night?",
+        right: "Did you go to the movie theater last night?",
         tr: "Dün gece sinemaya gittin mi?",
         why: "“Did” geçmiş zamanı zaten taşır; fiil ikinci hâlde (went) değil yalın (go) kalır.",
       },
@@ -507,7 +507,7 @@ export const GRAMMAR_UNITS_A2: readonly GrammarUnit[] = [
         context: "Söz verme",
       },
       {
-        en: "She's going to take a Spanish course this autumn.",
+        en: "She is going to take a Spanish course this fall.",
         tr: "Bu sonbahar İspanyolca kursuna yazılacak.",
         highlight: "is going to take",
         context: "Önceden niyet",
@@ -611,10 +611,10 @@ export const GRAMMAR_UNITS_A2: readonly GrammarUnit[] = [
       {
         id: "a2-03-ex3",
         type: "contrast",
-        situationTr: "Biletlerini geçen ay aldın; yarın sabah Londra'ya uçuyorsun.",
+        situationTr: "Biletlerini geçen ay aldın; yarın sabah Şikago'ya uçuyorsun.",
         options: [
-          "I'm flying to London tomorrow morning.",
-          "I'll fly to London tomorrow morning.",
+          "I'm flying to Chicago tomorrow morning.",
+          "I'll fly to Chicago tomorrow morning.",
         ],
         answerIndex: 0,
         explanation:

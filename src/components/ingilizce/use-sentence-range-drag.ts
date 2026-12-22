@@ -7,12 +7,12 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { classifyTouchDragIntent } from "@/lib/ingilizce/sentence-drag-arbitration";
 import { triggerHaptic } from "@/lib/ingilizce/haptics";
 import {
   findNearestWordIndexForStart,
   groupTokenRectsIntoLines,
   resolveWordIndexAtPoint,
-  shouldCancelLongPress,
   START_WORD_SNAP_PX,
   type TokenBox,
   type VisualTextLine,
@@ -144,17 +144,13 @@ export function useSentenceRangeDrag({
     onLockChange,
     onCommitRange,
   });
-
-  // Portal adaptörü: en güncel seçenekler etki sonrası ref'e yazılır.
-  useEffect(() => {
-    optionsRef.current = {
-      scopeKey,
-      tokenAttr,
-      hapticsEnabled,
-      onLockChange,
-      onCommitRange,
-    };
-  });
+  optionsRef.current = {
+    scopeKey,
+    tokenAttr,
+    hapticsEnabled,
+    onLockChange,
+    onCommitRange,
+  };
 
   const resetSession = useCallback(() => {
     const s = sessionRef.current;
@@ -335,16 +331,24 @@ export function useSentenceRangeDrag({
 
         if (s.pointerType === "touch") {
           if (!s.locked) {
-            if (
-              shouldCancelLongPress(
-                s.startX,
-                s.startY,
-                moveEvent.clientX,
-                moveEvent.clientY,
-                RANGE_LONG_PRESS_CANCEL_PX
-              )
-            ) {
-              // 220 ms dolmadan belirgin parmak hareketi: kart/slayt/sayfa kaydırmasına bırak
+            const intent = classifyTouchDragIntent(
+              moveEvent.clientX - s.startX,
+              moveEvent.clientY - s.startY,
+              { verticalCancelPx: RANGE_LONG_PRESS_CANCEL_PX }
+            );
+            if (intent === "horizontal-range") {
+              const lines = ensureFreshLines(s);
+              const resolvedIndex =
+                resolveWordIndexAtPoint(
+                  lines,
+                  moveEvent.clientX,
+                  moveEvent.clientY
+                ) ?? s.anchorIndex;
+              activateLock(s, resolvedIndex, true);
+              return;
+            }
+            if (intent === "vertical-scroll") {
+              // Belirgin dikey kaydırma: doğal kart/sayfa kaydırmasına bırak
               resetSession();
             }
             return;
@@ -409,15 +413,23 @@ export function useSentenceRangeDrag({
         if (!touch) return;
 
         if (!s.locked) {
-          if (
-            shouldCancelLongPress(
-              s.startX,
-              s.startY,
-              touch.clientX,
-              touch.clientY,
-              RANGE_LONG_PRESS_CANCEL_PX
-            )
-          ) {
+          const intent = classifyTouchDragIntent(
+            touch.clientX - s.startX,
+            touch.clientY - s.startY,
+            { verticalCancelPx: RANGE_LONG_PRESS_CANCEL_PX }
+          );
+          if (intent === "horizontal-range") {
+            const lines = ensureFreshLines(s);
+            const resolvedIndex =
+              resolveWordIndexAtPoint(lines, touch.clientX, touch.clientY) ??
+              s.anchorIndex;
+            activateLock(s, resolvedIndex, true);
+            if (touchEvent.cancelable) {
+              touchEvent.preventDefault();
+            }
+            return;
+          }
+          if (intent === "vertical-scroll") {
             resetSession();
           }
           return;

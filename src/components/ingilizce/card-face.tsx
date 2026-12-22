@@ -1517,4 +1517,3 @@ export const CardFace = memo(function CardFace({
     </LayoutGroup>
   );
 });
-

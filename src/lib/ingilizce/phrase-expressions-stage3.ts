@@ -1,8 +1,8 @@
 import type { PhraseExpressionEntry } from "./phrase-expressions";
 
 /**
- * Aşama 3 Çok Kelimeli İfade (MWE) Sözlüğü (B1 + B2 — 14.704 cümle):
- * B1 (2.134 kayıt) ve B2 (2.417 kayıt) cümlelerinin doğrudan taranmasıyla
+ * Aşama 3 Çok Kelimeli İfade (MWE) Sözlüğü (B1 + B2):
+ * B1 ve B2 cümlelerinin doğrudan taranmasıyla
  * çıkarılan akademik/günlük geçiş bağlaçları, fiil+edat yapıları, sıfat+edat
  * kalıpları, eksik deyimsel fiiller, miktar/derece öbekleri, doğal eşdizimler
  * ve B1–B2 bileşik kavramları.
@@ -200,11 +200,6 @@ export const STAGE3_PHRASE_EXPRESSIONS: readonly PhraseExpressionEntry[] = [
   {
     phrase: "in conjunction with",
     tr: "… ile birlikte, … ile bağlantılı olarak",
-    category: "connector",
-  },
-  {
-    phrase: "in favour of",
-    tr: "… lehine, …dan yana",
     category: "connector",
   },
   {

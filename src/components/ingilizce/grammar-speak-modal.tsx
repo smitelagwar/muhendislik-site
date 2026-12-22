@@ -191,10 +191,7 @@ export function GrammarSpeakPracticeModal({
   const maxPeakDuringRecRef = useRef(0);
   const lowVolumeFramesRef = useRef(0);
   const targetRef = useRef<GrammarSpeakTarget | null>(target);
-  // Portal adaptörü: ref render sırasında yazılmaz; hedef değişiminde etki ile eşitlenir.
-  useEffect(() => {
-    targetRef.current = target;
-  }, [target]);
+  targetRef.current = target;
 
   const browserSttSupported = useMemo(
     () => isBrowserSpeechRecognitionSupported(),
@@ -270,21 +267,34 @@ export function GrammarSpeakPracticeModal({
     stopRecordingHardware();
   }, [stopRecordingHardware, stopSelfPlayback]);
 
-  // Portal adaptörü: modal, hedef cümle başına ana bileşen tarafından yeniden
-  // anahtarlanır (key). Bu yüzden durum sıfırlaması effect içinde setState ile
-  // yapılmaz; effect yalnızca donanım/önbellek tarafını yönetir.
+  // Modal açılınca veya cümle değişince durumu temizle ve önbelleği denetle
   useEffect(() => {
+    if (!open) {
+      cleanupAll();
+      return;
+    }
     cancelledRef.current = false;
-    // Portal adaptörü: önbellek denetimi effect gövdesinde senkron setState
-    // üretmesin diye bir sonraki görev turuna taşınır.
-    const timer = window.setTimeout(() => {
-      void refreshCacheStatus();
-    }, 0);
+    setPhase("idle");
+    setReport(null);
+    setSelectedWordIdx(null);
+    setErrorMessage(null);
+    setInterimText("");
+    setRecordingSec(0);
+    setDownloadProgress(null);
+    stopSelfPlayback();
+    setUserAudioUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    void refreshCacheStatus();
+  }, [open, target?.en, cleanupAll, refreshCacheStatus, stopSelfPlayback]);
+
+  // Bileşen kapanırken ses nesne URL'ini serbest bırak
+  useEffect(() => {
     return () => {
-      window.clearTimeout(timer);
       cleanupAll();
     };
-  }, [cleanupAll, refreshCacheStatus]);
+  }, [cleanupAll]);
 
   useEffect(() => {
     return () => {

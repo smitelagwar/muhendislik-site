@@ -29,6 +29,8 @@ export function SiteShell({ children, footer }: { children: ReactNode; footer: R
   const toaster = (
     <Toaster
       position="top-center"
+      offset={{ top: 72 }}
+      mobileOffset={{ top: 64 }}
       richColors
       theme={toasterTheme}
       toastOptions={

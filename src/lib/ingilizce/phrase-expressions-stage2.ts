@@ -533,14 +533,8 @@ export const STAGE2_PHRASE_EXPRESSIONS: readonly PhraseExpressionEntry[] = [
     verbInflect: true,
   },
   {
-    phrase: "have a rest",
+    phrase: "get some rest",
     tr: "dinlenmek, soluklanmak",
-    category: "collocation",
-    verbInflect: true,
-  },
-  {
-    phrase: "have a look",
-    tr: "bir göz atmak, bakmak",
     category: "collocation",
     verbInflect: true,
   },
@@ -1164,11 +1158,6 @@ export const STAGE2_PHRASE_EXPRESSIONS: readonly PhraseExpressionEntry[] = [
     category: "collocation",
   },
   {
-    phrase: "on holiday",
-    tr: "tatilde",
-    category: "collocation",
-  },
-  {
     phrase: "on business",
     tr: "iş için, iş seyahatinde",
     category: "collocation",
@@ -1300,12 +1289,6 @@ export const STAGE2_PHRASE_EXPRESSIONS: readonly PhraseExpressionEntry[] = [
     nounPlural: true,
   },
   {
-    phrase: "petrol station",
-    tr: "benzin istasyonu (İngiliz İng.)",
-    category: "compound",
-    nounPlural: true,
-  },
-  {
     phrase: "front door",
     tr: "ön kapı, giriş kapısı",
     category: "compound",
@@ -1334,11 +1317,6 @@ export const STAGE2_PHRASE_EXPRESSIONS: readonly PhraseExpressionEntry[] = [
     category: "compound",
   },
   {
-    phrase: "city centre",
-    tr: "şehir merkezi",
-    category: "compound",
-  },
-  {
     phrase: "main square",
     tr: "ana meydan, kent meydanı",
     category: "compound",
@@ -1350,19 +1328,13 @@ export const STAGE2_PHRASE_EXPRESSIONS: readonly PhraseExpressionEntry[] = [
     nounPlural: true,
   },
   {
-    phrase: "corner shop",
-    tr: "mahalle bakkalı, köşe market",
+    phrase: "corner store",
+    tr: "mahalle marketi, köşe bakkalı",
     category: "compound",
     nounPlural: true,
   },
   {
     phrase: "shopping center",
-    tr: "alışveriş merkezi",
-    category: "compound",
-    nounPlural: true,
-  },
-  {
-    phrase: "shopping centre",
     tr: "alışveriş merkezi",
     category: "compound",
     nounPlural: true,
@@ -1417,12 +1389,6 @@ export const STAGE2_PHRASE_EXPRESSIONS: readonly PhraseExpressionEntry[] = [
   {
     phrase: "side table",
     tr: "yan sehpa, komodin",
-    category: "compound",
-    nounPlural: true,
-  },
-  {
-    phrase: "back garden",
-    tr: "arka bahçe",
     category: "compound",
     nounPlural: true,
   },
@@ -1552,12 +1518,6 @@ export const STAGE2_PHRASE_EXPRESSIONS: readonly PhraseExpressionEntry[] = [
     nounPlural: true,
   },
   {
-    phrase: "mobile phone",
-    tr: "cep telefonu",
-    category: "compound",
-    nounPlural: true,
-  },
-  {
     phrase: "text message",
     tr: "kısa mesaj, SMS",
     category: "compound",
@@ -1663,12 +1623,6 @@ export const STAGE2_PHRASE_EXPRESSIONS: readonly PhraseExpressionEntry[] = [
     nounPlural: true,
   },
   {
-    phrase: "primary school",
-    tr: "ilkokul",
-    category: "compound",
-    nounPlural: true,
-  },
-  {
     phrase: "middle school",
     tr: "ortaokul",
     category: "compound",
@@ -1699,8 +1653,14 @@ export const STAGE2_PHRASE_EXPRESSIONS: readonly PhraseExpressionEntry[] = [
     nounPlural: true,
   },
   {
-    phrase: "football team",
+    phrase: "soccer team",
     tr: "futbol takımı",
+    category: "compound",
+    nounPlural: true,
+  },
+  {
+    phrase: "football team",
+    tr: "Amerikan futbolu takımı",
     category: "compound",
     nounPlural: true,
   },
@@ -1754,7 +1714,7 @@ export const STAGE2_PHRASE_EXPRESSIONS: readonly PhraseExpressionEntry[] = [
     category: "compound",
   },
   {
-    phrase: "public transport",
+    phrase: "public transportation",
     tr: "toplu taşıma",
     category: "compound",
   },
@@ -1786,12 +1746,6 @@ export const STAGE2_PHRASE_EXPRESSIONS: readonly PhraseExpressionEntry[] = [
     tr: "insanoğlu, insan",
     category: "compound",
     nounPlural: true,
-  },
-  {
-    phrase: "go on holiday",
-    tr: "tatile gitmek, tatile çıkmak",
-    category: "collocation",
-    verbInflect: true,
   },
   {
     phrase: "go on vacation",

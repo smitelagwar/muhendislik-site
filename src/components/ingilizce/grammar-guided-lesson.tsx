@@ -184,11 +184,11 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
       className="flex min-h-0 flex-1 flex-col overflow-hidden"
     >
       {/* Adım İlerleme Çubuğu (6 bölüm, tıklanabilir) */}
-      <div className="mx-auto w-full max-w-[680px] shrink-0 px-4 pt-2 pb-2 sm:px-6">
+      <div className="mx-auto w-full max-w-[820px] shrink-0 px-4 pt-3.5 pb-2.5 sm:px-6">
         <div
           role="tablist"
           aria-label="Ders adımları"
-          className="grid gap-1.5"
+          className="grid gap-2"
           style={{
             gridTemplateColumns: `repeat(${plan.steps.length}, minmax(0, 1fr))`,
           }}
@@ -209,19 +209,19 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
               >
                 <span
                   className={cn(
-                    "block h-[4px] w-full rounded-full transition-colors duration-200",
+                    "block h-1 w-full rounded-full transition-colors duration-200",
                     isActive
-                      ? "bg-foreground"
+                      ? "bg-teal-600 dark:bg-teal-400"
                       : isDone
-                        ? "bg-teal-600 dark:bg-teal-400"
+                        ? "bg-teal-600/50 dark:bg-teal-400/50"
                         : "bg-foreground/12 group-hover:bg-foreground/24"
                   )}
                 />
                 <span
                   className={cn(
-                    "hidden truncate text-[11px] font-medium transition-colors sm:block",
+                    "hidden truncate text-[12px] font-medium transition-colors sm:block",
                     isActive
-                      ? "text-foreground"
+                      ? "font-semibold text-foreground"
                       : isDone
                         ? "text-teal-700 dark:text-teal-400"
                         : "text-muted-foreground group-hover:text-foreground"
@@ -238,9 +238,9 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
       {/* Kaydırılabilir Tek Adım Sahnesi */}
       <div
         ref={scrollRef}
-        className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pt-2 pb-6 sm:px-6"
+        className="app-scroll min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pt-3 pb-8 sm:px-6"
       >
-        <div className="mx-auto w-full max-w-[680px]">
+        <div className="mx-auto w-full max-w-[820px]">
           <AnimatePresence mode="wait" initial={false} custom={direction}>
             <m.div
               key={`${unit.id}-${currentStep.id}`}
@@ -249,11 +249,11 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: direction * -16 }}
               transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
-              className="space-y-5"
+              className="space-y-6"
             >
               {/* Öğretmen Yönlendirme Başlığı */}
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2 font-mono text-[11.5px] font-medium text-teal-700 tabular-nums dark:text-teal-400">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 font-mono text-[12px] font-medium text-teal-700 tabular-nums dark:text-teal-400">
                   <span data-testid="grammar-guided-step-counter">
                     Adım {safeStepIndex + 1} / {plan.steps.length}
                   </span>
@@ -264,79 +264,83 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                     {currentStep.shortLabel}
                   </span>
                 </div>
-                <h2 className="text-[22px] leading-tight font-semibold tracking-[-0.02em] text-balance text-foreground sm:text-[25px]">
+                <h2 className="text-[24px] leading-tight font-semibold tracking-[-0.025em] text-balance text-foreground sm:text-[28px]">
                   {currentStep.title}
                 </h2>
-                <p className="text-[14.5px] leading-relaxed text-muted-foreground">
+                <p className="max-w-2xl text-[15px] leading-relaxed text-muted-foreground">
                   {currentStep.teacherPrompt}
                 </p>
               </div>
 
-              {/* ADIM 1: MANTIK & TÜRKÇE KÖPRÜSÜ */}
+              {/* ADIM 1: MANTIK & TÜRKÇE KÖPRÜSÜ (Flattened, Zero Nested Cards) */}
               {currentStep.id === "logic" ? (
                 <div className="space-y-4">
-                  <div className="glass-card space-y-4 rounded-2xl p-5">
+                  {/* Primary Öz Mantık Surface */}
+                  <div className="glass-card rounded-3xl p-6 sm:p-7">
+                    <h3 className="font-mono text-[11.5px] font-semibold tracking-wider text-teal-700 uppercase dark:text-teal-300">
+                      Öz Mantık
+                    </h3>
+                    <p className="mt-2.5 text-[16.5px] leading-relaxed text-foreground sm:text-[18px]">
+                      {unit.coreRule}
+                    </p>
+                  </div>
+
+                  {/* Flat 2-Column Zihin Köprüsü Surface */}
+                  <div className="glass-card space-y-5 rounded-3xl p-6 sm:p-7">
                     <div className="space-y-1.5">
-                      <h3 className="text-xs font-semibold tracking-wide text-muted-foreground">
-                        Öz Mantık
-                      </h3>
-                      <p className="text-[15.5px] leading-relaxed text-foreground">
-                        {unit.coreRule}
+                      <h4 className="font-mono text-[11.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                        Türkçe → İngilizce Zihin Köprüsü
+                      </h4>
+                      <p className="text-[14.5px] leading-relaxed text-muted-foreground">
+                        {unit.turkishBridge.summary}
                       </p>
                     </div>
 
-                    <div className="border-t border-border pt-4">
-                      <h4 className="text-xs font-semibold tracking-wide text-muted-foreground">
-                        Türkçe → İngilizce Zihin Köprüsü
-                      </h4>
-                      <p className="mt-1.5 text-[14px] leading-relaxed text-muted-foreground">
-                        {unit.turkishBridge.summary}
-                      </p>
-
-                      <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                        <div className="rounded-xl border border-border bg-secondary/40 p-3.5">
-                          <div className="text-[11px] font-semibold text-muted-foreground">
-                            Türkçe mantığı
-                          </div>
-                          <p className="mt-1 text-[13.5px] leading-snug text-foreground">
-                            {unit.turkishBridge.turkishLogic}
-                          </p>
+                    <div className="grid grid-cols-1 gap-4 border-t border-border/70 pt-5 sm:grid-cols-2 sm:gap-6">
+                      <div className="space-y-1.5">
+                        <div className="text-xs font-semibold text-muted-foreground">
+                          Türkçe mantığı
                         </div>
-                        <div className="rounded-xl border border-teal-600/25 bg-teal-600/[0.05] p-3.5 dark:border-teal-400/25 dark:bg-teal-400/[0.07]">
-                          <div className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
-                            İngilizce mekanizması
-                          </div>
-                          <p className="mt-1 text-[13.5px] leading-snug font-medium text-foreground">
-                            {unit.turkishBridge.englishLogic}
-                          </p>
-                        </div>
+                        <p className="text-[14.5px] leading-relaxed text-foreground">
+                          {unit.turkishBridge.turkishLogic}
+                        </p>
                       </div>
+                      <div className="space-y-1.5 border-t border-border/60 pt-4 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-6">
+                        <div className="text-xs font-semibold text-teal-700 dark:text-teal-300">
+                          İngilizce mekanizması
+                        </div>
+                        <p className="text-[14.5px] leading-relaxed font-medium text-foreground">
+                          {unit.turkishBridge.englishLogic}
+                        </p>
+                      </div>
+                    </div>
 
-                      <p className="mt-3 rounded-xl bg-secondary/50 px-3.5 py-2.5 text-[13.5px] leading-relaxed text-foreground">
-                        <span className="font-semibold">Altın kural: </span>
-                        {unit.turkishBridge.keyTakeaway}
-                      </p>
+                    <div className="rounded-2xl bg-teal-600/[0.06] px-4 py-3.5 text-[14px] leading-relaxed text-foreground dark:bg-teal-400/[0.08]">
+                      <span className="font-semibold text-teal-800 dark:text-teal-300">
+                        Altın kural:{" "}
+                      </span>
+                      {unit.turkishBridge.keyTakeaway}
                     </div>
                   </div>
 
                   {/* Mantığı anında kulakta canlandıran tek örnek */}
                   {plan.logicExample ? (
-                    <div className="glass-card flex items-start justify-between gap-3 rounded-2xl p-4 sm:p-5">
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="text-[11.5px] font-medium text-muted-foreground">
+                    <div className="glass-card flex items-start justify-between gap-3 rounded-3xl p-5 sm:p-6">
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="font-mono text-[11.5px] font-medium text-muted-foreground">
                           Örnekte gör · {plan.logicExample.context}
                         </div>
-                        <p className="text-[16px] leading-snug font-medium text-foreground">
+                        <p className="text-[17.5px] leading-snug font-medium text-foreground">
                           {renderHighlightedSentence(
                             plan.logicExample.en,
                             plan.logicExample.highlight
                           )}
                         </p>
-                        <p className="text-[13.5px] text-muted-foreground">
+                        <p className="text-[14px] text-muted-foreground">
                           {plan.logicExample.tr}
                         </p>
                         {plan.logicExample.note ? (
-                          <p className="pt-0.5 text-[12.5px] text-teal-700 dark:text-teal-300">
+                          <p className="pt-0.5 text-[13px] text-teal-700 dark:text-teal-300">
                             Not: {plan.logicExample.note}
                           </p>
                         ) : null}
@@ -365,13 +369,13 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
 
               {/* ADIM 2: YAPI FORMÜLLERİ + 2 PEKİŞTİRME ÖRNEĞİ */}
               {currentStep.id === "formula" ? (
-                <div className="space-y-4">
-                  <div className="glass-card space-y-4 rounded-2xl p-5">
+                <div className="space-y-5">
+                  <div className="glass-card space-y-5 rounded-3xl p-6">
                     {unit.formulas.length > 1 ? (
                       <div
                         role="tablist"
                         aria-label="Formül biçimleri"
-                        className="glass-track inline-flex rounded-xl p-1 text-xs"
+                        className="inline-flex rounded-xl border border-border/80 bg-secondary/45 p-1 text-xs"
                       >
                         {unit.formulas.map((f, idx) => {
                           const active = formulaIdx === idx;
@@ -387,9 +391,9 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                                 setFormulaIdx(idx);
                               }}
                               className={cn(
-                                "min-h-[36px] rounded-lg px-3.5 font-medium whitespace-nowrap transition-colors",
+                                "min-h-[38px] rounded-lg px-4 font-medium whitespace-nowrap transition-colors",
                                 active
-                                  ? "bg-primary text-primary-foreground shadow-xs"
+                                  ? "bg-primary text-primary-foreground shadow-2xs"
                                   : "text-muted-foreground hover:text-foreground"
                               )}
                             >
@@ -402,23 +406,23 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
 
                     {activeFormula ? (
                       <>
-                        <div className="flex flex-wrap items-stretch gap-2">
+                        <div className="flex flex-wrap items-stretch gap-2.5">
                           {activeFormula.slots.map((slot, idx) => (
                             <div
                               key={`${slot.role}-${idx}`}
                               className={cn(
-                                "flex flex-col justify-center rounded-xl border px-3.5 py-2.5",
+                                "flex flex-col justify-center rounded-2xl border px-4 py-3",
                                 slot.emphasis
                                   ? "border-teal-600/35 bg-teal-600/[0.08] dark:border-teal-400/35 dark:bg-teal-400/[0.1]"
                                   : "border-border bg-secondary/40"
                               )}
                             >
-                              <span className="text-[10.5px] font-medium text-muted-foreground">
+                              <span className="text-[11px] font-medium text-muted-foreground">
                                 {slot.role}
                               </span>
                               <span
                                 className={cn(
-                                  "mt-0.5 font-mono text-[14px] font-semibold",
+                                  "mt-0.5 font-mono text-[14.5px] font-semibold",
                                   slot.emphasis
                                     ? "text-teal-800 dark:text-teal-200"
                                     : "text-foreground"
@@ -430,12 +434,12 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                           ))}
                         </div>
 
-                        <div className="flex items-center justify-between gap-3 border-t border-border pt-3.5">
+                        <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-4">
                           <div className="min-w-0">
-                            <p className="text-[16px] font-medium text-foreground">
+                            <p className="text-[17px] font-medium text-foreground">
                               {activeFormula.exampleEn}
                             </p>
-                            <p className="mt-0.5 text-[13.5px] text-muted-foreground">
+                            <p className="mt-1 text-[14px] text-muted-foreground">
                               {activeFormula.exampleTr}
                             </p>
                           </div>
@@ -461,32 +465,32 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                   </div>
 
                   {plan.formulaExamples.length > 0 ? (
-                    <div className="space-y-2.5">
-                      <div className="px-1 text-xs font-semibold text-muted-foreground">
+                    <div className="space-y-3">
+                      <div className="px-1 font-mono text-[11.5px] font-semibold tracking-wider text-muted-foreground uppercase">
                         Kalıbı günlük cümlede gör
                       </div>
-                      <div className="glass-card overflow-hidden rounded-2xl">
-                        <ul className="divide-y divide-border">
+                      <div className="glass-card overflow-hidden rounded-3xl">
+                        <ul className="divide-y divide-border/75">
                           {plan.formulaExamples.map((ex, idx) => (
                             <li
                               key={`${unit.id}-fex-${idx}`}
-                              className="flex items-start justify-between gap-3 px-4 py-3.5 sm:px-5"
+                              className="flex items-start justify-between gap-3 px-5 py-4 sm:px-6"
                             >
-                              <div className="min-w-0 flex-1 space-y-1">
-                                <div className="text-[11.5px] text-muted-foreground">
+                              <div className="min-w-0 flex-1 space-y-1.5">
+                                <div className="text-xs text-muted-foreground">
                                   {ex.context}
                                 </div>
-                                <p className="text-[15.5px] leading-snug font-medium text-foreground">
+                                <p className="text-[16.5px] leading-snug font-medium text-foreground">
                                   {renderHighlightedSentence(
                                     ex.en,
                                     ex.highlight
                                   )}
                                 </p>
-                                <p className="text-[13.5px] text-muted-foreground">
+                                <p className="text-[14px] text-muted-foreground">
                                   {ex.tr}
                                 </p>
                                 {ex.note ? (
-                                  <p className="pt-0.5 text-[12.5px] text-teal-700 dark:text-teal-300">
+                                  <p className="pt-0.5 text-[13px] text-teal-700 dark:text-teal-300">
                                     Not: {ex.note}
                                   </p>
                                 ) : null}
@@ -519,33 +523,33 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
 
               {/* ADIM 3: 3 TEMEL ÖRNEK + İSTEĞE BAĞLI EK ÖRNEKLER */}
               {currentStep.id === "examples" ? (
-                <div className="space-y-3.5">
+                <div className="space-y-4">
                   <div
                     data-testid="grammar-guided-core-examples"
-                    className="glass-card overflow-hidden rounded-2xl"
+                    className="glass-card overflow-hidden rounded-3xl"
                   >
-                    <ul className="divide-y divide-border">
+                    <ul className="divide-y divide-border/75">
                       {plan.coreExamples.map((ex, idx) => (
                         <li
                           key={`${unit.id}-core-ex-${idx}`}
-                          className="flex items-start justify-between gap-3 px-4 py-4 sm:px-5"
+                          className="flex items-start justify-between gap-3 px-5 py-4.5 sm:px-6 sm:py-5"
                         >
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex items-center gap-2 text-[11.5px] text-muted-foreground">
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="flex items-center gap-2 text-xs text-muted-foreground">
                               <span className="font-mono tabular-nums">
                                 {String(idx + 1).padStart(2, "0")}
                               </span>
                               <span aria-hidden="true">·</span>
                               <span>{ex.context}</span>
                             </div>
-                            <p className="text-[16px] leading-snug font-medium text-foreground">
+                            <p className="text-[17px] leading-snug font-medium text-foreground">
                               {renderHighlightedSentence(ex.en, ex.highlight)}
                             </p>
-                            <p className="text-[13.5px] leading-relaxed text-muted-foreground">
+                            <p className="text-[14px] leading-relaxed text-muted-foreground">
                               {ex.tr}
                             </p>
                             {ex.note ? (
-                              <p className="pt-0.5 text-[12.5px] text-teal-700 dark:text-teal-300">
+                              <p className="pt-0.5 text-[13px] text-teal-700 dark:text-teal-300">
                                 Not: {ex.note}
                               </p>
                             ) : null}
@@ -573,7 +577,7 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                   </div>
 
                   {extraTotalCount > 0 ? (
-                    <div className="space-y-3">
+                    <div className="space-y-3.5">
                       <button
                         type="button"
                         data-testid="grammar-guided-toggle-extra-examples"
@@ -582,7 +586,7 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                           triggerHaptic("tap", settings.haptics);
                           setShowExtraExamples((prev) => !prev);
                         }}
-                        className="glass-control inline-flex min-h-[44px] w-full items-center justify-between rounded-xl px-4 text-[13.5px] font-medium text-foreground transition-colors hover:border-foreground/30"
+                        className="glass-control inline-flex min-h-[48px] w-full items-center justify-between rounded-2xl px-5 text-[14px] font-medium text-foreground transition-colors hover:border-foreground/30"
                       >
                         <span>
                           {showExtraExamples
@@ -611,31 +615,31 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                             animate={{ opacity: 1, y: 0 }}
                             exit={{ opacity: 0, y: -4 }}
                             transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
-                            className="space-y-3"
+                            className="space-y-3.5"
                           >
                             {plan.extraExamples.length > 0 ? (
-                              <div className="glass-card overflow-hidden rounded-2xl">
-                                <ul className="divide-y divide-border">
+                              <div className="glass-card overflow-hidden rounded-3xl">
+                                <ul className="divide-y divide-border/75">
                                   {plan.extraExamples.map((ex, idx) => (
                                     <li
                                       key={`${unit.id}-extra-ex-${idx}`}
-                                      className="flex items-start justify-between gap-3 px-4 py-3.5 sm:px-5"
+                                      className="flex items-start justify-between gap-3 px-5 py-4 sm:px-6"
                                     >
                                       <div className="min-w-0 flex-1 space-y-1">
-                                        <div className="text-[11.5px] text-muted-foreground">
+                                        <div className="text-xs text-muted-foreground">
                                           Ek örnek · {ex.context}
                                         </div>
-                                        <p className="text-[15px] leading-snug font-medium text-foreground">
+                                        <p className="text-[16px] leading-snug font-medium text-foreground">
                                           {renderHighlightedSentence(
                                             ex.en,
                                             ex.highlight
                                           )}
                                         </p>
-                                        <p className="text-[13.5px] text-muted-foreground">
+                                        <p className="text-[14px] text-muted-foreground">
                                           {ex.tr}
                                         </p>
                                         {ex.note ? (
-                                          <p className="pt-0.5 text-[12.5px] text-teal-700 dark:text-teal-300">
+                                          <p className="pt-0.5 text-[13px] text-teal-700 dark:text-teal-300">
                                             Not: {ex.note}
                                           </p>
                                         ) : null}
@@ -662,30 +666,30 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                             ) : null}
 
                             {plan.corpusExamples.length > 0 ? (
-                              <div className="space-y-2">
-                                <div className="px-1 text-xs font-semibold text-muted-foreground">
+                              <div className="space-y-2.5">
+                                <div className="px-1 font-mono text-[11.5px] font-semibold tracking-wider text-muted-foreground uppercase">
                                   Sözlüğünden canlı cümleler
                                 </div>
-                                <div className="glass-card overflow-hidden rounded-2xl">
-                                  <ul className="divide-y divide-border">
+                                <div className="glass-card overflow-hidden rounded-3xl">
+                                  <ul className="divide-y divide-border/75">
                                     {plan.corpusExamples.map((c, idx) => (
                                       <li
                                         key={`${c.itemId}-${idx}`}
-                                        className="flex items-start justify-between gap-3 px-4 py-3.5 sm:px-5"
+                                        className="flex items-start justify-between gap-3 px-5 py-4 sm:px-6"
                                       >
                                         <div className="min-w-0 flex-1 space-y-1">
-                                          <div className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+                                          <div className="flex items-center gap-1.5 font-mono text-[11.5px] text-muted-foreground">
                                             <span>{c.track}</span>
                                             <span aria-hidden="true">·</span>
                                             <span>{c.word}</span>
                                           </div>
-                                          <p className="text-[14.5px] leading-snug font-medium text-foreground">
+                                          <p className="text-[15.5px] leading-snug font-medium text-foreground">
                                             {renderHighlightedSentence(
                                               c.en,
                                               c.matchedSpan
                                             )}
                                           </p>
-                                          <p className="text-[13px] text-muted-foreground">
+                                          <p className="text-[13.5px] text-muted-foreground">
                                             {c.tr}
                                           </p>
                                         </div>
@@ -720,23 +724,23 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
 
               {/* ADIM 4: KARŞIT ÇİFTLER (ANLAM FARKI) */}
               {currentStep.id === "pairs" ? (
-                <div className="space-y-3.5">
+                <div className="space-y-4">
                   {unit.minimalPairs.map((pair, idx) => (
                     <div
                       key={`${unit.id}-gpair-${idx}`}
-                      className="glass-card space-y-3 rounded-2xl p-4 sm:p-5"
+                      className="glass-card space-y-4 rounded-3xl p-5 sm:p-6"
                     >
-                      <div className="text-[13.5px] font-semibold text-foreground">
+                      <div className="text-[14.5px] font-semibold text-foreground">
                         {pair.title}
                       </div>
 
-                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                        <div className="flex items-start justify-between gap-2 rounded-xl border border-border bg-secondary/35 p-3.5">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div className="flex items-start justify-between gap-2 rounded-2xl bg-secondary/40 p-4">
                           <div className="min-w-0">
-                            <p className="text-[15px] font-medium text-foreground">
+                            <p className="text-[16px] font-medium text-foreground">
                               {pair.leftEn}
                             </p>
-                            <p className="mt-1 text-[13px] text-muted-foreground">
+                            <p className="mt-1 text-[13.5px] text-muted-foreground">
                               {pair.leftTr}
                             </p>
                           </div>
@@ -756,12 +760,12 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                           </div>
                         </div>
 
-                        <div className="flex items-start justify-between gap-2 rounded-xl border border-border bg-secondary/35 p-3.5">
+                        <div className="flex items-start justify-between gap-2 rounded-2xl bg-secondary/40 p-4">
                           <div className="min-w-0">
-                            <p className="text-[15px] font-medium text-foreground">
+                            <p className="text-[16px] font-medium text-foreground">
                               {pair.rightEn}
                             </p>
-                            <p className="mt-1 text-[13px] text-muted-foreground">
+                            <p className="mt-1 text-[13.5px] text-muted-foreground">
                               {pair.rightTr}
                             </p>
                           </div>
@@ -782,7 +786,7 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                         </div>
                       </div>
 
-                      <p className="rounded-xl bg-teal-600/[0.06] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-foreground dark:bg-teal-400/[0.08]">
+                      <p className="rounded-2xl bg-teal-600/[0.06] px-4 py-3 text-[14px] leading-relaxed text-foreground dark:bg-teal-400/[0.08]">
                         <span className="font-semibold text-teal-800 dark:text-teal-300">
                           Fark:{" "}
                         </span>
@@ -795,15 +799,15 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
 
               {/* ADIM 5: TÜRKÇE TUZAKLARI */}
               {currentStep.id === "traps" ? (
-                <div className="glass-card overflow-hidden rounded-2xl">
-                  <ul className="divide-y divide-border">
+                <div className="glass-card overflow-hidden rounded-3xl">
+                  <ul className="divide-y divide-border/75">
                     {unit.traps.map((trap, idx) => (
                       <li
                         key={`${unit.id}-gtrap-${idx}`}
-                        className="space-y-2.5 p-4 sm:p-5"
+                        className="space-y-3 p-5 sm:p-6"
                       >
                         <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="min-w-0 flex-1 space-y-2">
                             <div className="flex items-baseline gap-2">
                               <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-rose-700 dark:text-rose-400">
                                 <XCircle
@@ -812,7 +816,7 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                                 />
                                 Yanlış
                               </span>
-                              <span className="text-[14.5px] text-muted-foreground line-through decoration-rose-500/70">
+                              <span className="text-[15.5px] text-muted-foreground line-through decoration-rose-500/70">
                                 {trap.wrong}
                               </span>
                             </div>
@@ -825,12 +829,12 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                                 />
                                 Doğru
                               </span>
-                              <span className="text-[15.5px] font-medium text-foreground">
+                              <span className="text-[16.5px] font-medium text-foreground">
                                 {trap.right}
                               </span>
                             </div>
 
-                            <p className="text-[13px] text-muted-foreground">
+                            <p className="text-[13.5px] text-muted-foreground">
                               {trap.tr}
                             </p>
                           </div>
@@ -843,7 +847,7 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                           />
                         </div>
 
-                        <p className="rounded-xl bg-secondary/45 px-3.5 py-2.5 text-[13.5px] leading-relaxed text-muted-foreground">
+                        <p className="rounded-2xl bg-secondary/45 px-4 py-3 text-[14px] leading-relaxed text-muted-foreground">
                           <span className="font-semibold text-foreground">
                             Neden?{" "}
                           </span>
@@ -859,16 +863,16 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
               {currentStep.id === "check" && warmupChoiceEx ? (
                 <div
                   data-testid="grammar-guided-warmup"
-                  className="glass-card space-y-4 rounded-2xl p-5"
+                  className="glass-card space-y-5 rounded-3xl p-6 sm:p-7"
                 >
-                  <p className="text-[14px] font-medium text-muted-foreground">
+                  <p className="text-[14.5px] font-medium text-muted-foreground">
                     {warmupChoiceEx.type === "cloze"
                       ? warmupChoiceEx.promptTr
                       : warmupChoiceEx.situationTr}
                   </p>
 
                   {warmupChoiceEx.type === "cloze" ? (
-                    <p className="text-[18px] leading-relaxed font-semibold tracking-[-0.015em] text-foreground">
+                    <p className="text-[20px] leading-relaxed font-semibold tracking-[-0.015em] text-foreground sm:text-[22px]">
                       {warmupChoiceEx.sentence
                         .split("___")
                         .map((part, i, arr) => (
@@ -877,7 +881,7 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                             {i < arr.length - 1 ? (
                               <span
                                 className={cn(
-                                  "mx-1 inline-block min-w-[68px] border-b-2 px-2 pb-0.5 text-center font-mono text-[16px]",
+                                  "mx-1 inline-block min-w-[76px] border-b-2 px-2 pb-0.5 text-center font-mono text-[18px]",
                                   checkResult
                                     ? checkResult.correct
                                       ? "border-teal-600 text-teal-700 dark:border-teal-400 dark:text-teal-300"
@@ -895,7 +899,7 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                     </p>
                   ) : null}
 
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {warmupChoiceEx.options.map((opt, idx) => {
                       const isPicked = checkChoice === idx;
                       const isRight = idx === warmupChoiceEx.answerIndex;
@@ -912,7 +916,7 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                           data-correct={isRight ? "true" : "false"}
                           onClick={() => handlePickWarmupOption(idx)}
                           className={cn(
-                            "flex min-h-[50px] items-center justify-between gap-2 rounded-xl border px-4 py-3 text-left text-[15px] font-medium transition-colors",
+                            "flex min-h-[54px] items-center justify-between gap-2.5 rounded-2xl border px-4 py-3.5 text-left text-[15.5px] font-medium transition-colors",
                             !checkResult &&
                               "cursor-pointer border-border bg-secondary/35 text-foreground hover:border-foreground/35",
                             showRight &&
@@ -925,7 +929,7 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                               "border-border/50 bg-background/40 text-muted-foreground opacity-65"
                           )}
                         >
-                          <span className="flex items-center gap-2.5">
+                          <span className="flex items-center gap-3">
                             <span className="font-mono text-xs text-muted-foreground">
                               {idx + 1}
                             </span>
@@ -949,7 +953,7 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                       transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
                       data-testid="grammar-guided-check-feedback"
                       className={cn(
-                        "space-y-2.5 rounded-xl border p-4",
+                        "space-y-3 rounded-2xl border p-5",
                         checkResult.correct
                           ? "border-teal-600/30 bg-teal-600/[0.06] dark:border-teal-400/30 dark:bg-teal-400/[0.08]"
                           : "border-rose-500/35 bg-rose-500/[0.06]"
@@ -969,7 +973,7 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                               ? "Harika! Kural oturdu."
                               : "Küçük bir ayrıntı kaçtı — doğrusuna bakalım"}
                           </div>
-                          <p className="text-[15px] font-medium text-foreground">
+                          <p className="text-[16px] font-medium text-foreground">
                             {checkResult.correctSentence}
                           </p>
                         </div>
@@ -980,7 +984,7 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
                           size="sm"
                         />
                       </div>
-                      <p className="text-[13.5px] leading-relaxed text-muted-foreground">
+                      <p className="text-[14px] leading-relaxed text-muted-foreground">
                         {checkResult.explanation}
                       </p>
                       {!checkResult.correct ? (
@@ -1002,9 +1006,9 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
         </div>
       </div>
 
-      {/* Sabit Alt Rehber Çubuğu (Başparmak Erişiminde) */}
-      <div className="shrink-0 border-t border-border/70 bg-background/95 px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:bg-background/85 md:backdrop-blur-md sm:px-6">
-        <div className="mx-auto flex w-full max-w-[680px] items-center justify-between gap-3">
+      {/* Sabit Alt Rehber Çubuğu (Başparmak Erişiminde, Mobilde Sıfır Blur) */}
+      <div className="shrink-0 border-t border-border/70 bg-background/95 px-4 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] md:bg-background/85 md:backdrop-blur-md sm:px-6">
+        <div className="mx-auto flex w-full max-w-[820px] items-center justify-between gap-3">
           {!isFirstStep ? (
             <m.button
               type="button"
@@ -1012,13 +1016,13 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
               transition={SPRING_BUTTON}
               data-testid="grammar-guided-prev"
               onClick={handlePrev}
-              className="glass-control inline-flex min-h-[48px] shrink-0 items-center justify-center gap-1.5 rounded-2xl px-4 text-sm font-medium text-foreground"
+              className="glass-control inline-flex min-h-[52px] shrink-0 items-center justify-center gap-2 rounded-2xl px-5 text-sm font-medium text-foreground"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               <span>Önceki</span>
             </m.button>
           ) : (
-            <span className="hidden text-xs text-muted-foreground sm:inline">
+            <span className="hidden font-mono text-xs text-muted-foreground tabular-nums sm:inline">
               {unit.estimatedMinutes} dk · {plan.steps.length} adım
             </span>
           )}
@@ -1030,8 +1034,8 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
             data-testid="grammar-guided-next"
             onClick={handleNext}
             className={cn(
-              "inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-primary px-5 text-[14.5px] font-semibold text-primary-foreground shadow-xs transition-opacity hover:opacity-90",
-              isFirstStep ? "w-full sm:w-auto sm:min-w-[240px]" : "flex-1 sm:flex-initial sm:min-w-[240px]"
+              "inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-primary px-6 text-[15px] font-semibold text-primary-foreground shadow-xs transition-opacity hover:opacity-90",
+              isFirstStep ? "w-full sm:w-auto sm:min-w-[260px]" : "flex-1 sm:flex-initial sm:min-w-[260px]"
             )}
           >
             {isLastStep ? (
@@ -1056,4 +1060,3 @@ export const GrammarGuidedLesson = memo(function GrammarGuidedLesson({
     </div>
   );
 });
-

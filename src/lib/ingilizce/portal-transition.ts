@@ -35,10 +35,10 @@ export interface PortalRevealFrame {
   interactivePassThrough: boolean;
 }
 
-/** Total duration of the tactile tear-open reveal (ms) — immediate ignition, sweeping spread */
-export const PORTAL_TRANSITION_DURATION_MS = 1550;
+/** Total duration of the tactile tear-open reveal (ms) — immediate ignition, crisp sweeping spread */
+export const PORTAL_TRANSITION_DURATION_MS = 920;
 /** Fast calm dissolve duration when prefers-reduced-motion is enabled */
-export const PORTAL_REDUCED_DURATION_MS = 200;
+export const PORTAL_REDUCED_DURATION_MS = 180;
 /** Normalized progress threshold where clicks pass directly to the live app */
 export const PORTAL_INTERACTIVE_THRESHOLD = 0.68;
 

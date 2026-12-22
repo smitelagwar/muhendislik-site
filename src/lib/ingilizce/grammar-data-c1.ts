@@ -564,8 +564,8 @@ export const GRAMMAR_UNITS_C1: readonly GrammarUnit[] = [
         why: "“My phone” yürüyemez! Virgülden sonraki özne yürüyen kişi (“I”) olmalıdır.",
       },
       {
-        wrong: "Don't knowing the route, we asked a local shopkeeper.",
-        right: "Not knowing the route, we asked a local shopkeeper.",
+        wrong: "Don't knowing the route, we asked a local store owner.",
+        right: "Not knowing the route, we asked a local store owner.",
         tr: "Rotayı bilmediğimiz için yerel bir esnafa sorduk.",
         why: "Participle clause olumsuz yapılırken “Don't” değil yalnızca “Not + V-ing” kullanılır.",
       },

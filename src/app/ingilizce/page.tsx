@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { EnglishApp } from "@/components/ingilizce/english-app";
+import { IngilizceClient } from "./ingilizce-client";
 import { buildSeoMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = buildSeoMetadata({
   title: "İngilizce | Kelime Kartları (CEFR A1–C2, Phrasal Verbs, Eşdizimler)",
   description:
-    "9.452 kayıtlık CEFR A1–C2 kelime hazinesi, phrasal verbs, gündelik kalıplar, doğal eşdizimler ve yatay kart kaydırma ile sade İngilizce çalışma uygulaması.",
+    "9.700 kayıtlık Amerikan İngilizcesi kelime kartları, 30 ünite gramer, 108 gerçek YouTube sahnesi ve çevrimdışı seslendirme stüdyosu.",
   pathname: "/ingilizce",
   keywords: [
     "ingilizce kelime çalışma",
@@ -37,5 +37,5 @@ export default async function IngilizcePage({ searchParams }: IngilizcePageProps
       for (const item of value) query.append(key, item);
     }
   }
-  return <EnglishApp initialSearch={query.toString()} />;
+  return <IngilizceClient initialSearch={query.toString()} />;
 }

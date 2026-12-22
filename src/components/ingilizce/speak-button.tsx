@@ -48,20 +48,15 @@ export const SpeakButton = memo(function SpeakButton({
   const prefersReduced = useReducedMotion();
   const [visualState, setVisualState] = useState<SpeakVisualState>("idle");
   const [lastMode, setLastMode] = useState<SpeakSpeedMode | null>(null);
-  const [trackedText, setTrackedText] = useState(text);
   const lastModeRef = useRef<SpeakSpeedMode | null>(null);
   const mountedRef = useRef(true);
   const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Yeni kelimeye veya cümleye geçilince ilk tıklama her zaman normal hızdan başlasın (unmount etmeden).
-  if (trackedText !== text) {
-    setTrackedText(text);
-    setLastMode(null);
-    setVisualState("idle");
-  }
-
+  // Yeni kelimeye veya cümleye geçilince ilk tıklama her zaman normal hızdan başlasın.
   useEffect(() => {
     lastModeRef.current = null;
+    setLastMode(null);
+    setVisualState("idle");
   }, [text]);
 
   useEffect(() => {

@@ -1699,7 +1699,7 @@ function isWordLookupContext(
 }
 
 /**
- * Verilen İngilizce kelimeyi 9.452 kayıtlık CEFR/kalıp sözlüğü, tamamlayıcı
+ * Verilen İngilizce kelimeyi 9.528 kayıtlık CEFR/kalıp sözlüğü, tamamlayıcı
  * Türkçe sözlük, yazım kurallı kök bulucu ve cümle içi bağlam puanlayıcısıyla
  * anında Türkçeye çevirir; çok anlamlı kelimelerde en doğru anlamı öne alır ve
  * ikincil anlamları da sunar.
@@ -2280,3 +2280,4 @@ export function getNounBaseCandidates(rawWord: string): string[] {
   }
   return out;
 }
+

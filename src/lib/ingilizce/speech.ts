@@ -1,11 +1,11 @@
-import { createPiperQueue } from "./piper-queue";
-import { synthesizePiper } from "./piper-worker-client";
 import {
   isLocalNeuralSupported,
   listStoredLocalNeuralEnglishVoices,
   listStoredLocalNeuralTurkishVoices,
   type LocalNeuralDownloadProgress,
 } from "./local-neural-tts";
+import { createPiperQueue } from "./piper-queue";
+import { synthesizeWithLocalNeuralInWorker } from "./piper-worker-client";
 import {
   buildSentenceWordTimeline,
   estimateSentenceDurationMs,
@@ -13,7 +13,12 @@ import {
   findWordIndexByCharOffset,
   type SentenceWordTimeline,
 } from "./sentence-tracker";
-import { prepareBrowserSpeech } from "./speech-pronunciation";
+import {
+  prepareBrowserSpeech,
+  type SpeechDeliveryStyle,
+} from "./speech-pronunciation";
+
+export type { SpeechDeliveryStyle };
 import {
   DEFAULT_LOCAL_NEURAL_TR_VOICE,
   DEFAULT_TTS_ENGINE,
@@ -63,8 +68,19 @@ export interface SpeechProgressSnapshot {
 export interface SpeakOptions {
   accent: TtsSpeechLang;
   rate: number;
+  delivery?: SpeechDeliveryStyle;
+  /**
+   * "Nefesli" (`articulated`) okuma için cümlenin ana dili konuşmacısı
+   * doğal anlam öbeklerine (`Thought Groups`) ayrılmış biçimi.
+   */
+  breathGroups?: readonly string[];
   engine?: TtsEngineId;
   voice?: string;
+  /**
+   * Tarayıcı ses sentezinde isteğe bağlı perde (pitch) ayarı (0.75–1.25).
+   * Tek cihaz sesi olan ortamlarda çift konuşmacılı diyalog ayrımı için kullanılır.
+   */
+  pitch?: number;
   partOfSpeech?: string;
   dialogue?: readonly TtsDialogueTurn[];
   /**
@@ -163,6 +179,9 @@ const speechProgressSubscribers = new Set<
 
 const memoryAudioCache = new Map<string, Blob>();
 const sampleMemoryCache = new Map<string, Blob>();
+const prefetchInFlight = new Set<string>();
+// Piper kuyruğu: çalışan sentezi ve her öncelikten en fazla bir bekleyen
+// isteği tutar; kullanıcı sesi arka plan ön-yüklemesinin önüne geçer.
 const queuePiper = createPiperQueue<Blob>();
 
 function cancelTrackingRaf(): void {
@@ -790,15 +809,27 @@ function normalizeRateBucket(rate: number): number {
   return Math.round(safe * 100);
 }
 
-function buildClientCacheKey(
+export function buildClientCacheKey(
   voice: string,
   accent: TtsSpeechLang,
   rate: number,
   text: string,
-  partOfSpeech?: string
+  partOfSpeech?: string,
+  delivery: SpeechDeliveryStyle = "natural",
+  breathGroups?: readonly string[]
 ): string {
   const posTag = partOfSpeech ? partOfSpeech.trim().toLowerCase() : "";
-  return `local-neural-v4::${voice}::${accent}::r${normalizeRateBucket(rate)}::p${posTag}::${text}`;
+  let deliveryTag = "";
+  if (delivery === "articulated") {
+    const groupSig =
+      breathGroups && breathGroups.length > 1
+        ? `::tg${breathGroups
+            .map((g) => g.trim().split(/\s+/).filter(Boolean).length)
+            .join("-")}`
+        : "";
+    deliveryTag = `::darticulated-v3${groupSig}`;
+  }
+  return `local-neural-v4::${voice}::${accent}::r${normalizeRateBucket(rate)}::p${posTag}${deliveryTag}::${text}`;
 }
 
 function rememberMemoryBlob(key: string, blob: Blob): void {
@@ -974,19 +1005,19 @@ async function produceLocalNeuralBlob(
     text: string;
     rate?: number;
     partOfSpeech?: string;
-    signal?: AbortSignal;
-    prefetch?: boolean;
-  }
+    delivery?: SpeechDeliveryStyle;
+    breathGroups?: readonly string[];
+    allowAutoDownload?: boolean;
+    priority?: "foreground" | "prefetch";
+  },
+  onProgress?: (progress: LocalNeuralDownloadProgress) => void
 ): Promise<{ blob: Blob; cacheKey: string; fromCache: boolean }> {
   const requestedRate = params.rate ?? 1;
+  const delivery: SpeechDeliveryStyle = params.delivery ?? "natural";
   const storedForLang =
     params.accent === "tr-TR"
       ? await listStoredLocalNeuralTurkishVoices()
       : await listStoredLocalNeuralEnglishVoices();
-
-  if (params.prefetch && (storedForLang.length === 0 || document.visibilityState === "hidden")) {
-    throw new DOMException("Speech prefetch cancelled.", "AbortError");
-  }
 
   const resolvedVoice =
     params.accent === "tr-TR"
@@ -996,6 +1027,7 @@ async function produceLocalNeuralBlob(
   // Kullanıcı belirli bir ses seçmişse ama henüz indirmediyse ve başka bir ses indirilmişse,
   // akışı bozmamak için aynı dilde indirilmiş bir sesi kullan.
   const effectiveVoice =
+    !params.allowAutoDownload &&
     storedForLang.length > 0 &&
     !storedForLang.includes(resolvedVoice)
       ? storedForLang[0]
@@ -1006,7 +1038,9 @@ async function produceLocalNeuralBlob(
     params.accent,
     requestedRate,
     params.text,
-    params.partOfSpeech
+    params.partOfSpeech,
+    delivery,
+    params.breathGroups
   );
 
   const memHit = memoryAudioCache.get(cacheKey);
@@ -1021,23 +1055,32 @@ async function produceLocalNeuralBlob(
     return { blob: persistentBlob, cacheKey, fromCache: true };
   }
 
-  const validated = await queuePiper(cacheKey, params.prefetch ? "prefetch" : "foreground", async () => {
-    if (params.prefetch && document.visibilityState === "hidden") {
-      throw new DOMException("Speech prefetch cancelled.", "AbortError");
+  // Sentez ana iş parçacığında değil, Piper Web Worker'ında yapılır; ana
+  // iş parçacığı yalnızca isteği gönderip sonucu bekler (mobil 60 FPS kuralı).
+  const validated = await queuePiper(
+    cacheKey,
+    params.priority ?? "foreground",
+    async () => {
+      const { blob: rawBlob } = await synthesizeWithLocalNeuralInWorker(
+        params.text,
+        effectiveVoice,
+        params.accent,
+        onProgress,
+        params.allowAutoDownload ?? false,
+        requestedRate,
+        params.partOfSpeech,
+        delivery,
+        params.breathGroups
+      );
+      const audio = await normalizeValidatedAudioBlob(rawBlob);
+      if (!audio) {
+        throw new Error("Yerel yapay zekâ ses verisi doğrulanamadı.");
+      }
+      rememberMemoryBlob(cacheKey, audio);
+      void writePersistentAudioBlob(cacheKey, audio, effectiveVoice);
+      return audio;
     }
-    const { blob } = await synthesizePiper({
-      text: params.text,
-      voice: effectiveVoice,
-      accent: params.accent,
-      rate: requestedRate,
-      partOfSpeech: params.partOfSpeech,
-    });
-    const audio = await normalizeValidatedAudioBlob(blob);
-    if (!audio) throw new Error("Piper returned invalid audio.");
-    rememberMemoryBlob(cacheKey, audio);
-    void writePersistentAudioBlob(cacheKey, audio, effectiveVoice);
-    return audio;
-  }, params.signal);
+  );
   return { blob: validated, cacheKey, fromCache: false };
 }
 
@@ -1368,7 +1411,13 @@ function speakWithBrowser(
 
   try {
     const synth = window.speechSynthesis;
-    const plan = prepareBrowserSpeech(cleanText, opts.accent, opts.rate);
+    const plan = prepareBrowserSpeech(
+      cleanText,
+      opts.accent,
+      opts.rate,
+      opts.delivery ?? "natural",
+      opts.breathGroups
+    );
     const utterance = new SpeechSynthesisUtterance(plan.text);
     const voices = readVoicesSafe();
     const bestVoice = selectBestVoice(voices, opts.accent, voiceName);
@@ -1378,8 +1427,12 @@ function speakWithBrowser(
       utterance.voice = bestVoice;
     }
     const effectiveRate = Math.max(0.5, Math.min(1.5, plan.rate));
+    const effectivePitch =
+      typeof opts.pitch === "number" && Number.isFinite(opts.pitch)
+        ? Math.max(0.75, Math.min(1.25, opts.pitch))
+        : 1;
     utterance.rate = effectiveRate;
-    utterance.pitch = 1;
+    utterance.pitch = effectivePitch;
     utterance.volume = 1;
 
     const trackContext = createTrackContext(cleanText, opts, sessionId, false);
@@ -1563,25 +1616,61 @@ export function prefetchSpeech(
   accent: TtsSpeechLang,
   partOfSpeech?: string,
   rate = 1,
-  signal?: AbortSignal
+  delivery: SpeechDeliveryStyle = "natural",
+  breathGroups?: readonly string[],
+  voiceOverride?: string
 ): void {
   const cleanText = text.replace(/\s+/g, " ").trim();
-  if (!cleanText || signal?.aborted || document.visibilityState === "hidden") return;
+  if (!cleanText || typeof window === "undefined") return;
 
-  const prefs = activePrefs;
-  if (prefs.engine !== "local-neural" || !isLocalNeuralSupported()) return;
+  const { engine, voice, turkishVoice } = activePrefs;
+  if ((!voiceOverride && engine !== "local-neural") || !isLocalNeuralSupported()) return;
 
   const safeRate = Math.max(0.5, Math.min(1.5, rate || 1));
 
-  void produceLocalNeuralBlob({
-    voice: accent === "tr-TR" ? prefs.turkishVoice : prefs.voice,
-    accent,
-    text: cleanText,
-    rate: safeRate,
-    partOfSpeech,
-    prefetch: true,
-    signal,
-  }).catch(() => {});
+  void (async () => {
+    const stored =
+      accent === "tr-TR"
+        ? await listStoredLocalNeuralTurkishVoices()
+        : await listStoredLocalNeuralEnglishVoices();
+    if (stored.length === 0) return;
+
+    const requestedVoice = voiceOverride ?? (accent === "tr-TR" ? turkishVoice : voice);
+    const effectiveVoice =
+      accent === "tr-TR"
+        ? resolveLocalNeuralTurkishVoiceId(requestedVoice, stored)
+        : resolveLocalNeuralVoiceId(requestedVoice, accent, stored);
+    if (!stored.includes(effectiveVoice)) return;
+
+    const key = buildClientCacheKey(
+      effectiveVoice,
+      accent,
+      safeRate,
+      cleanText,
+      partOfSpeech,
+      delivery,
+      breathGroups
+    );
+    if (memoryAudioCache.has(key) || prefetchInFlight.has(key)) return;
+    prefetchInFlight.add(key);
+    try {
+      await produceLocalNeuralBlob({
+        voice: effectiveVoice,
+        accent,
+        text: cleanText,
+        rate: safeRate,
+        partOfSpeech,
+        delivery,
+        breathGroups,
+        allowAutoDownload: false,
+        priority: "prefetch",
+      });
+    } catch {
+      // Arka plan ön-yükleme hatası sessiz geçilir.
+    } finally {
+      prefetchInFlight.delete(key);
+    }
+  })();
 }
 
 export function speakText(text: string, opts: SpeakOptions): boolean {
@@ -1662,8 +1751,12 @@ function speakTextInternal(
           text: cleanText,
           rate: opts.rate,
           partOfSpeech: opts.partOfSpeech,
-          signal: controller.signal,
-        }
+          delivery: opts.delivery,
+          breathGroups: opts.breathGroups,
+          allowAutoDownload: false,
+          priority: "foreground",
+        },
+        opts.onDownloadProgress
       );
 
       if (sessionId !== activeSessionId || controller.signal.aborted) {
@@ -1691,8 +1784,12 @@ function speakTextInternal(
               text: cleanText,
               rate: opts.rate,
               partOfSpeech: opts.partOfSpeech,
-              signal: controller.signal,
-            }
+              delivery: opts.delivery,
+              breathGroups: opts.breathGroups,
+              allowAutoDownload: false,
+              priority: "foreground",
+            },
+            opts.onDownloadProgress
           );
           if (sessionId !== activeSessionId || controller.signal.aborted) {
             return;
@@ -1792,11 +1889,9 @@ export function speakBlocksSequentially(
   const startIdx = Math.max(0, Math.min(cleaned.length - 1, opts.startIndex ?? 0));
 
   let finished = false;
-  const prefetchController = new AbortController();
   const notifyFinish = () => {
     if (finished) return;
     finished = true;
-    prefetchController.abort();
     if (activeBlockSequenceCleanup === notifyFinish) {
       activeBlockSequenceCleanup = null;
     }
@@ -1858,12 +1953,12 @@ export function speakBlocksSequentially(
 
       opts.onBlockStart?.(i);
 
-      const playing = playOneBlock(text, i);
-      const next = cleaned[i + 1];
-      const timer = next ? setTimeout(() => {
-        prefetchSpeech(next, opts.accent, undefined, opts.rate, prefetchController.signal);
-      }, 350) : undefined;
-      const ok = await playing.finally(() => clearTimeout(timer));
+      // Sonraki bloğu yerel nöral önbellekte önceden hazırla (0 ms geçiş için)
+      if (i + 1 < cleaned.length && cleaned[i + 1]) {
+        prefetchSpeech(cleaned[i + 1], opts.accent, undefined, opts.rate);
+      }
+
+      const ok = await playOneBlock(text, i);
       if (!ok || seqId !== activeBlockSequenceId) break;
 
       if (i < cleaned.length - 1) {

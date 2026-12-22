@@ -1,5 +1,12 @@
 import { getTrackItems } from "./deck";
-import type { DeckId, LexiconBundle, LexiconItem, ProgressRecord } from "./types";
+import { customWeakWordToLexiconItem } from "./lookup-weak-words";
+import type {
+  CustomWeakWord,
+  DeckId,
+  LexiconBundle,
+  LexiconItem,
+  ProgressRecord,
+} from "./types";
 
 export type AudioQuizDifficulty = "similar" | "mixed";
 export type AudioQuizLength = 10 | 20 | 0; // 0 = sınırsız
@@ -796,7 +803,8 @@ export function buildAudioQuizQueue(
   progress: Record<string, ProgressRecord>,
   deckId: DeckId | "QUICK",
   length: AudioQuizLength,
-  seed: number
+  seed: number,
+  customWeakWords?: Record<string, CustomWeakWord>
 ): LexiconItem[] {
   let pool: readonly LexiconItem[];
   if (deckId === "QUICK") {
@@ -807,7 +815,16 @@ export function buildAudioQuizQueue(
       ...getTrackItems(bundle, "B2"),
     ];
   } else if (deckId === "WEAK") {
-    pool = bundle.items.filter((i) => progress[i.id]?.status === "bilmiyorum");
+    const baseWeak = bundle.items.filter(
+      (i) => progress[i.id]?.status === "bilmiyorum"
+    );
+    const customWeak = customWeakWords
+      ? Object.values(customWeakWords)
+          .filter((word) => progress[word.id]?.status === "bilmiyorum")
+          .sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0))
+          .map(customWeakWordToLexiconItem)
+      : [];
+    pool = [...customWeak, ...baseWeak];
   } else {
     pool = getTrackItems(bundle, deckId);
   }

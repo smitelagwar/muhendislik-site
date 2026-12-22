@@ -128,7 +128,7 @@ export const GRAMMAR_TOPIC_LABS_PART_2: readonly GrammarTopicLab[] = [
       "Bazı fiiller sabit eşleşir (avoid/suggest/finish + V-ing; decide/manage/refuse + to V1). Ancak “stop, remember, forget, try, regret, mean” her iki biçimi de alır ve seçim anlamı baştan sona değiştirir.",
     examples: [
       {
-        en: "She suggested taking the coastal road instead of the motorway.",
+        en: "She suggested taking the coastal road instead of the highway.",
         tr: "Otoyol yerine sahil yolundan gitmeyi önerdi.",
         highlight: "suggested taking",
         contextTr: "Sabit Gerund",
@@ -765,10 +765,10 @@ export const GRAMMAR_TOPIC_LABS_PART_2: readonly GrammarTopicLab[] = [
         id: "tl-19-d5",
         level: "B1",
         promptTr: "“high” (fiziksel yükseklik) ile “highly” (son derece) farkını uygula.",
-        sentence: "That independent bookshop is ___ recommended by local poets.",
+        sentence: "That independent bookstore is ___ recommended by local poets.",
         options: ["high", "highly", "higher"],
         correctIndex: 1,
-        fullSentence: "That independent bookshop is highly recommended by local poets.",
+        fullSentence: "That independent bookstore is highly recommended by local poets.",
         highlight: "highly recommended",
         explanationTr: "“highly” mecazi yoğunluk (“son derece, hararetle”) bildirir: highly recommended, highly skilled.",
       },

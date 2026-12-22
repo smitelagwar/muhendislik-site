@@ -193,4 +193,3 @@ export function HighlightedText({
   }
   return <>{nodes}</>;
 }
-

@@ -836,7 +836,7 @@ export const SentenceXrayModal = memo(function SentenceXrayModal({
             onDragEnd={handleDragEnd}
             onClick={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
-            className="ingilizce-scope glass-sheet flex max-h-[90dvh] w-full max-w-[680px] flex-col overflow-hidden rounded-t-[30px] shadow-2xl md:max-h-[86dvh] md:rounded-[28px]"
+            className="glass-sheet flex max-h-[90dvh] w-full max-w-[680px] flex-col overflow-hidden rounded-t-[30px] shadow-2xl md:max-h-[86dvh] md:rounded-[28px]"
           >
             {/* Mobil sürükleme tutamacı */}
             <div

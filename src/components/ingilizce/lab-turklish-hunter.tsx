@@ -71,7 +71,6 @@ export const LabTurklishHunter = memo(function LabTurklishHunter({
   );
 
   useEffect(() => {
-    setSolvedIds(loadInteractiveLabsProgress().turklish);
     return subscribeInteractiveLabsProgress(() => {
       setSolvedIds(loadInteractiveLabsProgress().turklish);
     });

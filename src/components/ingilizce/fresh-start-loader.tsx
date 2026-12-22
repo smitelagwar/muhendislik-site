@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { Check } from "lucide-react";
 import {
@@ -38,36 +38,28 @@ export function FreshStartLoader({
   onComplete,
 }: FreshStartLoaderProps) {
   const prefersReduced = useReducedMotion();
-  const mountTimeRef = useRef<number | null>(null);
+  const mountTimeRef = useRef<number>(
+    typeof performance !== "undefined" ? performance.now() : Date.now()
+  );
   const [phase, setPhase] = useState<LoaderPhase>(() =>
     ready && (prefersReduced || isAutostartRequested()) ? "done" : "loading"
   );
-  const notifyComplete = useEffectEvent(() => onComplete?.());
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
   const completedRef = useRef(phase === "done");
-  const sequenceStartedRef = useRef(phase === "done");
-
-  // Portal adaptörü: montaj zaman damgası render sırasında değil, etki içinde alınır.
-  useEffect(() => {
-    if (mountTimeRef.current === null) {
-      mountTimeRef.current =
-        typeof performance !== "undefined" ? performance.now() : Date.now();
-    }
-  }, []);
 
   useEffect(() => {
-    if (!ready || sequenceStartedRef.current || completedRef.current) return;
-    sequenceStartedRef.current = true;
+    if (!ready || completedRef.current) return;
+
     if (prefersReduced || isAutostartRequested()) {
-      const finish = window.setTimeout(() => {
-        completedRef.current = true;
-        setPhase("done");
-        notifyComplete();
-      }, 0);
-      return () => window.clearTimeout(finish);
+      completedRef.current = true;
+      setPhase("done");
+      onCompleteRef.current?.();
+      return;
     }
 
     const now = typeof performance !== "undefined" ? performance.now() : Date.now();
-    const elapsed = Math.max(0, now - (mountTimeRef.current ?? now));
+    const elapsed = Math.max(0, now - mountTimeRef.current);
     const { readyDelayMs, exitDelayMs } = computeFreshLoaderDurations(
       elapsed,
       Boolean(prefersReduced)
@@ -80,7 +72,7 @@ export function FreshStartLoader({
     const toDone = window.setTimeout(() => {
       completedRef.current = true;
       setPhase("done");
-      notifyComplete();
+      onCompleteRef.current?.();
     }, readyDelayMs + exitDelayMs);
 
     return () => {
@@ -101,7 +93,7 @@ export function FreshStartLoader({
             scale: 1.02,
           }}
           transition={{ duration: 0.24, ease: EASE_OUT_EXPO }}
-          className="fixed inset-0 z-[120] flex flex-col items-center justify-center overflow-hidden bg-background px-6 select-none"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-background px-6 select-none"
         >
           {/* Ambient Runmo perimeter radial halo */}
           <m.div

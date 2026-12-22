@@ -1,3 +1,8 @@
+import {
+  EXTRA_AUDIO_PATTERN_ITEMS,
+  EXTRA_MEANING_FIRST_ITEMS,
+  EXTRA_MINIMAL_PAIR_DRILLS,
+} from "./grammar-lab-expansions-methods";
 import type {
   AudioPatternItem,
   MeaningFirstItem,
@@ -598,6 +603,7 @@ export const MEANING_FIRST_ITEMS: readonly MeaningFirstItem[] = [
     contrastTagA: "Düz sıralama",
     contrastTagB: "Devrik vurgu (Inversion)",
   },
+  ...EXTRA_MEANING_FIRST_ITEMS,
 ];
 
 /**
@@ -942,11 +948,11 @@ export const MINIMAL_PAIR_DRILLS: readonly MinimalPairDrillItem[] = [
     category: "style",
     unitId: "c2-04",
     pairLabel: "used to vs. would (past state)",
-    templateSentence: "My grandfather ___ own a small bookshop near the harbor.",
+    templateSentence: "My grandfather ___ own a small bookstore near the harbor.",
     choices: ["used to", "would"],
     scenarioTr: "“‘Own’ (sahip olmak) tekrarlayan bir eylem değil, geçmişte kalıcı bir durumdur.”",
     correctIndex: 0,
-    sentence0En: "My grandfather used to own a small bookshop near the harbor.",
+    sentence0En: "My grandfather used to own a small bookstore near the harbor.",
     sentence0Tr: "Dedemin eskiden liman yakınında küçük bir kitapçısı vardı (durum).",
     sentence1En: "Every Sunday, my grandfather would tell us stories by the stove.",
     sentence1Tr: "Dedem her pazar sobanın yanında bize hikâyeler anlatırdı (tekrarlayan eylem).",
@@ -1228,6 +1234,7 @@ export const MINIMAL_PAIR_DRILLS: readonly MinimalPairDrillItem[] = [
     shiftExplanationTr:
       "Üst düzey İngilizcede “disinterested” “ilgisiz” değil, “tarafsız/nesnel” demektir; “ilgisiz/meraksız” için “uninterested” kullanılır.",
   },
+  ...EXTRA_MINIMAL_PAIR_DRILLS,
 ];
 
 /**
@@ -1613,4 +1620,5 @@ export const AUDIO_PATTERN_ITEMS: readonly AudioPatternItem[] = [
     meaningTr: "Argümanı o denli berraktı ki şüpheciler bile hak verdi.",
     earTipTr: "“Such + be + isim öbeği + that” — yüksek edebi/akademik vurgu için kusursuz ritim.",
   },
+  ...EXTRA_AUDIO_PATTERN_ITEMS,
 ];

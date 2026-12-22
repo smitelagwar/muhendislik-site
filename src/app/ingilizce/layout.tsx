@@ -6,7 +6,7 @@ import "./ingilizce.css";
 const baseSeo = buildSeoMetadata({
   title: "İngilizce | Kelime Kartları (CEFR A1–C2, Phrasal Verbs, Eşdizimler)",
   description:
-    "9.452 kayıtlık CEFR A1–C2 kelime hazinesi, phrasal verbs, gündelik kalıplar, doğal eşdizimler ve çevrimdışı sesli çalışma uygulaması.",
+    "9.700 kayıtlık CEFR A1–C2 kelime hazinesi, phrasal verbs, gündelik kalıplar, doğal eşdizimler ve çevrimdışı sesli çalışma uygulaması.",
   pathname: "/ingilizce",
   keywords: [
     "ingilizce kelime çalışma",

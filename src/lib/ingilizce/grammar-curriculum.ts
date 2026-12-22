@@ -5,6 +5,7 @@ import { GRAMMAR_UNITS_B1 } from "./grammar-data-b1";
 import { GRAMMAR_UNITS_B2 } from "./grammar-data-b2";
 import { GRAMMAR_UNITS_C1 } from "./grammar-data-c1";
 import { GRAMMAR_UNITS_C2 } from "./grammar-data-c2";
+import { GRAMMAR_UNIT_EXPANSIONS } from "./grammar-unit-expansions";
 import {
   GRAMMAR_LEVEL_IDS,
   type GrammarExercise,
@@ -56,7 +57,7 @@ export const GRAMMAR_LEVELS: Record<GrammarLevelId, GrammarLevelMeta> = {
   },
 };
 
-export const GRAMMAR_UNITS: readonly GrammarUnit[] = [
+const RAW_GRAMMAR_UNITS: readonly GrammarUnit[] = [
   ...GRAMMAR_UNITS_A1,
   ...GRAMMAR_UNITS_A2,
   ...GRAMMAR_UNITS_B1,
@@ -64,6 +65,18 @@ export const GRAMMAR_UNITS: readonly GrammarUnit[] = [
   ...GRAMMAR_UNITS_C1,
   ...GRAMMAR_UNITS_C2,
 ];
+
+export const GRAMMAR_UNITS: readonly GrammarUnit[] = RAW_GRAMMAR_UNITS.map(
+  (unit) => {
+    const extra = GRAMMAR_UNIT_EXPANSIONS[unit.id];
+    if (!extra) return unit;
+    return {
+      ...unit,
+      examples: [...unit.examples, ...extra.examples],
+      minimalPairs: [...unit.minimalPairs, ...extra.minimalPairs],
+    };
+  }
+);
 
 const UNIT_BY_ID = new Map<string, GrammarUnit>(
   GRAMMAR_UNITS.map((u) => [u.id, u])
@@ -463,11 +476,39 @@ export function validateGrammarCurriculum(): string[] {
     }
     seenUnits.add(unit.id);
 
-    if (unit.examples.length < 8) {
-      errors.push(`${unit.id} ünitesinde en az 8 örnek olmalı.`);
+    if (unit.examples.length < 10) {
+      errors.push(`${unit.id} ünitesinde en az 10 örnek olmalı.`);
     }
-    if (unit.minimalPairs.length < 2) {
-      errors.push(`${unit.id} ünitesinde en az 2 minimal çift olmalı.`);
+    const seenExampleEn = new Set<string>();
+    for (const ex of unit.examples) {
+      const key = ex.en.trim().toLowerCase();
+      if (seenExampleEn.has(key)) {
+        errors.push(`${unit.id} ünitesinde tekrarlanan örnek: ${ex.en}`);
+      }
+      seenExampleEn.add(key);
+      if (ex.highlight) {
+        const lowerEn = ex.en.toLowerCase();
+        const expandedIs = lowerEn.replace(/'s\b/g, " is");
+        const expandedHas = lowerEn.replace(/'s\b/g, " has");
+        const parts = ex.highlight
+          .split("...")
+          .map((p) => p.trim().toLowerCase())
+          .filter(Boolean);
+        const allPartsFound = parts.every(
+          (part) =>
+            lowerEn.includes(part) ||
+            expandedIs.includes(part) ||
+            expandedHas.includes(part)
+        );
+        if (!allPartsFound) {
+          errors.push(
+            `${unit.id} örneğinde highlight ("${ex.highlight}") cümlede bulunamadı: ${ex.en}`
+          );
+        }
+      }
+    }
+    if (unit.minimalPairs.length < 3) {
+      errors.push(`${unit.id} ünitesinde en az 3 minimal çift olmalı.`);
     }
     if (unit.traps.length < 2) {
       errors.push(`${unit.id} ünitesinde en az 2 Türkçe tuzağı olmalı.`);

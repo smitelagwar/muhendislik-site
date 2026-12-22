@@ -1,4 +1,4 @@
-// ADR-061 parite regresyon testleri.
+// ADR-061/ADR-062 parite regresyon testleri.
 //
 // Bu testler, kaynak depodan (smitelagwar/english) gelen davranışın portalda
 // bozulmasını yakalar. Kırmızı çizgi kaynakları:
@@ -7,25 +7,82 @@
 //   - MISTAKES_AND_GUARDRAILS.md H-02: mobilde 0 görünür backdrop-filter.
 //
 // Kapsam: /ingilizce yüzeyi (Next.js App Router, /ingilizce rotası).
-import { expect, test } from "@playwright/test";
+import { expect, test, type APIRequestContext, type BrowserContext } from "@playwright/test";
+import { SignJWT } from "jose";
 
 const APP = "/ingilizce";
-/** Karşılama ekranının sunucu HTML'indeki kalıcı işareti. */
-const WELCOME_MARKER = "Kartları kaydır, kalıcı öğren";
+/**
+ * T-37'de karşılama ekranının sunucu HTML'indeki kalıcı işareti: giriş düğmesi.
+ * (T-18'de kullanılan "Kartları kaydır, kalıcı öğren" başlığı T-37'de değişti.)
+ */
+const WELCOME_MARKER = "Uygulamaya giriş yap";
+
+/**
+ * Site genelinde oturum kapısı vardır (src/proxy.ts): `/ingilizce` da dahil
+ * misafirleri `/giris` sayfasına yönlendirir. Proxy oturumu YALNIZCA
+ * kriptografik olarak doğrular (DB sorgusu yok), bu yüzden testler geçerli
+ * bir oturum JWT'si üretip `insa_site_session` çerezi olarak sunucuya verir.
+ *
+ * İmza anahtarı `src/lib/site-auth/crypto.ts` ile aynı mantığı izler:
+ *   insa-site-auth-v2:<SITE_AUTH_SECRET|SESSION_SECRET|BELGE_SHARE_SECRET|...>
+ * Playwright webServer'ı `BELGE_SHARE_SECRET` değerini kendisi doldurur; test
+ * süreci de aynı değeri kullanmalıdır.
+ */
+const SESSION_COOKIE = "insa_site_session";
+const FALLBACK_SHARED_SECRET = "dev-local-belge-share-secret-key-32-bytes-minimum-length!";
+
+async function mintSiteSessionToken(): Promise<string> {
+  const raw =
+    process.env.SITE_AUTH_SECRET?.trim() ||
+    process.env.SESSION_SECRET?.trim() ||
+    process.env.BELGE_SHARE_SECRET?.trim() ||
+    FALLBACK_SHARED_SECRET;
+  const key = new TextEncoder().encode(`insa-site-auth-v2:${raw}`);
+  return new SignJWT({
+    typ: "site_session",
+    uid: "u-parity-test",
+    rol: "admin",
+    rem: false,
+    eph: false,
+    su: false,
+    ver: 1,
+    tk: null,
+  })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject("hsyn")
+    .setJti(crypto.randomUUID())
+    .setIssuedAt()
+    .setExpirationTime("1h")
+    .sign(key);
+}
+
+async function authenticate(context: BrowserContext, baseURL: string) {
+  const token = await mintSiteSessionToken();
+  await context.addCookies([
+    { name: SESSION_COOKIE, value: token, url: baseURL, httpOnly: true, sameSite: "Lax" },
+  ]);
+  return token;
+}
 
 test.describe("İngilizce kaynak parite regresyonları", () => {
+  test.beforeEach(async ({ context, baseURL }) => {
+    await authenticate(context, baseURL ?? "http://localhost:3005");
+  });
+
   test("deep link sunucu HTML'inde karşılama ekranı flaşı yapmaz", async ({ request }) => {
     // Kaynak davranışı: giriş kararı URL'den TEK SEFER alınır. Sunucu da gerçek
     // sorguyu görmeli; aksi hâlde SSR karşılama ekranını basar, hydration sonrası
     // uygulamaya geçer ve giriş animasyonu yeniden oynatılır.
-    const deepLink = await request.get(`${APP}?mode=grammar`);
+    const token = await mintSiteSessionToken();
+    const headers = { cookie: `${SESSION_COOKIE}=${token}` };
+    const deepLink = await request.get(`${APP}?mode=grammar`, { headers });
     expect(deepLink.status()).toBe(200);
     const deepHtml = await deepLink.text();
     expect(deepHtml, "deep-link HTML'inde karşılama ekranı bulunmamalı").not.toContain(
       WELCOME_MARKER
     );
 
-    const root = await request.get(APP);
+    const root = await request.get(APP, { headers });
     expect(root.status()).toBe(200);
     const rootHtml = await root.text();
     expect(rootHtml, "kök URL'de karşılama ekranı sunucu HTML'inde olmalı").toContain(
@@ -77,11 +134,12 @@ test.describe("İngilizce kaynak parite regresyonları", () => {
       ).toBe(0);
     };
 
-    await measure("deste");
-    await page.getByRole("button", { name: "Gramer" }).click();
+    await measure("anasayfa");
+    // T-37 anasayfası: 12 eşit ağırlıklı modül kartı (HomeHubView).
+    await page.getByTestId("home-feature-grammar-roadmap").click();
     await page.waitForTimeout(1200);
     await measure("gramer");
-    const labTab = page.getByRole("tab", { name: "Laboratuvar" });
+    const labTab = page.getByTestId("grammar-tab-labs");
     if (await labTab.count()) {
       await labTab.click();
       await page.waitForTimeout(900);
@@ -99,10 +157,7 @@ test.describe("İngilizce kaynak parite regresyonları", () => {
     await expect(enter).toBeVisible({ timeout: 20_000 });
     await enter.click();
 
-    await page.getByRole("button", { name: "Gramer" }).click();
-    const labTab = page.getByRole("tab", { name: "Ustalık Atölyesi" });
-    await expect(labTab).toBeVisible({ timeout: 20_000 });
-    await labTab.click();
+    await page.getByTestId("home-feature-grammar-studio").click();
 
     // Atölye kavşağından tarama oturumunu başlat.
     const cta = page.getByTestId("grammar-lab-hero-cta");
@@ -127,5 +182,37 @@ test.describe("İngilizce kaynak parite regresyonları", () => {
     const nextStage = page.locator('[data-testid^="stage-"]').first();
     const nextOption = nextStage.locator("button").filter({ hasText: /^\d/ }).first();
     await expect(nextOption).toBeEnabled({ timeout: 10_000 });
+  });
+
+  test("T-37 anasayfası 12 modül kartını gösterir", async ({ page }) => {
+    await page.goto(APP, { waitUntil: "domcontentloaded" });
+    const enter = page.getByRole("button", { name: /Uygulamaya giriş yap/i });
+    await expect(enter).toBeVisible({ timeout: 20_000 });
+    await enter.click();
+
+    const hub = page.getByTestId("home-hub-view");
+    await expect(hub).toBeVisible({ timeout: 20_000 });
+
+    // Kaynaktaki 12 modül kartı (home-hub.ts / HomeFeatureId).
+    const featureIds = [
+      "real-media",
+      "dialogue-studio",
+      "connected-speech",
+      "minimal-pairs",
+      "quick-response",
+      "graded-readings",
+      "grammar-roadmap",
+      "grammar-studio",
+      "grammar-labs",
+      "listening-comprehension",
+      "audio-quiz",
+      "dictionary",
+    ];
+    for (const id of featureIds) {
+      await expect(
+        page.getByTestId(`home-feature-${id}`),
+        `anasayfa modül kartı bulunamadı: ${id}`
+      ).toBeVisible({ timeout: 20_000 });
+    }
   });
 });

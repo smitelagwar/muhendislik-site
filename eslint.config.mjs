@@ -21,6 +21,32 @@ const eslintConfig = defineConfig([
     },
   },
   {
+    // İngilizce stüdyosu, `smitelagwar/english` deposunun tek doğruluk kaynağıyla
+    // (ADR-062) birebir aynı dosyaları barındırır. Kaynak deponun lint tabanı
+    // yalnızca `tsc --noEmit`'tir (kaynakta ESLint yapılandırması yoktur), bu
+    // yüzden React Compiler kuralları orada hiç çalıştırılmamıştır.
+    //
+    // Bu kuralları kapatıyoruz çünkü:
+    //   1) portalın kendi React Compiler derlemesi açık değil (next.config.ts'te
+    //      reactCompiler yok) — bu kurallar yalnızca öneri düzeyindedir;
+    //   2) bu dosyaları kaynakla birebir aynı tutmak, ADR-062 parite kapısını
+    //      (scripts/check-ingilizce-parite.mjs) otomatik olarak sağlar ve
+    //      sonraki T-38+ senkronizasyonlarında yeniden uyarlama yükünü kaldırır;
+    //   3) ADR-061'de elle kod çatallaması 5 gerçek regresyon doğurmuştu
+    //      (durum sıfırlamalarının silinmesi, sahne remount'ları).
+    // Davranış değişikliği YOK: kural yalnızca raporlama düzeyindedir.
+    files: [
+      "src/components/ingilizce/**",
+      "src/lib/ingilizce/**",
+      "src/app/ingilizce/**",
+    ],
+    rules: {
+      "react-hooks/set-state-in-effect": "off",
+      "react-hooks/refs": "off",
+      "react-hooks/purity": "off",
+    },
+  },
+  {
     files: [
       "src/components/dokumantasyon/preview/markdown-viewer.tsx",
       "src/components/dokumantasyon/preview/text-viewer.tsx",

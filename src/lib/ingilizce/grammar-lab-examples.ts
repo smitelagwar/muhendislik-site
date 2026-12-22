@@ -1,4 +1,8 @@
 import {
+  EXTRA_MEANING_FIRST_EXAMPLES,
+  EXTRA_MINIMAL_PAIR_EXAMPLES,
+} from "./grammar-lab-expansions-methods";
+import {
   MEANING_FIRST_EXAMPLES,
   type MeaningFirstExampleSet,
 } from "./grammar-lab-examples-meaning";
@@ -13,10 +17,13 @@ export type { MeaningFirstExampleSet, MinimalPairExampleSet };
 export const ALL_MINIMAL_PAIR_EXAMPLES: Record<string, MinimalPairExampleSet> = {
   ...MINIMAL_PAIR_EXAMPLES_CORE,
   ...MINIMAL_PAIR_EXAMPLES_ADV,
+  ...EXTRA_MINIMAL_PAIR_EXAMPLES,
 };
 
-export const ALL_MEANING_FIRST_EXAMPLES: Record<string, MeaningFirstExampleSet> =
-  MEANING_FIRST_EXAMPLES;
+export const ALL_MEANING_FIRST_EXAMPLES: Record<string, MeaningFirstExampleSet> = {
+  ...MEANING_FIRST_EXAMPLES,
+  ...EXTRA_MEANING_FIRST_EXAMPLES,
+};
 
 export function getMinimalPairExamples(
   id: string

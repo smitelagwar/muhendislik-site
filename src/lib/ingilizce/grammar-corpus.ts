@@ -125,7 +125,7 @@ const UNIT_CORPUS_RULES: Record<string, CorpusRule> = {
     preferredTracks: ["C2", "C1", "B2"],
   },
   "c2-03": {
-    pattern: /\b(?:the elderly|the unemployed|erosion of|adoption of|in hospital|at university|the Mediterranean|the Alps)\b/i,
+    pattern: /\b(?:the elderly|the unemployed|erosion of|adoption of|in school|in college|in prison|the Mediterranean|the Alps)\b/i,
     preferredTracks: ["C2", "C1", "B2"],
   },
   "c2-04": {
@@ -144,14 +144,14 @@ const corpusCache = new WeakMap<
 >();
 
 /**
- * Kullanıcının 9.452 kelimelik yerel sözlüğünden seçili gramer ünitesini
+ * Kullanıcının 9.528 kelimelik yerel sözlüğünden seçili gramer ünitesini
  * doğal bağlamda gösteren gerçek örnek cümleler çıkarır (çevrimdışı & önbellekli).
  */
 export function findCorpusExamplesForUnit(
   bundle: LexiconBundle | null,
   unitId: string,
   level: GrammarLevelId,
-  limit = 6
+  limit = 8
 ): GrammarCorpusExample[] {
   if (!bundle || bundle.items.length === 0) return [];
 

@@ -25,6 +25,22 @@ export interface ProgressRecord {
   note?: string;
 }
 
+/**
+ * Örnek cümlelerde geçen ancak ana CEFR/kalıp destelerinde tekil kartı bulunmayan
+ * gerçek İngilizce kelimelerin "Bilmediklerim" destesinde kart olarak çalışılması
+ * için tutulan hafif özel kayıt.
+ */
+export interface CustomWeakWord {
+  id: string;
+  w: string;
+  tr: string;
+  p?: string;
+  ex?: string;
+  ext?: string;
+  sourceWord?: string;
+  addedAt: number;
+}
+
 export type CardDirection = "en-tr" | "tr-en";
 
 export type DeckOrder = "sequential" | "shuffle";

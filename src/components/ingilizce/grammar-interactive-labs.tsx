@@ -60,7 +60,7 @@ const INTERACTIVE_LAB_CARDS: InteractiveLabMeta[] = [
     eyebrowTr: "Sözlü Refleks",
     titleTr: "Sesli Gramer Refleksi",
     subtitleTr:
-      "Cümleyi zihninde dönüştür ve yüksek sesle söyle. Çevrimdışı Whisper hem gramer kalıbını hem telaffuzunu anında ölçer.",
+      "Cümleyi zihninde dönüştürüp sesli söyle; çevrimdışı Whisper kalıbı ve telaffuzunu anında ölçsün.",
     statsText: `${VOICE_REFLEX_DRILLS.length} sözlü görev · A1–C2`,
     icon: Mic,
     gridSpanClass: "lg:col-span-2",
@@ -69,10 +69,10 @@ const INTERACTIVE_LAB_CARDS: InteractiveLabMeta[] = [
     id: "tense-timeline",
     index: "02",
     eyebrowTr: "Görsel Zaman",
-    titleTr: "12 Zaman Çizelgesi Simülatörü",
+    titleTr: "12 Zaman Çizelgesi",
     subtitleTr:
-      "Geçmiş, Şimdi ve Gelecek eksenini sürükle; 12 İngilizce zamanı geometrisi, Türkçe köprüsü ve ikili karşılaştırmayla kavra.",
-    statsText: `12 zaman × ${TENSE_SCENARIOS.length} senaryo · 72 örnek`,
+      "12 duraklı zaman eksenini sürükle; temel ve karmaşık cümlelerin nasıl kurulduğunu canlı gör.",
+    statsText: `12 zaman × ${TENSE_SCENARIOS.length} senaryo · ${TENSE_SCENARIOS.length * 12 * 2} örnek`,
     icon: Clock,
     gridSpanClass: "lg:col-span-2",
   },
@@ -80,10 +80,10 @@ const INTERACTIVE_LAB_CARDS: InteractiveLabMeta[] = [
     id: "sentence-mutator",
     index: "03",
     eyebrowTr: "Canlı Dönüşüm",
-    titleTr: "Canlı Cümle Mutasyon Makinesi",
+    titleTr: "Cümle Mutasyon Makinesi",
     subtitleTr:
-      "Tek cümlede Zaman, Edilgen Çatı, Olumsuz/Soru, Koşul ve Üslup anahtarlarını çevir; değişen kelimeleri anında izle.",
-    statsText: `${MUTATOR_CORE_SENTENCES.length} çekirdek cümle · 8 anahtar`,
+      "Tek cümlede zaman, çatı, kip, koşul ve üslup anahtarlarını çevirip değişimi canlı izle.",
+    statsText: `${MUTATOR_CORE_SENTENCES.length} cümle · 6 eksen · ${(MUTATOR_CORE_SENTENCES.length * 132).toLocaleString("tr-TR")} kombinasyon`,
     icon: Sliders,
     gridSpanClass: "lg:col-span-2",
   },
@@ -93,7 +93,7 @@ const INTERACTIVE_LAB_CARDS: InteractiveLabMeta[] = [
     eyebrowTr: "B2–C2 Analiz",
     titleTr: "Cümle Röntgeni",
     subtitleTr:
-      "Uzun akademik ve editoryal cümleleri 3 katmanda soyarak saf çekirdeğine indir; her yan cümleciğin görevini incele ve Çekirdek Avı oyna.",
+      "Uzun akademik ve editoryal cümleleri 3 katmanda soyarak saf çekirdeğine indir ve Çekirdek Avı oyna.",
     statsText: `${XRAY_SENTENCES.length} ileri cümle · 3 soyma katmanı · Çekirdek Avı`,
     icon: ScanSearch,
     gridSpanClass: "lg:col-span-3",
@@ -104,7 +104,7 @@ const INTERACTIVE_LAB_CARDS: InteractiveLabMeta[] = [
     eyebrowTr: "Hata Dedektörü",
     titleTr: "“Türkçe Beyin” Tuzak Avcısı",
     subtitleTr:
-      `Türkçeden İngilizceye sızan klasik tuzakları tek dokunuşla yakala ya da kendi cümleni ${TURKLISH_SCANNER_RULE_COUNT} çevrimdışı kuralla canlı tara.`,
+      `Türkçeden İngilizceye sızan klasik tuzakları yakala veya kendi cümleni ${TURKLISH_SCANNER_RULE_COUNT} çevrimdışı kuralla tara.`,
     statsText: `${TURKLISH_CASES.length} Turklish vakası · ${TURKLISH_SCANNER_RULE_COUNT} kurallı tarayıcı`,
     icon: ShieldAlert,
     gridSpanClass: "md:col-span-2 lg:col-span-3",
@@ -126,7 +126,6 @@ export const GrammarInteractiveHub = memo(function GrammarInteractiveHub({
     );
 
   useEffect(() => {
-    setLabProgress(loadInteractiveLabsProgress());
     return subscribeInteractiveLabsProgress(() => {
       setLabProgress(loadInteractiveLabsProgress());
     });
@@ -150,46 +149,36 @@ export const GrammarInteractiveHub = memo(function GrammarInteractiveHub({
   return (
     <div
       data-testid="grammar-interactive-hub"
-      className="mx-auto w-full max-w-[560px] space-y-6 lg:max-w-[1040px]"
+      className="mx-auto w-full max-w-[600px] space-y-6 lg:max-w-[1120px]"
     >
       {/* Editorial Intro */}
-      <m.div
-        initial={{ opacity: 0, y: 6 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
-        className="flex flex-col gap-1.5 sm:flex-row sm:items-end sm:justify-between"
-      >
+      <div className="flex flex-col gap-1.5 sm:flex-row sm:items-end sm:justify-between">
         <div className="space-y-1">
-          <h2 className="text-[20px] leading-snug font-semibold tracking-[-0.025em] text-balance text-foreground sm:text-[22px]">
-            İnteraktif Gramer Laboratuvarları
+          <h2 className="text-[22px] leading-tight font-semibold tracking-[-0.025em] text-balance text-foreground sm:text-[26px]">
+            İnteraktif Gramer Araçları
           </h2>
-          <p className="max-w-2xl text-[13.5px] leading-relaxed text-muted-foreground">
+          <p className="max-w-2xl text-[14.5px] leading-relaxed text-muted-foreground">
             Kuralı pasif okumak yerine zamanı sürükle, cümleyi canlı dönüştür,
-            ileri metinleri röntgenden geçir ve Türkçe beyin tuzaklarını
-            çevrimdışı avla.
+            uzun metinleri röntgenden geçir ve Türkçe beyin tuzaklarını avla.
           </p>
         </div>
-        <span className="shrink-0 font-mono text-[11.5px] text-muted-foreground tabular-nums">
-          5 laboratuvar · %100 çevrimdışı
+        <span className="shrink-0 font-mono text-[12px] text-muted-foreground tabular-nums">
+          5 canlı araç · %100 çevrimdışı
         </span>
-      </m.div>
+      </div>
 
       {/* Balanced 3 + 2 Architectural Bento Grid */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-6">
-        {INTERACTIVE_LAB_CARDS.map((lab, idx) => {
+        {INTERACTIVE_LAB_CARDS.map((lab) => {
           const Icon = lab.icon;
           return (
             <m.button
               key={lab.id}
               type="button"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{
-                duration: 0.24,
-                delay: idx * 0.04,
-                ease: EASE_OUT_EXPO,
+              whileHover={{
+                y: -2,
+                transition: { duration: 0.16, ease: EASE_OUT_EXPO },
               }}
-              whileHover={{ y: -2, transition: { duration: 0.16, ease: EASE_OUT_EXPO } }}
               whileTap={{ scale: 0.985, transition: SPRING_BUTTON }}
               data-testid={`interactive-lab-card-${lab.id}`}
               onClick={() => {
@@ -197,44 +186,44 @@ export const GrammarInteractiveHub = memo(function GrammarInteractiveHub({
                 onOpenLab(lab.id);
               }}
               className={cn(
-                "glass-card group flex flex-col justify-between gap-4 rounded-2xl p-5 text-left transition-colors duration-200 hover:border-teal-600/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:hover:border-teal-400/35",
+                "glass-card group flex flex-col justify-between gap-5 rounded-3xl p-6 text-left transition-colors duration-200 hover:border-teal-600/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch-manipulation dark:hover:border-teal-400/35",
                 lab.gridSpanClass
               )}
             >
               <div className="space-y-4">
                 {/* Top Quiet Metadata Row */}
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 font-mono text-[11.5px] text-muted-foreground tabular-nums">
+                  <div className="flex items-center gap-2 font-mono text-[12px] text-muted-foreground tabular-nums">
                     <span className="font-semibold text-teal-700 dark:text-teal-300">
                       {lab.index}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>{lab.eyebrowTr}</span>
                   </div>
-                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-foreground/[0.045] text-foreground/75 transition-colors duration-200 group-hover:bg-teal-600/12 group-hover:text-teal-700 dark:bg-foreground/[0.07] dark:group-hover:bg-teal-400/15 dark:group-hover:text-teal-300">
-                    <Icon className="h-4 w-4" aria-hidden="true" />
+                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-2xl bg-foreground/[0.045] text-foreground/75 transition-colors duration-200 group-hover:bg-teal-600/14 group-hover:text-teal-700 dark:bg-foreground/[0.07] dark:group-hover:bg-teal-400/16 dark:group-hover:text-teal-300">
+                    <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
                   </span>
                 </div>
 
                 {/* Bespoke Architectural Signature Micro-Visual */}
-                <div className="rounded-xl bg-background/65 px-3 py-2 ring-1 ring-border/55 transition-colors duration-200 group-hover:ring-teal-600/25 dark:group-hover:ring-teal-400/25">
+                <div className="rounded-2xl bg-background/65 px-3.5 py-2.5 ring-1 ring-border/55 transition-colors duration-200 group-hover:ring-teal-600/25 dark:group-hover:ring-teal-400/25">
                   <LabCardMicroVisual labId={lab.id} />
                 </div>
 
                 {/* Editorial Title & Description */}
                 <div className="space-y-1.5">
-                  <h3 className="text-[16.5px] leading-snug font-semibold tracking-[-0.018em] text-balance text-foreground">
+                  <h3 className="text-[18px] leading-snug font-semibold tracking-[-0.02em] text-balance text-foreground sm:text-[19px]">
                     {lab.titleTr}
                   </h3>
-                  <p className="text-[13px] leading-[1.58] text-muted-foreground">
+                  <p className="text-[13.5px] leading-relaxed text-muted-foreground sm:text-[14px]">
                     {lab.subtitleTr}
                   </p>
                 </div>
               </div>
 
               {/* Clean Footer Strip */}
-              <div className="flex items-center justify-between gap-2 border-t border-border/65 pt-3">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+              <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-3.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11.5px] text-muted-foreground tabular-nums">
                   <span>{lab.statsText}</span>
                   {(() => {
                     const progressText = getProgressBadge(lab.id);
@@ -250,7 +239,7 @@ export const GrammarInteractiveHub = memo(function GrammarInteractiveHub({
                   })()}
                 </div>
                 <ArrowUpRight
-                  className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-teal-700 dark:group-hover:text-teal-300"
+                  className="h-4.5 w-4.5 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-teal-700 dark:group-hover:text-teal-300"
                   aria-hidden="true"
                 />
               </div>

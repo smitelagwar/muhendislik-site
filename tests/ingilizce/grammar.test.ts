@@ -22,6 +22,14 @@ import {
   validateGrammarCurriculum,
 } from "../../src/lib/ingilizce/grammar-curriculum";
 import {
+  buildCefrLevelCards,
+  buildGrammarPillarSummaries,
+  groupTopicLabsByCategory,
+} from "../../src/lib/ingilizce/grammar-hub-architecture";
+import { createEmptyInteractiveLabsProgress } from "../../src/lib/ingilizce/grammar-interactive-storage";
+import { createEmptyGrammarLabSnapshot } from "../../src/lib/ingilizce/grammar-lab-srs";
+import { GRAMMAR_TOPIC_LABS } from "../../src/lib/ingilizce/grammar-lab-topics";
+import {
   buildGuidedLessonPlan,
   clampGuidedStepIndex,
 } from "../../src/lib/ingilizce/grammar-lesson-steps";
@@ -61,10 +69,22 @@ test("grammar curriculum passes full structural integrity validation (A1–C2)",
   const totalTraps = GRAMMAR_UNITS.reduce((s, u) => s + u.traps.length, 0);
   const totalExercises = GRAMMAR_UNITS.reduce((s, u) => s + u.exercises.length, 0);
 
-  assert.ok(totalExamples >= 240, `expected >=240 examples, got ${totalExamples}`);
-  assert.ok(totalPairs >= 60, `expected >=60 minimal pairs, got ${totalPairs}`);
+  assert.ok(totalExamples >= 300, `expected >=300 examples, got ${totalExamples}`);
+  assert.ok(totalPairs >= 90, `expected >=90 minimal pairs, got ${totalPairs}`);
   assert.ok(totalTraps >= 60, `expected >=60 traps, got ${totalTraps}`);
   assert.ok(totalExercises >= 210, `expected >=210 exercises, got ${totalExercises}`);
+
+  // Every example highlight (except discontinuous "...") must appear in its English sentence
+  for (const unit of GRAMMAR_UNITS) {
+    for (const ex of unit.examples) {
+      if (ex.highlight && !ex.highlight.includes("...")) {
+        assert.ok(
+          ex.en.toLowerCase().includes(ex.highlight.toLowerCase()),
+          `Highlight "${ex.highlight}" not found in ${unit.id}: "${ex.en}"`
+        );
+      }
+    }
+  }
 
   // All 4 exercise modalities are represented across the curriculum
   const types = new Set(
@@ -312,4 +332,43 @@ test("guided grammar lesson plan partitions all 30 units cleanly without overwhe
     assert.equal(plan.warmupExercise.type, "cloze");
   }
 });
+
+test("grammar hub architecture builds 3 pillars, 6 CEFR level cards, and complete topic category groups", () => {
+  const emptyGrammar = createEmptyGrammarSnapshot();
+  const emptyLab = createEmptyGrammarLabSnapshot();
+  const emptyInteractive = createEmptyInteractiveLabsProgress();
+
+  const pillars = buildGrammarPillarSummaries({
+    grammarSnapshot: emptyGrammar,
+    labSnapshot: emptyLab,
+    interactiveLabsSnapshot: emptyInteractive,
+  });
+  assert.deepEqual(
+    pillars.map((p) => p.id),
+    ["roadmap", "studio", "labs"]
+  );
+  assert.equal(pillars[0].statusText, "0/30 ünite");
+  assert.equal(pillars[2].statusText, "5 canlı görsel araç");
+
+  const levelCards = buildCefrLevelCards(emptyGrammar);
+  assert.equal(levelCards.length, 6);
+  assert.deepEqual(
+    levelCards.map((c) => c.level),
+    ["A1", "A2", "B1", "B2", "C1", "C2"]
+  );
+  assert.equal(
+    levelCards.reduce((sum, c) => sum + c.totalUnits, 0),
+    30
+  );
+  assert.equal(levelCards.filter((c) => c.isRecommended).length, 1);
+  assert.equal(levelCards[0].isRecommended, true);
+  assert.equal(levelCards[0].previewTitles.length, 3);
+
+  const groups = groupTopicLabsByCategory(GRAMMAR_TOPIC_LABS);
+  assert.ok(groups.length >= 6);
+  const groupedIds = groups.flatMap((g) => g.topics.map((t) => t.id));
+  assert.equal(groupedIds.length, GRAMMAR_TOPIC_LABS.length);
+  assert.equal(new Set(groupedIds).size, GRAMMAR_TOPIC_LABS.length);
+});
+
 

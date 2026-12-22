@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, animate, m, useIsPresent, useReducedMotion } from "motion/react";
+import { AnimatePresence, animate, m, useReducedMotion } from "motion/react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -52,6 +52,7 @@ import {
   type SpeakSpeedMode,
 } from "@/lib/ingilizce/speech";
 import type {
+  CustomWeakWord,
   DeckId,
   EnglishSettings,
   LexiconBundle,
@@ -72,6 +73,7 @@ export interface AudioQuizScreenProps {
   roundLength: AudioQuizLength;
   seed: number;
   progress: Record<string, ProgressRecord>;
+  customWeakWords?: Record<string, CustomWeakWord>;
   settings: EnglishSettings;
   settingsOpen: boolean;
   onBackToDecks: () => void;
@@ -92,6 +94,7 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
   roundLength,
   seed,
   progress,
+  customWeakWords,
   settings,
   settingsOpen,
   onBackToDecks,
@@ -101,7 +104,15 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
 }: AudioQuizScreenProps) {
   const prefersReduced = Boolean(useReducedMotion());
   const queue = useMemo(
-    () => buildAudioQuizQueue(bundle, progress, deckId, roundLength, seed),
+    () =>
+      buildAudioQuizQueue(
+        bundle,
+        progress,
+        deckId,
+        roundLength,
+        seed,
+        customWeakWords
+      ),
     // Oturum boyunca kuyruk kaymasın diye progress değişiminde sıfırlanmaz.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [bundle, deckId, roundLength, seed]
@@ -136,7 +147,6 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
 
   const quizRootRef = useRef<HTMLDivElement | null>(null);
   const lastSpeedModeRef = useRef<SpeakSpeedMode | null>(null);
-  const isPresent = useIsPresent();
   const mountedRef = useRef(true);
   const autoPlayedKeyRef = useRef<string | null>(null);
   const accuracyTextRef = useRef<HTMLDivElement | null>(null);
@@ -224,12 +234,9 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
     return () => {
       mountedRef.current = false;
       clearAutoAdvanceTimers();
+      stopSpeech();
     };
   }, [clearAutoAdvanceTimers]);
-
-  useEffect(() => {
-    if (!isPresent) stopSpeech();
-  }, [isPresent]);
 
   // Ayarlar açıldığında veya sekme arka plana alındığında sayacı güvenle durdur
   useEffect(() => {
@@ -292,9 +299,10 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
   // Her yeni soruda hedef kelimeyi otomatik olarak normal öğretmen hızında seslendir
   // ve bir sonraki soruyu arka planda önbelleğe al.
   useEffect(() => {
-    if (!isPresent || !currentItem || finished || settingsOpen) return;
+    if (!currentItem || finished || settingsOpen) return;
     const playKey = `${seed}:${index}:${currentItem.id}`;
     if (autoPlayedKeyRef.current === playKey) return;
+    autoPlayedKeyRef.current = playKey;
 
     lastSpeedModeRef.current = null;
     setLastSpeedMode(null);
@@ -302,30 +310,16 @@ export const AudioQuizScreen = memo(function AudioQuizScreen({
 
     const timer = setTimeout(() => {
       if (mountedRef.current) {
-        autoPlayedKeyRef.current = playKey;
         speakTarget("normal");
       }
     }, 140);
 
-    const controller = new AbortController();
-    const prefetchTimer = setTimeout(() => {
-      if (nextItem) {
-        prefetchSpeech(
-          nextItem.w,
-          settings.accent,
-          nextItem.p,
-          settings.rate,
-          controller.signal
-        );
-      }
-    }, 350);
+    if (nextItem) {
+      prefetchSpeech(nextItem.w, settings.accent, nextItem.p);
+    }
 
-    return () => {
-      clearTimeout(timer);
-      clearTimeout(prefetchTimer);
-      controller.abort();
-    };
-  }, [currentItem, finished, index, isPresent, nextItem, seed, settings.accent, settings.rate, settingsOpen, speakTarget]);
+    return () => clearTimeout(timer);
+  }, [currentItem, finished, index, nextItem, seed, settings.accent, settingsOpen, speakTarget]);
 
   const handlePlayToggle = useCallback(() => {
     dispatchAutoAdvance({ type: "USER_INTERACTION" });

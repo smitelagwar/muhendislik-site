@@ -442,11 +442,11 @@ export const GRAMMAR_UNITS_C2: readonly GrammarUnit[] = [
     order: 28,
     level: "C2",
     title: "İleri Artikel Nüansları ve Nominalizasyon (İsimleştirme)",
-    subtitle: "in hospital vs. in the hospital, jenerik “the” ve akademik isimleştirme",
+    subtitle: "in school vs. in the school, jenerik “the” ve akademik isimleştirme",
     estimatedMinutes: 7,
     tags: ["advanced articles", "zero article", "nominalization", "generic the", "akademik"],
     coreRule:
-      "C2 düzeyinde artikel yalnızca belirli/belirsiz ayrımı değildir; kurumun AMACINI ayırt eder (in hospital = hasta olarak yatıyor vs. in the hospital = binada ziyaretçi/çalışan). Nominalizasyon ise fiil ve sıfatları soyut isim öbeklerine dönüştürerek resmî metinleri yoğun ve nesnel kılar.",
+      "C2 düzeyinde artikel yalnızca belirli/belirsiz ayrımı değildir; kurumun AMACINI ayırt eder (in school / in prison = öğrenci/mahkûm olarak orada vs. in the school / in the prison = binada ziyaretçi/çalışan). Nominalizasyon ise fiil ve sıfatları soyut isim öbeklerine dönüştürerek resmî metinleri yoğun ve nesnel kılar.",
     turkishBridge: {
       summary:
         "Türkçede “Okula gidiyor” derken öğrenci mi yoksa veli mi olduğu bağlamdan çıkar; İngilizcede “go to school” (öğrenci) ile “go to the school” (bina ziyareti) tek bir “the” ile ayrılır!",
@@ -454,17 +454,17 @@ export const GRAMMAR_UNITS_C2: readonly GrammarUnit[] = [
       englishLogic:
         "Prices rose sharply → The sharp rise in prices affected demand.",
       keyTakeaway:
-        "Kurum amacı (school, prison, hospital, church, university, bed) = THE YOK | Fiziksel bina ziyareti = THE VAR.",
+        "Kurum amacı (school, college, prison, church, class, bed) = THE YOK | Fiziksel bina ziyareti = THE VAR (hastane Amerikan İngilizcesinde her zaman 'in the hospital'dır).",
     },
     formulas: [
       {
         label: "Kurum Amacı vs. Fiziksel Bina",
         slots: [
-          { role: "Asıl Amaç", text: "in hospital / at university / in bed", emphasis: true },
-          { role: "Bina / Ziyaret", text: "in the hospital / at the university", emphasis: true },
+          { role: "Asıl Amaç", text: "in school / in college / in prison / in bed", emphasis: true },
+          { role: "Bina / Ziyaret", text: "at the school / in the prison", emphasis: true },
         ],
-        exampleEn: "She went to the hospital to visit her uncle, who is in hospital.",
-        exampleTr: "Hastanede yatan amcasını ziyaret etmek için hastaneye gitti.",
+        exampleEn: "She went to the school to meet the principal while her son was in class.",
+        exampleTr: "Oğlu dersteyken okul müdürüyle görüşmek için okul binasına gitti.",
       },
       {
         label: "Jenerik (Tür) Kullanımı",
@@ -487,15 +487,15 @@ export const GRAMMAR_UNITS_C2: readonly GrammarUnit[] = [
     ],
     examples: [
       {
-        en: "My brother is still in hospital recovering from knee surgery.",
-        tr: "Erkek kardeşim diz ameliyatından iyileşmek üzere hâlâ hastanede yatıyor.",
-        highlight: "in hospital",
-        context: "Kurum amacı (hasta)",
+        en: "My younger sister is still in college studying biomedical engineering.",
+        tr: "Küçük kız kardeşim hâlâ üniversitede biyomedikal mühendisliği okuyor.",
+        highlight: "in college",
+        context: "Kurum amacı (öğrenci)",
       },
       {
-        en: "I'll meet you outside the hospital at four o'clock.",
-        tr: "Saat dörtte hastane binasının dışında buluşalım.",
-        highlight: "the hospital",
+        en: "I'll meet you outside the school at four o'clock.",
+        tr: "Saat dörtte okul binasının dışında buluşalım.",
+        highlight: "the school",
         context: "Fiziksel bina",
       },
       {

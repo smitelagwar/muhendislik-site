@@ -62,6 +62,7 @@ interface WorkerLoadRequest {
   url: string;
   fallbackPath: string;
   cacheName: string;
+  deferDelivery?: boolean;
 }
 
 async function readCachedBundle(
@@ -137,39 +138,99 @@ async function loadBundleInWorker(req: WorkerLoadRequest): Promise<LexiconBundle
   }
 }
 
-self.onmessage = async (event: MessageEvent<WorkerLoadRequest>) => {
+type WorkerMessage =
+  | WorkerLoadRequest
+  | { type: "deliverBundle" }
+  | { type: "warmIndices" };
+
+let loadedBundle: LexiconBundle | null = null;
+let bundleDelivered = false;
+let deliveryRequested = false;
+let warmIndicesStarted = false;
+let fallbackWarmTimer: ReturnType<typeof setTimeout> | null = null;
+
+function deliverLoadedBundleIfReady(): void {
+  if (bundleDelivered || !loadedBundle) return;
+  bundleDelivered = true;
+  self.postMessage({ type: "bundle", bundle: loadedBundle });
+}
+
+function runDerivedIndicesBuild(): void {
+  if (warmIndicesStarted || !loadedBundle) return;
+  warmIndicesStarted = true;
+  if (fallbackWarmTimer !== null) {
+    clearTimeout(fallbackWarmTimer);
+    fallbackWarmTimer = null;
+  }
+  const bundle = loadedBundle;
+
+  // Stagger derived index builds in gentle slices after app entry
+  setTimeout(() => {
+    try {
+      const core = serializeWordNetworkCoreIndex(bundle);
+      self.postMessage({ type: "wordNetworkCore", core });
+    } catch {
+      // Main thread can fall back lazily on demand
+    }
+
+    setTimeout(() => {
+      try {
+        const items = bundle.items;
+        const entries = new Array<string>(items.length);
+        for (let i = 0; i < items.length; i += 1) {
+          entries[i] = indexLexiconItemWorker(items[i]);
+        }
+        self.postMessage({ type: "searchIndex", entries });
+      } catch {
+        // Main thread can lazily compute on demand if worker indexing fails
+      }
+      self.postMessage({ type: "done" });
+    }, 850);
+  }, 450);
+}
+
+self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
   const msg = event.data;
-  if (!msg || msg.type !== "load") return;
+  if (!msg) return;
+
+  if (msg.type === "deliverBundle") {
+    deliveryRequested = true;
+    deliverLoadedBundleIfReady();
+    if (loadedBundle) {
+      runDerivedIndicesBuild();
+    }
+    return;
+  }
+
+  if (msg.type === "warmIndices") {
+    deliveryRequested = true;
+    deliverLoadedBundleIfReady();
+    runDerivedIndicesBuild();
+    return;
+  }
+
+  if (msg.type !== "load") return;
+
+  if (!msg.deferDelivery) {
+    deliveryRequested = true;
+  }
 
   try {
     const bundle = await loadBundleInWorker(msg);
-    // Deliver parsed bundle to main thread immediately
-    self.postMessage({ type: "bundle", bundle });
+    loadedBundle = bundle;
 
-    // Stagger heavy derived index builds inside the background Worker so both
-    // the main thread and secondary mobile cores stay clear during first paint / portal reveal.
-    setTimeout(() => {
-      try {
-        const core = serializeWordNetworkCoreIndex(bundle);
-        self.postMessage({ type: "wordNetworkCore", core });
-      } catch {
-        // Main thread can fall back lazily on demand
-      }
-
-      setTimeout(() => {
-        try {
-          const items = bundle.items;
-          const entries = new Array<string>(items.length);
-          for (let i = 0; i < items.length; i += 1) {
-            entries[i] = indexLexiconItemWorker(items[i]);
-          }
-          self.postMessage({ type: "searchIndex", entries });
-        } catch {
-          // Main thread can lazily compute on demand if worker indexing fails
-        }
-        self.postMessage({ type: "done" });
-      }, 650);
-    }, 1400);
+    if (deliveryRequested) {
+      deliverLoadedBundleIfReady();
+      runDerivedIndicesBuild();
+    } else {
+      // Parsed & cached in Worker RAM; hold structured-clone delivery until user enters app
+      // so welcome animations experience zero main-thread deserialization stalls.
+      fallbackWarmTimer = setTimeout(() => {
+        deliveryRequested = true;
+        deliverLoadedBundleIfReady();
+        runDerivedIndicesBuild();
+      }, 30000);
+    }
   } catch (err: unknown) {
     self.postMessage({
       type: "error",

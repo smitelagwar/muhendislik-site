@@ -1,71 +1,26 @@
-export type ListeningLevel = "A2" | "B1" | "B2" | "C1";
+import { LISTENING_PASSAGES_A1_A2 } from "./listening-comprehension-a1-a2";
+import { LISTENING_PASSAGES_B1_B2 } from "./listening-comprehension-b1-b2";
+import { LISTENING_PASSAGES_C1_C2 } from "./listening-comprehension-c1-c2";
+import { LISTENING_PASSAGES_EXTRA } from "./listening-comprehension-extra";
+import type { ListeningPassage } from "./listening-comprehension-types";
 
-export type ListeningSkillId =
-  | "self-correction"
-  | "real-cause"
-  | "contrast"
-  | "negation-scope"
-  | "condition-time"
-  | "speaker-attitude"
-  | "precision-detail";
-
-export interface ListeningSentence {
-  /** Doğal akışlı İngilizce cümle (TTS ile cümle cümle seslendirilir) */
-  en: string;
-  /** Cümlenin doğal Türkçe karşılığı (cevap sonrası transkriptte gösterilir) */
-  tr: string;
-}
-
-export interface ListeningOption {
-  /** Kullanıcıya gösterilen yakın anlamlı Türkçe seçenek */
-  textTr: string;
-  /** Öğretmen notu: Bu seçeneğin neden doğru ya da neden çeldirici olduğu */
-  whyTr: string;
-}
-
-export interface ListeningPassage {
-  id: string;
-  level: ListeningLevel;
-  topicTr: string;
-  skill: ListeningSkillId;
-  /** Dinlemeden önce isteğe bağlı açılabilecek odak ipucu (cevabı ele vermez) */
-  listeningLensTr: string;
-  /** 2–4 bağlantılı, doğal İngilizce cümle */
-  sentences: readonly ListeningSentence[];
-  /** Dinleme sonrası sorulan kavrama sorusu */
-  questionTr: string;
-  /** Tam olarak 3 adet birbirine yakın, özenle kurulmuş seçenek */
-  options: readonly [ListeningOption, ListeningOption, ListeningOption];
-  /** Doğru seçeneğin indeksi (0, 1 veya 2) */
-  correctIndex: 0 | 1 | 2;
-  /** Cevabı belirleyen kritik İngilizce parça (transkriptte vurgulanır) */
-  keyEvidenceEn: string;
-  /** Kısa, net öğretmen özeti */
-  teacherNoteTr: string;
-}
-
-export const LISTENING_LEVEL_ORDER: readonly ListeningLevel[] = [
-  "A2",
-  "B1",
-  "B2",
-  "C1",
-] as const;
-
-export const LISTENING_SKILL_LABELS: Record<ListeningSkillId, string> = {
-  "self-correction": "Fikir Değiştirme",
-  "real-cause": "Asıl Neden",
-  contrast: "Zıtlık ve Denge",
-  "negation-scope": "İstisna ve Sınır",
-  "condition-time": "Koşul ve Zaman",
-  "speaker-attitude": "Tutum ve İma",
-  "precision-detail": "Ayrıntı Kesinliği",
-};
+export {
+  LISTENING_LEVEL_META,
+  LISTENING_LEVEL_ORDER,
+  LISTENING_SKILL_LABELS,
+  type ListeningLevel,
+  type ListeningLevelMeta,
+  type ListeningOption,
+  type ListeningPassage,
+  type ListeningSentence,
+  type ListeningSkillId,
+} from "./listening-comprehension-types";
 
 /**
- * 20 adet öğretmen titizliğiyle hazırlanmış çok cümleli dinleme kavrama senaryosu.
- * Yeni parçalar ileride doğrudan bu diziye eklenerek sistem zahmetsizce genişletilebilir.
+ * İlk 20 çekirdek dinleme kavrama senaryosu (lc-01 – lc-20).
+ * Mevcut kullanıcı ilerleme kayıtlarının kimlik uyumluluğu birebir korunur.
  */
-export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
+const CORE_LISTENING_PASSAGES: readonly ListeningPassage[] = [
   // ─────────────────────────── A2 (4 Parça) ───────────────────────────
   {
     id: "lc-01",
@@ -77,14 +32,31 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     sentences: [
       {
         en: "We were planning to hike along the coast early on Saturday morning.",
+        breathGroups: [
+          "We were planning",
+          "to hike along the coast",
+          "early on Saturday morning.",
+        ],
         tr: "Cumartesi sabahı erkenden sahil boyunca yürüyüş yapmayı planlıyorduk.",
       },
       {
         en: "However, the forecast just warned of heavy wind and rain until late afternoon.",
+        breathGroups: [
+          "However,",
+          "the forecast just warned",
+          "of heavy wind and rain",
+          "until late afternoon.",
+        ],
         tr: "Ancak hava durumu az önce öğleden sonra geç saatlere kadar şiddetli rüzgâr ve yağmur uyarısı verdi.",
       },
       {
         en: "Rather than staying indoors all day, we decided to visit the maritime museum and grab lunch nearby.",
+        breathGroups: [
+          "Rather than staying indoors all day,",
+          "we decided to visit",
+          "the maritime museum",
+          "and grab lunch nearby.",
+        ],
         tr: "Bütün gün evde kalmak yerine denizcilik müzesini gezip yakınlarda öğle yemeği yemeye karar verdik.",
       },
     ],
@@ -121,14 +93,31 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     sentences: [
       {
         en: "The main station was packed this morning, and the coffee line moved painfully slowly.",
+        breathGroups: [
+          "The main station",
+          "was packed this morning,",
+          "and the coffee line",
+          "moved painfully slowly.",
+        ],
         tr: "Ana istasyon bu sabah tıklım tıklımdı ve kahve sırası sinir bozucu derecede yavaş ilerliyordu.",
       },
       {
         en: "Even so, I reached the gate with ten minutes to spare.",
+        breathGroups: [
+          "Even so,",
+          "I reached the gate",
+          "with ten minutes to spare.",
+        ],
         tr: "Buna rağmen kapıya on dakika erken ulaştım.",
       },
       {
         en: "I only missed the express train because the board showed the wrong platform until the very last minute.",
+        breathGroups: [
+          "I only missed the express train",
+          "because the board",
+          "showed the wrong platform",
+          "until the very last minute.",
+        ],
         tr: "Ekspres treni yalnızca pano son ana kadar yanlış peronu gösterdiği için kaçırdım.",
       },
     ],
@@ -165,14 +154,33 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     sentences: [
       {
         en: "I looked at two apartments this week, and the first one was cheaper and right next to the subway.",
+        breathGroups: [
+          "I looked at two apartments this week,",
+          "and the first one",
+          "was cheaper",
+          "and right next to the subway.",
+        ],
         tr: "Bu hafta iki daireye baktım; ilki daha ucuzdu ve tam metronun yanındaydı.",
       },
       {
         en: "Still, the traffic noise outside its windows never really stopped, even at night.",
+        breathGroups: [
+          "Still,",
+          "the traffic noise",
+          "outside its windows",
+          "never really stopped,",
+          "even at night.",
+        ],
         tr: "Yine de pencerelerinin dışındaki trafik gürültüsü gece bile hiç gerçekten kesilmiyordu.",
       },
       {
         en: "So I picked the slightly smaller place on a quiet side street that gets morning sunlight.",
+        breathGroups: [
+          "So I picked",
+          "the slightly smaller place",
+          "on a quiet side street",
+          "that gets morning sunlight.",
+        ],
         tr: "Bu yüzden sabah güneşi alan sakin bir ara sokaktaki biraz daha küçük yeri seçtim.",
       },
     ],
@@ -209,14 +217,33 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     sentences: [
       {
         en: "I assumed the evening photography course was already full, so I almost signed up for the morning group.",
+        breathGroups: [
+          "I assumed",
+          "the evening photography course",
+          "was already full,",
+          "so I almost signed up",
+          "for the morning group.",
+        ],
         tr: "Akşam fotoğrafçılık kursunun çoktan dolduğunu sanmıştım, bu yüzden neredeyse sabah grubuna kaydoluyordum.",
       },
       {
         en: "When I called the center, the coordinator said two seats had just opened up.",
+        breathGroups: [
+          "When I called the center,",
+          "the coordinator said",
+          "two seats",
+          "had just opened up.",
+        ],
         tr: "Merkezi aradığımda koordinatör az önce iki kişilik yer açıldığını söyledi.",
       },
       {
         en: "She can hold one for me, provided I submit the registration form before noon on Friday.",
+        breathGroups: [
+          "She can hold one for me,",
+          "provided I submit",
+          "the registration form",
+          "before noon on Friday.",
+        ],
         tr: "Cuma öğleden önce kayıt formunu teslim etmem şartıyla benim için bir yer ayırabiliyor.",
       },
     ],
@@ -255,14 +282,33 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     sentences: [
       {
         en: "Everyone in the office assumed the IT team had delayed Tuesday's website update.",
+        breathGroups: [
+          "Everyone in the office",
+          "assumed the IT team",
+          "had delayed",
+          "Tuesday's website update.",
+        ],
         tr: "Ofisteki herkes salı günkü web sitesi güncellemesini BT ekibinin geciktirdiğini sandı.",
       },
       {
         en: "In reality, the design group changed the checkout layout at the last minute.",
+        breathGroups: [
+          "In reality,",
+          "the design group",
+          "changed the checkout layout",
+          "at the last minute.",
+        ],
         tr: "Gerçekte tasarım grubu son dakikada ödeme ekranı düzenini değiştirdi.",
       },
       {
         en: "The engineers simply paused the launch for a few hours so customers wouldn't see broken buttons.",
+        breathGroups: [
+          "The engineers",
+          "simply paused the launch",
+          "for a few hours",
+          "so customers wouldn't see",
+          "broken buttons.",
+        ],
         tr: "Mühendisler yalnızca müşteriler bozuk düğmeler görmesin diye yayını birkaç saatliğine duraklattı.",
       },
     ],
@@ -299,14 +345,31 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     sentences: [
       {
         en: "The new bistro on Harbor Street has genuinely creative dishes and a warm, stylish interior.",
+        breathGroups: [
+          "The new bistro",
+          "on Harbor Street",
+          "has genuinely creative dishes",
+          "and a warm, stylish interior.",
+        ],
         tr: "Harbor Caddesi'ndeki yeni bistronun gerçekten yaratıcı yemekleri ve sıcak, şık bir iç mekânı var.",
       },
       {
         en: "For a relaxed dinner with friends, I would happily go back next month.",
+        breathGroups: [
+          "For a relaxed dinner with friends,",
+          "I would happily go back",
+          "next month.",
+        ],
         tr: "Arkadaşlarla rahat bir akşam yemeği için gelecek ay memnuniyetle tekrar giderim.",
       },
       {
         en: "For a client lunch, though, the acoustics are far too loud and the bill takes twenty minutes to arrive.",
+        breathGroups: [
+          "For a client lunch, though,",
+          "the acoustics are far too loud",
+          "and the bill",
+          "takes twenty minutes to arrive.",
+        ],
         tr: "Müşteriyle iş yemeği içinse akustiği fazlasıyla gürültülü ve hesabın gelmesi yirmi dakika sürüyor.",
       },
     ],
@@ -343,14 +406,32 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     sentences: [
       {
         en: "Working fully remotely saved everyone hours of commuting and kept individual output steady.",
+        breathGroups: [
+          "Working fully remotely",
+          "saved everyone",
+          "hours of commuting",
+          "and kept individual output steady.",
+        ],
         tr: "Tamamen uzaktan çalışmak herkese saatlerce yol süresi kazandırdı ve bireysel üretimi sabit tuttu.",
       },
       {
         en: "Yet newer hires struggled to pick up unwritten habits without sitting near experienced colleagues.",
+        breathGroups: [
+          "Yet newer hires",
+          "struggled to pick up",
+          "unwritten habits",
+          "without sitting near experienced colleagues.",
+        ],
         tr: "Bununla birlikte yeni işe başlayanlar, deneyimli çalışma arkadaşlarının yanında oturmadan yazılı olmayan alışkanlıkları kapmakta zorlandı.",
       },
       {
         en: "Rather than ending remote work, management asked teams to share the office two days a week.",
+        breathGroups: [
+          "Rather than ending remote work,",
+          "management asked teams",
+          "to share the office",
+          "two days a week.",
+        ],
         tr: "Yönetim uzaktan çalışmayı bitirmek yerine ekiplerden haftada iki gün ofisi paylaşmalarını istedi.",
       },
     ],
@@ -387,14 +468,35 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     sentences: [
       {
         en: "Good news: the X-ray confirmed there is no fracture in your ankle, so you won't need a cast.",
+        breathGroups: [
+          "Good news:",
+          "the X-ray confirmed",
+          "there is no fracture",
+          "in your ankle,",
+          "so you won't need a cast.",
+        ],
         tr: "İyi haber: röntgen bileğinde kırık olmadığını doğruladı, bu yüzden alçıya ihtiyacın olmayacak.",
       },
       {
         en: "Still, the outer ligament is mildly strained and will swell again if you push it too soon.",
+        breathGroups: [
+          "Still,",
+          "the outer ligament",
+          "is mildly strained",
+          "and will swell again",
+          "if you push it too soon.",
+        ],
         tr: "Yine de dış bağ hafifçe zorlanmış ve çok erken yüklenirsen yeniden şişecek.",
       },
       {
         en: "Skip running and court sports for three weeks, though short, gentle walks on flat ground are completely fine.",
+        breathGroups: [
+          "Skip running and court sports",
+          "for three weeks,",
+          "though short, gentle walks",
+          "on flat ground",
+          "are completely fine.",
+        ],
         tr: "Üç hafta boyunca koşuyu ve salon sporlarını bırak, ancak düz zeminde kısa ve hafif yürüyüşler tamamen uygun.",
       },
     ],
@@ -431,14 +533,33 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     sentences: [
       {
         en: "For months I tried memorizing fifty isolated words a day from a printed list.",
+        breathGroups: [
+          "For months",
+          "I tried memorizing",
+          "fifty isolated words a day",
+          "from a printed list.",
+        ],
         tr: "Aylarca basılı bir listeden günde elli tekil kelime ezberlemeye çalıştım.",
       },
       {
         en: "I could recognize them on flashcards, yet they vanished the moment I tried to speak.",
+        breathGroups: [
+          "I could recognize them",
+          "on flashcards,",
+          "yet they vanished",
+          "the moment I tried to speak.",
+        ],
         tr: "Onları kartlarda tanıyabiliyordum ama konuşmaya çalıştığım anda hepsi uçup gidiyordu.",
       },
       {
         en: "My recall only took off once I cut the daily target to ten words and heard them inside short audio stories.",
+        breathGroups: [
+          "My recall only took off",
+          "once I cut the daily target",
+          "to ten words",
+          "and heard them",
+          "inside short audio stories.",
+        ],
         tr: "Hatırlama gücüm ancak günlük hedefi on kelimeye düşürüp onları kısa sesli hikâyeler içinde dinlemeye başladığımda sıçrama yaptı.",
       },
     ],
@@ -475,14 +596,34 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     sentences: [
       {
         en: "Because the seal on the headphones box has already been broken, I can't issue a cash refund.",
+        breathGroups: [
+          "Because the seal",
+          "on the headphones box",
+          "has already been broken,",
+          "I can't issue a cash refund.",
+        ],
         tr: "Kulaklık kutusunun mührü zaten açıldığı için nakit iade yapamıyorum.",
       },
       {
         en: "That policy only applies to opened electronics, not to defective items.",
+        breathGroups: [
+          "That policy",
+          "only applies",
+          "to opened electronics,",
+          "not to defective items.",
+        ],
         tr: "Bu kural yalnızca açılmış elektronik ürünler için geçerli, arızalı ürünler için değil.",
       },
       {
         en: "Since you brought the receipt within fourteen days, though, you can choose either store credit or a direct swap for another color.",
+        breathGroups: [
+          "Since you brought the receipt",
+          "within fourteen days, though,",
+          "you can choose",
+          "either store credit",
+          "or a direct swap",
+          "for another color.",
+        ],
         tr: "Yine de fişi on dört gün içinde getirdiğiniz için ya mağaza çeki ya da başka bir renkle birebir değişim seçebilirsiniz.",
       },
     ],
@@ -520,15 +661,35 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
       "Esnafın başlangıçtaki korkusu, sonradan gerçekleşen artış ve hâlâ çözülmeyen tek sorun nedir?",
     sentences: [
       {
-        en: "When the city replaced street parking with a protected bike lane, local shopkeepers feared their sales would collapse.",
+        en: "When the city replaced street parking with a protected bike lane, local store owners feared their sales would collapse.",
+        breathGroups: [
+          "When the city",
+          "replaced street parking",
+          "with a protected bike lane,",
+          "local store owners feared",
+          "their sales would collapse.",
+        ],
         tr: "Belediye cadde üstü otoparkı korumalı bisiklet yoluyla değiştirdiğinde yerel esnaf satışlarının çökeceğinden korktu.",
       },
       {
-        en: "Six months later, foot traffic actually rose by nearly twenty percent, giving cafés and bakeries their best autumn in years.",
+        en: "Six months later, foot traffic actually rose by nearly twenty percent, giving cafes and bakeries their best fall in years.",
+        breathGroups: [
+          "Six months later,",
+          "foot traffic actually rose",
+          "by nearly twenty percent,",
+          "giving cafes and bakeries",
+          "their best fall in years.",
+        ],
         tr: "Altı ay sonra yaya trafiği aslında neredeyse yüzde yirmi arttı ve kafelere ile fırınlara yılların en iyi sonbaharını yaşattı.",
       },
       {
         en: "The one lingering complaint comes from delivery vans, which still struggle to unload before nine in the morning.",
+        breathGroups: [
+          "The one lingering complaint",
+          "comes from delivery vans,",
+          "which still struggle to unload",
+          "before nine in the morning.",
+        ],
         tr: "Devam eden tek şikâyet ise sabah dokuzdan önce yük indirmekte hâlâ zorlanan teslimat kamyonetlerinden geliyor.",
       },
     ],
@@ -565,14 +726,33 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     sentences: [
       {
         en: "Several tech blogs speculated that our smartwatch release slipped because of a chip shortage overseas.",
+        breathGroups: [
+          "Several tech blogs speculated",
+          "that our smartwatch release slipped",
+          "because of a chip shortage overseas.",
+        ],
         tr: "Birkaç teknoloji blogu akıllı saat çıkışımızın yurt dışındaki çip kıtlığı yüzünden sarktığını öne sürdü.",
       },
       {
         en: "In fact, every hardware component has been sitting ready in our warehouse since last Thursday.",
+        breathGroups: [
+          "In fact,",
+          "every hardware component",
+          "has been sitting ready",
+          "in our warehouse",
+          "since last Thursday.",
+        ],
         tr: "Aslında her donanım parçası geçen perşembeden beri depomuzda hazır bekliyor.",
       },
       {
         en: "We pushed the date back three weeks solely to patch a firmware bug that drained the battery in freezing temperatures.",
+        breathGroups: [
+          "We pushed the date back",
+          "three weeks",
+          "solely to patch a firmware bug",
+          "that drained the battery",
+          "in freezing temperatures.",
+        ],
         tr: "Tarihi yalnızca dondurucu sıcaklıklarda pili hızla tüketen bir yazılım hatasını yamamak için üç hafta erteledik.",
       },
     ],
@@ -609,14 +789,32 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     sentences: [
       {
         en: "Your standard admission ticket covers all three permanent galleries and includes a free multilingual audio guide.",
+        breathGroups: [
+          "Your standard admission ticket",
+          "covers all three permanent galleries",
+          "and includes",
+          "a free multilingual audio guide.",
+        ],
         tr: "Standart giriş biletiniz üç kalıcı galerinin tamamını kapsar ve ücretsiz çok dilli sesli rehber içerir.",
       },
       {
         en: "However, the newly restored rooftop archive admits only twenty visitors per hour to protect the fragile manuscripts.",
+        breathGroups: [
+          "However,",
+          "the newly restored rooftop archive",
+          "admits only twenty visitors per hour",
+          "to protect the fragile manuscripts.",
+        ],
         tr: "Ancak yeni restore edilen çatı arşivi, hassas elyazmalarını korumak için saatte yalnızca yirmi ziyaretçi kabul ediyor.",
       },
       {
         en: "To enter that section, you'll need to reserve a separate timed pass at the information desk downstairs.",
+        breathGroups: [
+          "To enter that section,",
+          "you'll need to reserve",
+          "a separate timed pass",
+          "at the information desk downstairs.",
+        ],
         tr: "O bölüme girmek için alt kattaki danışma masasında ayrı bir saatli geçiş kartı ayırtmanız gerekiyor.",
       },
     ],
@@ -653,14 +851,35 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     sentences: [
       {
         en: "The study observed that adults sleeping fewer than six hours tend to drink far more coffee and score lower on memory tasks.",
+        breathGroups: [
+          "The study observed",
+          "that adults",
+          "sleeping fewer than six hours",
+          "tend to drink far more coffee",
+          "and score lower on memory tasks.",
+        ],
         tr: "Araştırma, altı saatten az uyuyan yetişkinlerin çok daha fazla kahve içme ve hafıza testlerinde daha düşük puan alma eğiliminde olduğunu gözlemledi.",
       },
       {
         en: "Even so, the lead neuroscientist stressed that caffeine itself is not what erodes next-day recall.",
+        breathGroups: [
+          "Even so,",
+          "the lead neuroscientist stressed",
+          "that caffeine itself",
+          "is not what erodes",
+          "next-day recall.",
+        ],
         tr: "Buna rağmen baş sinirbilimci, ertesi günkü hatırlamayı aşındıran şeyin kafeinin kendisi olmadığını vurguladı.",
       },
       {
         en: "The real culprit appears to be fragmented deep sleep, which prevents the brain from locking in new information overnight.",
+        breathGroups: [
+          "The real culprit",
+          "appears to be",
+          "fragmented deep sleep,",
+          "which prevents the brain",
+          "from locking in new information overnight.",
+        ],
         tr: "Asıl suçlu, beynin gece boyunca yeni bilgileri pekiştirmesini engelleyen bölünmüş derin uyku gibi görünüyor.",
       },
     ],
@@ -697,14 +916,32 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     sentences: [
       {
         en: "Finance did not turn down our summer campaign proposal outright, as we had worried they might.",
+        breathGroups: [
+          "Finance did not turn down",
+          "our summer campaign proposal outright,",
+          "as we had worried they might.",
+        ],
         tr: "Finans ekibi, endişelendiğimiz gibi yaz kampanyası teklifimizi toptan reddetmedi.",
       },
       {
         en: "Instead, they agreed to fund the first half immediately so production can start next week.",
+        breathGroups: [
+          "Instead,",
+          "they agreed to fund",
+          "the first half immediately",
+          "so production can start next week.",
+        ],
         tr: "Bunun yerine, prodüksiyonun gelecek hafta başlayabilmesi için ilk yarısını hemen finanse etmeyi kabul ettiler.",
       },
       {
         en: "The remaining budget will only be released if customer retention climbs by at least five percent by June.",
+        breathGroups: [
+          "The remaining budget",
+          "will only be released",
+          "if customer retention climbs",
+          "by at least five percent",
+          "by June.",
+        ],
         tr: "Kalan bütçe ise yalnızca hazirana kadar müşteri tutma oranı en az yüzde beş artarsa serbest bırakılacak.",
       },
     ],
@@ -741,14 +978,32 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     sentences: [
       {
         en: "Heritage advocates wanted every wall of the 1910 library left untouched, while several architects pushed for a bold glass atrium.",
+        breathGroups: [
+          "Heritage advocates wanted",
+          "every wall of the 1910 library",
+          "left untouched,",
+          "while several architects",
+          "pushed for a bold glass atrium.",
+        ],
         tr: "Kültürel miras savunucuları 1910 yapımı kütüphanenin her duvarının dokunulmadan kalmasını isterken birkaç mimar cesur bir cam avlu için bastırdı.",
       },
       {
         en: "After months of public hearings, neither extreme carried the day.",
+        breathGroups: [
+          "After months of public hearings,",
+          "neither extreme",
+          "carried the day.",
+        ],
         tr: "Aylar süren halka açık oturumların ardından iki uç görüş de üstün gelmedi.",
       },
       {
         en: "The approved blueprint preserves the original stone facade intact while upgrading the interior lighting, heating, and acoustics.",
+        breathGroups: [
+          "The approved blueprint",
+          "preserves the original stone facade intact",
+          "while upgrading",
+          "the interior lighting, heating, and acoustics.",
+        ],
         tr: "Onaylanan proje özgün taş cepheyi olduğu gibi korurken iç mekândaki aydınlatma, ısıtma ve akustiği yeniliyor.",
       },
     ],
@@ -787,14 +1042,33 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     sentences: [
       {
         en: "Adopting automated drafting software cut the newsroom's initial writing time nearly in half.",
+        breathGroups: [
+          "Adopting automated drafting software",
+          "cut the newsroom's initial writing time",
+          "nearly in half.",
+        ],
         tr: "Otomatik taslak yazılımının benimsenmesi, haber merkezinin ilk yazım süresini neredeyse yarıya indirdi.",
       },
       {
         en: "Yet senior editors soon found themselves spending just as many hours verifying subtle factual leaps the tool quietly introduced.",
+        breathGroups: [
+          "Yet senior editors",
+          "soon found themselves",
+          "spending just as many hours",
+          "verifying subtle factual leaps",
+          "the tool quietly introduced.",
+        ],
         tr: "Ancak kıdemli editörler çok geçmeden aracın sessizce araya sıkıştırdığı ince olgusal sıçramaları doğrulamak için bir o kadar saat harcadıklarını fark etti.",
       },
       {
         en: "Consequently, total headcount stayed completely flat, even though the daily rhythm of the job shifted from drafting to auditing.",
+        breathGroups: [
+          "Consequently,",
+          "total headcount stayed completely flat,",
+          "even though",
+          "the daily rhythm of the job",
+          "shifted from drafting to auditing.",
+        ],
         tr: "Sonuç olarak işin günlük ritmi taslak yazmaktan denetlemeye kaysa da toplam çalışan sayısı tamamen sabit kaldı.",
       },
     ],
@@ -831,14 +1105,34 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     sentences: [
       {
         en: "The peer reviewer commended the authors for their unusually large sample size and transparent statistical methods.",
+        breathGroups: [
+          "The peer reviewer",
+          "commended the authors",
+          "for their unusually large sample size",
+          "and transparent statistical methods.",
+        ],
         tr: "Hakem, yazarları alışılmadık derecede büyük örneklem boyutları ve şeffaf istatistiksel yöntemleri nedeniyle övdü.",
       },
       {
         en: "Where the paper falters, she argued, is in claiming its findings hold true across the entire country.",
+        breathGroups: [
+          "Where the paper falters,",
+          "she argued,",
+          "is in claiming",
+          "its findings hold true",
+          "across the entire country.",
+        ],
         tr: "Makalenin tökezlediği noktanın, bulgularının tüm ülke genelinde geçerli olduğunu iddia etmesi olduğunu savundu.",
       },
       {
         en: "Because every interview was conducted in major metropolitan districts, the conclusions should be narrowed strictly to urban households.",
+        breathGroups: [
+          "Because every interview",
+          "was conducted",
+          "in major metropolitan districts,",
+          "the conclusions should be narrowed",
+          "strictly to urban households.",
+        ],
         tr: "Tüm görüşmeler büyük metropol bölgelerinde yapıldığı için sonuçlar kesinlikle kent haneleriyle sınırlandırılmalı.",
       },
     ],
@@ -875,14 +1169,34 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     sentences: [
       {
         en: "Over the past decade, solar panel prices have fallen steeply enough for sunny regions to build vast generating capacity.",
+        breathGroups: [
+          "Over the past decade,",
+          "solar panel prices",
+          "have fallen steeply enough",
+          "for sunny regions",
+          "to build vast generating capacity.",
+        ],
         tr: "Son on yılda güneş paneli fiyatları güneşli bölgelerin devasa üretim kapasitesi kurmasına yetecek kadar sert düştü.",
       },
       {
         en: "Nonetheless, operators still curtail huge amounts of clean electricity around midday when supply outstrips local demand.",
+        breathGroups: [
+          "Nonetheless,",
+          "operators still curtail",
+          "huge amounts of clean electricity",
+          "around midday",
+          "when supply outstrips local demand.",
+        ],
         tr: "Buna karşın işletmeciler, arz yerel talebi aştığında öğle saatlerinde hâlâ büyük miktarda temiz elektriği kesmek zorunda kalıyor.",
       },
       {
         en: "The bottleneck is no longer generating power cheaply, but expanding grid-scale batteries and long-distance transmission lines.",
+        breathGroups: [
+          "The bottleneck is no longer",
+          "generating power cheaply,",
+          "but expanding grid-scale batteries",
+          "and long-distance transmission lines.",
+        ],
         tr: "Darboğaz artık ucuza elektrik üretmek değil, şebeke ölçeğinde bataryaları ve uzun mesafe iletim hatlarını genişletmek.",
       },
     ],
@@ -919,14 +1233,36 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     sentences: [
       {
         en: "Given the dramatic subject matter, most reviewers expected a glossy, sensationalized documentary packed with rapid edits.",
+        breathGroups: [
+          "Given the dramatic subject matter,",
+          "most reviewers expected",
+          "a glossy, sensationalized documentary",
+          "packed with rapid edits.",
+        ],
         tr: "Konunun dramatikliği göz önüne alındığında çoğu eleştirmen, hızlı kurgularla dolu parlak ve sansasyonel bir belgesel bekliyordu.",
       },
       {
         en: "Instead, the director strips away narration almost entirely and lets archival letters and quiet pauses carry the story.",
+        breathGroups: [
+          "Instead,",
+          "the director strips away narration",
+          "almost entirely",
+          "and lets archival letters",
+          "and quiet pauses",
+          "carry the story.",
+        ],
         tr: "Bunun yerine yönetmen dış sesi neredeyse tamamen çıkarıyor ve hikâyeyi arşiv mektuplarıyla sessiz duraklamaların taşımasına izin veriyor.",
       },
       {
         en: "Although the opening half-hour feels deliberately unhurried, that restraint makes the final act far more persuasive than any dramatic soundtrack could.",
+        breathGroups: [
+          "Although the opening half-hour",
+          "feels deliberately unhurried,",
+          "that restraint",
+          "makes the final act",
+          "far more persuasive",
+          "than any dramatic soundtrack could.",
+        ],
         tr: "İlk yarım saat bilinçli olarak ağırdan alınsa da bu ölçülülük, son bölümü herhangi bir dramatik müziğin yapabileceğinden çok daha ikna edici kılıyor.",
       },
     ],
@@ -953,4 +1289,27 @@ export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
     teacherNoteTr:
       "C1 eleştiri metinlerinde “Although [küçük çekince], that [özellik] makes ... far more [olumlu sonuç]” kalıbı olumlu ama nüanslı bir değerlendirme taşır.",
   },
+];
+
+/**
+ * A1'den C2'ye her seviyede tam 27 adet olmak üzere toplam 162 adet
+ * Amerikan İngilizcesi çok cümleli dinleme kavrama parçası (486 cümle).
+ */
+export const LISTENING_PASSAGES: readonly ListeningPassage[] = [
+  ...LISTENING_PASSAGES_A1_A2.filter((p) => p.level === "A1"),
+  ...LISTENING_PASSAGES_EXTRA.filter((p) => p.level === "A1"),
+  ...CORE_LISTENING_PASSAGES.filter((p) => p.level === "A2"),
+  ...LISTENING_PASSAGES_A1_A2.filter((p) => p.level === "A2"),
+  ...LISTENING_PASSAGES_EXTRA.filter((p) => p.level === "A2"),
+  ...CORE_LISTENING_PASSAGES.filter((p) => p.level === "B1"),
+  ...LISTENING_PASSAGES_B1_B2.filter((p) => p.level === "B1"),
+  ...LISTENING_PASSAGES_EXTRA.filter((p) => p.level === "B1"),
+  ...CORE_LISTENING_PASSAGES.filter((p) => p.level === "B2"),
+  ...LISTENING_PASSAGES_B1_B2.filter((p) => p.level === "B2"),
+  ...LISTENING_PASSAGES_EXTRA.filter((p) => p.level === "B2"),
+  ...CORE_LISTENING_PASSAGES.filter((p) => p.level === "C1"),
+  ...LISTENING_PASSAGES_C1_C2.filter((p) => p.level === "C1"),
+  ...LISTENING_PASSAGES_EXTRA.filter((p) => p.level === "C1"),
+  ...LISTENING_PASSAGES_C1_C2.filter((p) => p.level === "C2"),
+  ...LISTENING_PASSAGES_EXTRA.filter((p) => p.level === "C2"),
 ];

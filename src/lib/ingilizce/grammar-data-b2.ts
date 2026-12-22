@@ -273,8 +273,8 @@ export const GRAMMAR_UNITS_B2: readonly GrammarUnit[] = [
         context: "Future Perfect",
       },
       {
-        en: "By next October, she will have lived in London for a decade.",
-        tr: "Gelecek ekimde Londra'da on yıl yaşamış olacak.",
+        en: "By next October, she will have lived in Chicago for a decade.",
+        tr: "Gelecek ekimde Şikago'da on yıl yaşamış olacak.",
         highlight: "will have lived",
         context: "Süre dönüm noktası",
       },
@@ -1041,8 +1041,8 @@ export const GRAMMAR_UNITS_B2: readonly GrammarUnit[] = [
         id: "b2-05-ex4",
         type: "order",
         promptTr: "“Gözlüğümü geçen hafta optikçide tamir ettirdim.” cümlesini kur.",
-        chunks: ["I", "had", "my glasses", "repaired", "at the optician's", "last week."],
-        correctSentence: "I had my glasses repaired at the optician's last week.",
+        chunks: ["I", "had", "my glasses", "repaired", "at the optical shop", "last week."],
+        correctSentence: "I had my glasses repaired at the optical shop last week.",
         explanation:
           "Causative sırası: özne + had + nesne (“my glasses”) + V3 (“repaired”).",
       },

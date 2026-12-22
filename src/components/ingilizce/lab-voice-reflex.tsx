@@ -201,7 +201,6 @@ export const LabVoiceReflex = memo(function LabVoiceReflex({
   }, [refreshCache]);
 
   useEffect(() => {
-    setSolvedIds(loadInteractiveLabsProgress().voiceReflex);
     return subscribeInteractiveLabsProgress(() => {
       setSolvedIds(loadInteractiveLabsProgress().voiceReflex);
     });

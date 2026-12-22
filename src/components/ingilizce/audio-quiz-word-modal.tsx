@@ -202,7 +202,7 @@ export const AudioQuizWordModal = memo(function AudioQuizWordModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
-          className="fixed inset-0 z-[140] flex items-end justify-center bg-black/45 md:items-center md:bg-black/40 md:p-4 md:backdrop-blur-[6px]"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 md:items-center md:bg-black/40 md:p-4 md:backdrop-blur-[6px]"
           onClick={handleClose}
         >
           <m.div
@@ -223,7 +223,7 @@ export const AudioQuizWordModal = memo(function AudioQuizWordModal({
             dragElastic={{ top: 0.05, bottom: 0.45 }}
             onDragEnd={handleDragEnd}
             onClick={(event) => event.stopPropagation()}
-            className="ingilizce-scope glass-sheet flex max-h-[86dvh] w-full max-w-[520px] flex-col overflow-hidden rounded-t-[30px] md:rounded-[28px]"
+            className="glass-sheet flex max-h-[86dvh] w-full max-w-[520px] flex-col overflow-hidden rounded-t-[30px] md:rounded-[28px]"
           >
             {/* Mobil sürükleme tutamacı */}
             <div

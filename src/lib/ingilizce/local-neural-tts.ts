@@ -1,10 +1,14 @@
 import {
+  applyArticulatedPhonemeBreaths,
+  applyThoughtGroupPhonemeBreaths,
   classifyUtterance,
   encodePhonemesToIds,
+  formatThoughtGroupsForSpeech,
   masterPcmToWav,
   planVitsScales,
   prepareTextForPhonemizer,
   refinePhonemesForTeaching,
+  type SpeechDeliveryStyle,
 } from "./speech-pronunciation";
 import {
   ALL_DOWNLOADABLE_LOCAL_NEURAL_VOICES,
@@ -125,8 +129,18 @@ export function subscribeLocalNeuralStorage(listener: () => void): () => void {
   };
 }
 
+/**
+ * Yerel nöral ses çalışma zamanı hem ana iş parçacığında hem de Piper Web
+ * Worker'ında kullanılabilmelidir. Ana iş parçacığında `window`, Web Worker'da
+ * `self` mevcuttur; sunucu (SSR) tarafında ikisi de yoktur.
+ */
+function hasSpeechRuntimeScope(): boolean {
+  return typeof window !== "undefined" || typeof self !== "undefined";
+}
+
 export function isLocalNeuralSupported(): boolean {
   return (
+    hasSpeechRuntimeScope() &&
     typeof WebAssembly !== "undefined" &&
     typeof navigator !== "undefined" &&
     typeof navigator.storage?.getDirectory === "function"
@@ -140,19 +154,16 @@ async function loadPiperMetaModule(): Promise<PiperMetaModule> {
   return piperMetaPromise;
 }
 
-export async function prepareLocalNeuralSynthesis(voiceId?: string): Promise<void> {
-  await Promise.all([loadPhonemizerFactory(), loadOrtModule()]);
-  if (voiceId && await isLocalNeuralVoiceStored(voiceId)) {
-    const warm = () => createAndCacheSession(voiceId);
-    const warmed = inferenceChain.then(warm, warm);
-    inferenceChain = warmed.catch(() => {});
-    await warmed;
-  }
-}
-
+/**
+ * Piper çalışma zamanı varlıklarını (eSpeak veri paketi, WASM ikilileri)
+ * önce Cache Storage'dan, yoksa ağdan okur. Böylece worker içindeki
+ * sentez çevrimdışı da aynı ikilileri kullanır.
+ */
 async function loadPiperAsset(url: string): Promise<Response> {
-  const cache = typeof caches === "undefined" ? null
-    : await caches.open(PIPER_RUNTIME_CACHE_NAME).catch(() => null);
+  const cache =
+    typeof caches === "undefined"
+      ? null
+      : await caches.open(PIPER_RUNTIME_CACHE_NAME).catch(() => null);
   const cached = await cache?.match(url).catch(() => undefined);
   if (cached) return cached;
   const response = await fetch(url);
@@ -160,8 +171,26 @@ async function loadPiperAsset(url: string): Promise<Response> {
   return response;
 }
 
+/**
+ * Varlığı blob URL olarak sunar; worker paketi içinde statik yol çözümü
+ * yapılamadığı için modül bu URL üzerinden dinamik olarak içe aktarılır.
+ */
 async function piperAssetUrl(path: string): Promise<string> {
   return URL.createObjectURL(await (await loadPiperAsset(path)).blob());
+}
+
+/**
+ * Worker'ın model yüklemeden önce eSpeak/ONNX çalışma zamanını ısıtmasını
+ * sağlar: ana iş parçacığı hiçbir ağır yük almaz, ilk ses anında gecikme olmaz.
+ */
+export async function prepareLocalNeuralSynthesis(voiceId?: string): Promise<void> {
+  await Promise.all([loadPhonemizerFactory(), loadOrtModule()]);
+  if (voiceId && (await isLocalNeuralVoiceStored(voiceId))) {
+    const warm = () => createAndCacheSession(voiceId);
+    const warmed = inferenceChain.then(warm, warm);
+    inferenceChain = warmed.catch(() => {});
+    await warmed;
+  }
 }
 
 async function loadPhonemizerFactory(): Promise<CreatePiperPhonemizeFn> {
@@ -169,7 +198,9 @@ async function loadPhonemizerFactory(): Promise<CreatePiperPhonemizeFn> {
     phonemizerLoaderPromise = piperAssetUrl(PIPER_WASM_PATHS.piperModule)
       .then(async (url) => {
         try {
-          return await import(/* webpackIgnore: true */ /* @vite-ignore */ url) as {
+          return (await import(
+            /* webpackIgnore: true */ /* @vite-ignore */ url
+          )) as {
             createPiperPhonemize?: CreatePiperPhonemizeFn;
           };
         } finally {
@@ -590,10 +621,18 @@ export function parsePhonemizerRunResult(
   );
 }
 
+/**
+ * eSpeak-ng veri paketi (~18 MB) ve WASM ikilisi worker içine önceden
+ * yüklenir; böylece modül çalışma anında ağa çıkmaz.
+ */
 function loadPhonemizerData(): Promise<[ArrayBuffer, Uint8Array]> {
   phonemizerData ??= Promise.all([
-    loadPiperAsset(PIPER_WASM_PATHS.piperData).then((response) => response.arrayBuffer()),
-    loadPiperAsset(PIPER_WASM_PATHS.piperWasm).then(async (response) => new Uint8Array(await response.arrayBuffer())),
+    loadPiperAsset(PIPER_WASM_PATHS.piperData).then((response) =>
+      response.arrayBuffer()
+    ),
+    loadPiperAsset(PIPER_WASM_PATHS.piperWasm).then(
+      async (response) => new Uint8Array(await response.arrayBuffer())
+    ),
   ]).catch((error: unknown) => {
     phonemizerData = null;
     throw error;
@@ -609,16 +648,14 @@ async function phonemizeChunk(
   const input = JSON.stringify([{ text: text.trim() }]);
   const stdoutLines: string[] = [];
   const stderrLines: string[] = [];
-  let stdoutBuffer = "";
 
   const mod = await session.createPiperPhonemize({
     noInitialRun: true,
     wasmBinary,
     getPreloadedPackage: () => data,
-    print: (line) => {
-      if (typeof line === "string" && line.trim()) {
-        stdoutBuffer += line;
-        stdoutLines.push(line);
+    print: (data) => {
+      if (typeof data === "string" && data.trim()) {
+        stdoutLines.push(data);
       }
     },
     printErr: (message) => {
@@ -642,7 +679,7 @@ async function phonemizeChunk(
     "/espeak-ng-data",
   ]);
 
-  return parsePhonemizerRunResult(stdoutBuffer.split(/\r?\n/), stderrLines);
+  return parsePhonemizerRunResult(stdoutLines, stderrLines);
 }
 
 async function inferChunkPcm(
@@ -650,7 +687,9 @@ async function inferChunkPcm(
   chunkText: string,
   lang: TtsSpeechLang,
   requestedRate: number,
-  partOfSpeech?: string
+  partOfSpeech?: string,
+  delivery: SpeechDeliveryStyle = "natural",
+  hasExplicitThoughtGroups = false
 ): Promise<{ pcm: Float32Array; lengthScale: number }> {
   const initialKind = classifyUtterance(chunkText);
   const phonemizerInput = prepareTextForPhonemizer(
@@ -670,14 +709,31 @@ async function inferChunkPcm(
     partOfSpeech
   );
 
+  const finalPhonemes =
+    delivery === "articulated" &&
+    (utteranceKind === "sentence" || utteranceKind === "short-phrase") &&
+    session.modelConfig.phoneme_id_map
+      ? hasExplicitThoughtGroups
+        ? applyThoughtGroupPhonemeBreaths(
+            refinedPhonemes,
+            session.modelConfig.phoneme_id_map,
+            lang
+          )
+        : applyArticulatedPhonemeBreaths(
+            refinedPhonemes,
+            session.modelConfig.phoneme_id_map,
+            lang
+          )
+      : refinedPhonemes;
+
   let phonemeIds: number[] = [];
   if (
-    refinedPhonemes.length > 0 &&
+    finalPhonemes.length > 0 &&
     session.modelConfig.phoneme_id_map &&
     Object.keys(session.modelConfig.phoneme_id_map).length > 0
   ) {
     phonemeIds = encodePhonemesToIds(
-      refinedPhonemes,
+      finalPhonemes,
       session.modelConfig.phoneme_id_map
     );
   }
@@ -693,9 +749,11 @@ async function inferChunkPcm(
     baseLengthScale: session.modelConfig.inference?.length_scale ?? 1,
     baseNoiseW: session.modelConfig.inference?.noise_w ?? 0.8,
     utteranceKind,
-    phonemeCount: refinedPhonemes.length || Math.max(1, Math.floor(phonemeIds.length / 2)),
+    phonemeCount:
+      refinedPhonemes.length || Math.max(1, Math.floor(phonemeIds.length / 2)),
     requestedRate,
     lang,
+    delivery,
   });
 
   const ort = session.ort;
@@ -733,8 +791,10 @@ async function inferChunkPcm(
     try {
       const outputTensor = outputs.output;
       if (!outputTensor?.data) {
-        throw new Error("Piper returned no audio samples.");
+        throw new Error("Yerel yapay zekâ ses üretimi boş döndü.");
       }
+      // Çıktıyı kopyalayıp tensor'ı hemen serbest bırakırız; WASM belleği
+      // worker'da birikiyorsa mobilde kare düşmesine yol açar.
       const pcm = Float32Array.from(outputTensor.data as ArrayLike<number>);
       return { pcm, lengthScale: scales.lengthScale };
     } finally {
@@ -816,6 +876,22 @@ export async function downloadLocalNeuralVoice(
       await writeOpfsFile(`${voiceId}.onnx`, onnxBlob);
     }
 
+    // 2) Oturumu çevrimiçiyken bir kez ısındır ki eSpeak + ONNX parçaları
+    // çevrimdışı kullanımda anında hazır olsun.
+    onProgress?.({
+      voiceId,
+      stage: "runtime",
+      loaded: 96,
+      total: 100,
+      percent: 96,
+    });
+    const warmup = inferenceChain.then(
+      () => createAndCacheSession(voiceId),
+      () => createAndCacheSession(voiceId)
+    );
+    inferenceChain = warmup.catch(() => {});
+    await warmup;
+
     onProgress?.({
       voiceId,
       stage: "ready",
@@ -873,6 +949,8 @@ async function getOrCreateSession(
       );
     }
     await downloadLocalNeuralVoice(voiceId, onProgress);
+  } else {
+    void warmPiperRuntimeCache();
   }
 
   return createAndCacheSession(voiceId);
@@ -889,9 +967,19 @@ export async function synthesizeWithLocalNeural(
   onProgress?: (progress: LocalNeuralDownloadProgress) => void,
   allowAutoDownload = true,
   requestedRate = 1,
-  partOfSpeech?: string
+  partOfSpeech?: string,
+  delivery: SpeechDeliveryStyle = "natural",
+  breathGroups?: readonly string[]
 ): Promise<LocalNeuralSynthesisResult> {
-  const clean = sanitizeTextForLocalNeural(text);
+  const hasExplicitThoughtGroups =
+    delivery === "articulated" &&
+    lang !== "tr-TR" &&
+    Array.isArray(breathGroups) &&
+    breathGroups.length > 1;
+  const effectiveSourceText = hasExplicitThoughtGroups
+    ? formatThoughtGroupsForSpeech(breathGroups)
+    : text;
+  const clean = sanitizeTextForLocalNeural(effectiveSourceText);
   if (!clean) {
     throw new Error("Seslendirilecek metin boş.");
   }
@@ -915,7 +1003,7 @@ export async function synthesizeWithLocalNeural(
       allowAutoDownload
     );
     const sampleRate = session.modelConfig.audio?.sample_rate || 22050;
-    const chunks = splitIntoChunks(clean);
+    const chunks = hasExplicitThoughtGroups ? [clean] : splitIntoChunks(clean);
     if (chunks.length === 0) {
       throw new Error("Seslendirilecek metin boş.");
     }
@@ -928,7 +1016,9 @@ export async function synthesizeWithLocalNeural(
         chunk,
         lang,
         requestedRate,
-        partOfSpeech
+        partOfSpeech,
+        delivery,
+        hasExplicitThoughtGroups
       );
       pcms.push(pcm);
       lastLengthScale = lengthScale;
@@ -938,7 +1028,8 @@ export async function synthesizeWithLocalNeural(
     if (pcms.length === 1) {
       merged = pcms[0];
     } else {
-      const pauseSamples = Math.round(0.14 * sampleRate);
+      const pauseSec = delivery === "articulated" ? 0.18 : 0.14;
+      const pauseSamples = Math.round(pauseSec * sampleRate);
       const totalLen =
         pcms.reduce((acc, p) => acc + p.length, 0) +
         pauseSamples * (pcms.length - 1);

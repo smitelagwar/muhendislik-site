@@ -95,7 +95,6 @@ export const LabSentenceXray = memo(function LabSentenceXray({
   );
 
   useEffect(() => {
-    setSolvedQuizIds(loadInteractiveLabsProgress().xray);
     return subscribeInteractiveLabsProgress(() => {
       setSolvedQuizIds(loadInteractiveLabsProgress().xray);
     });

@@ -5,11 +5,14 @@ import { animate, m, useMotionValue, useReducedMotion } from "motion/react";
 import { ArrowUpRight } from "lucide-react";
 import { EASE_OUT_EXPO, SPRING_BUTTON } from "@/lib/ingilizce/motion-presets";
 
+import { cn } from "@/lib/utils";
+
 interface MasteryDialProps {
   knownCount: number;
   unknownCount: number;
   totalCount: number;
   onOpenWeak?: () => void;
+  className?: string;
 }
 
 /**
@@ -22,6 +25,7 @@ export const MasteryDial = memo(function MasteryDial({
   unknownCount,
   totalCount,
   onOpenWeak,
+  className,
 }: MasteryDialProps) {
   const prefersReduced = useReducedMotion();
   const remainingCount = Math.max(0, totalCount - knownCount);
@@ -76,56 +80,58 @@ export const MasteryDial = memo(function MasteryDial({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
       aria-label="Genel öğrenme ilerlemesi"
-      className="glass-card rounded-2xl px-4 py-3.5"
+      className={cn("glass-card rounded-2xl p-4 sm:p-5", className)}
     >
-      {/* Top summary row */}
-      <div className="flex items-baseline justify-between gap-3">
-        <div className="flex items-baseline gap-1.5">
-          <span
-            ref={countSpanRef}
-            data-testid="mastery-dial-count"
-            className="font-mono text-[20px] leading-none font-semibold tracking-tight text-foreground tabular-nums"
-          >
-            {initialCountText}
-          </span>
-          <span className="font-mono text-xs text-muted-foreground tabular-nums">
-            / {totalCount.toLocaleString("tr-TR")} öğrenildi
+      <div>
+        {/* Top summary row */}
+        <div className="flex items-baseline justify-between gap-3">
+          <div className="flex items-baseline gap-1.5">
+            <span
+              ref={countSpanRef}
+              data-testid="mastery-dial-count"
+              className="font-mono text-[20px] leading-none font-semibold tracking-tight text-foreground tabular-nums"
+            >
+              {initialCountText}
+            </span>
+            <span className="font-mono text-xs text-muted-foreground tabular-nums">
+              / {totalCount.toLocaleString("tr-TR")} öğrenildi
+            </span>
+          </div>
+          <span className="font-mono text-xs font-medium text-muted-foreground tabular-nums">
+            {knownCount > 0 && exactPercent === 0
+              ? "<%0,1"
+              : `%${exactPercent.toLocaleString("tr-TR")}`}
           </span>
         </div>
-        <span className="font-mono text-xs font-medium text-muted-foreground tabular-nums">
-          {knownCount > 0 && exactPercent === 0
-            ? "<%0,1"
-            : `%${exactPercent.toLocaleString("tr-TR")}`}
-        </span>
-      </div>
 
-      {/* Crisp single-bar segmented progress track */}
-      <div
-        className="mt-2.5 flex h-[5px] w-full overflow-hidden rounded-full bg-foreground/[0.07]"
-        aria-hidden="true"
-      >
-        {knownRatio > 0 ? (
-          <m.div
-            initial={{ scaleX: prefersReduced ? 1 : 0 }}
-            animate={{ scaleX: 1 }}
-            transition={{ duration: 0.5, ease: EASE_OUT_EXPO }}
-            style={{ width: `${Math.max(2, knownRatio * 100)}%` }}
-            className="h-full origin-left bg-teal-600 dark:bg-teal-400"
-          />
-        ) : null}
-        {weakRatio > 0 ? (
-          <m.div
-            initial={{ scaleX: prefersReduced ? 1 : 0 }}
-            animate={{ scaleX: 1 }}
-            transition={{ duration: 0.5, delay: 0.05, ease: EASE_OUT_EXPO }}
-            style={{ width: `${Math.max(1.5, weakRatio * 100)}%` }}
-            className="h-full origin-left bg-rose-600/85 dark:bg-rose-400/85"
-          />
-        ) : null}
+        {/* Crisp single-bar segmented progress track */}
+        <div
+          className="mt-2.5 flex h-[5px] w-full overflow-hidden rounded-full bg-foreground/[0.07]"
+          aria-hidden="true"
+        >
+          {knownRatio > 0 ? (
+            <m.div
+              initial={{ scaleX: prefersReduced ? 1 : 0 }}
+              animate={{ scaleX: 1 }}
+              transition={{ duration: 0.5, ease: EASE_OUT_EXPO }}
+              style={{ width: `${Math.max(2, knownRatio * 100)}%` }}
+              className="h-full origin-left bg-teal-600 dark:bg-teal-400"
+            />
+          ) : null}
+          {weakRatio > 0 ? (
+            <m.div
+              initial={{ scaleX: prefersReduced ? 1 : 0 }}
+              animate={{ scaleX: 1 }}
+              transition={{ duration: 0.5, delay: 0.05, ease: EASE_OUT_EXPO }}
+              style={{ width: `${Math.max(1.5, weakRatio * 100)}%` }}
+              className="h-full origin-left bg-rose-600/85 dark:bg-rose-400/85"
+            />
+          ) : null}
+        </div>
       </div>
 
       {/* Clean unboxed 3-column typographic stats (zero nested cards) */}
-      <div className="mt-3 grid grid-cols-3 divide-x divide-border/80">
+      <div className="mt-3.5 grid grid-cols-3 divide-x divide-border/80">
         <div className="pr-2">
           <div className="font-mono text-[13.5px] font-semibold text-foreground tabular-nums">
             {knownCount.toLocaleString("tr-TR")}

@@ -1,21 +1,27 @@
 "use client";
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import {
+  ArrowLeft,
   ArrowRight,
   AudioLines,
   Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Eye,
   EyeOff,
+  Gauge,
+  Headphones,
   Loader2,
+  Moon,
+  MoreHorizontal,
   Play,
   RotateCcw,
   SlidersHorizontal,
   Square,
+  Sun,
   Volume2,
   X,
 } from "lucide-react";
@@ -23,19 +29,28 @@ import { toast } from "sonner";
 import { triggerHaptic } from "@/lib/ingilizce/haptics";
 import {
   LISTENING_LEVEL_ORDER,
+  LISTENING_PASSAGES,
   LISTENING_SKILL_LABELS,
   type ListeningPassage,
 } from "@/lib/ingilizce/listening-comprehension-data";
 import {
+  LISTENING_PLAYBACK_MODES,
+  buildVisiblePassageDotIndices,
+  computeLevelMasterySummaries,
   computeListeningStats,
   countPassagesByLevel,
   evaluateListeningChoice,
   filterListeningPassages,
+  findRecommendedListeningLevel,
+  findResumePassageIndex,
+  getListeningPlaybackMode,
+  getNextListeningPlaybackSpeed,
   loadListeningProgress,
   recordListeningAttempt,
   splitSentenceWithEvidence,
   subscribeListeningComprehensionProgress,
   type ListeningLevelFilter,
+  type ListeningPlaybackSpeed,
 } from "@/lib/ingilizce/listening-comprehension";
 import {
   isLocalNeuralSupported,
@@ -56,6 +71,7 @@ import {
   unlockAudioPlayback,
   type BrowserVoiceInfo,
 } from "@/lib/ingilizce/speech";
+import type { ResolvedTheme } from "@/lib/ingilizce/theme";
 import {
   LOCAL_NEURAL_VOICES,
   resolveVoiceForEngine,
@@ -68,20 +84,18 @@ import { cn } from "@/lib/utils";
 export interface ListeningComprehensionViewProps {
   settings: EnglishSettings;
   settingsOpen?: boolean;
+  isTabActive?: boolean;
+  resolvedTheme?: ResolvedTheme;
+  onToggleTheme?: () => void;
+  onBackToHome?: () => void;
+  onSwitchToWordQuiz?: () => void;
   onUpdateSettings: (patch: Partial<EnglishSettings>) => void;
   onOpenSettings: () => void;
 }
 
-type PlaybackSpeed = "normal" | "slow";
 type PlaybackStatus = "idle" | "loading" | "speaking";
-type ActiveDrawer = "none" | "text" | "voice";
 
 const OPTION_LETTERS = ["A", "B", "C"] as const;
-const BETWEEN_SENTENCE_PAUSE_MS = 320;
-const SPEED_RATES: Record<PlaybackSpeed, number> = {
-  normal: 1,
-  slow: 0.78,
-};
 
 function getCompactVoiceLabel(settings: EnglishSettings): string {
   const accentTag = settings.accent === "en-GB" ? "UK" : "US";
@@ -98,24 +112,31 @@ function getCompactVoiceLabel(settings: EnglishSettings): string {
     .replace(/^Google\s+/i, "")
     .replace(/\s*\(.*?\)\s*/g, " ")
     .trim();
-  return compact.length > 14 ? `${compact.slice(0, 13)}…` : compact;
+  return compact.length > 16 ? `${compact.slice(0, 15)}…` : compact;
 }
 
 export const ListeningComprehensionView = memo(
   function ListeningComprehensionView({
     settings,
     settingsOpen = false,
+    isTabActive = true,
+    resolvedTheme,
+    onToggleTheme,
+    onBackToHome,
+    onSwitchToWordQuiz,
     onUpdateSettings,
     onOpenSettings,
   }: ListeningComprehensionViewProps) {
     const prefersReduced = Boolean(useReducedMotion());
 
-    const [levelFilter, setLevelFilter] = useState<ListeningLevelFilter>("ALL");
+    const [viewMode, setViewMode] = useState<"levels" | "practice">("levels");
+    const [levelFilter, setLevelFilter] = useState<ListeningLevelFilter>("A1");
     const [progress, setProgress] = useState(() => loadListeningProgress());
     const [currentIdx, setCurrentIdx] = useState(0);
     const [selectedChoice, setSelectedChoice] = useState<0 | 1 | 2 | null>(null);
-    const [speed, setSpeed] = useState<PlaybackSpeed>("normal");
-    const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>("none");
+    const [speed, setSpeed] = useState<ListeningPlaybackSpeed>("normal");
+    const [showLiveText, setShowLiveText] = useState(false);
+    const [optionsOpen, setOptionsOpen] = useState(false);
     const [showTranslation, setShowTranslation] = useState(true);
     const [listenCount, setListenCount] = useState(0);
     const [showSummary, setShowSummary] = useState(false);
@@ -181,7 +202,27 @@ export const ListeningComprehensionView = memo(
       };
     }, []);
 
+    useEffect(() => {
+      if (!optionsOpen) return;
+      const onEsc = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setOptionsOpen(false);
+        }
+      };
+      window.addEventListener("keydown", onEsc);
+      return () => window.removeEventListener("keydown", onEsc);
+    }, [optionsOpen]);
+
     const levelCounts = useMemo(() => countPassagesByLevel(), []);
+    const levelSummaries = useMemo(
+      () => computeLevelMasterySummaries(progress),
+      [progress]
+    );
+    const recommendedLevel = useMemo(
+      () => findRecommendedListeningLevel(progress),
+      [progress]
+    );
     const filteredPassages = useMemo(
       () => filterListeningPassages(levelFilter),
       [levelFilter]
@@ -192,6 +233,16 @@ export const ListeningComprehensionView = memo(
         ? Math.min(currentIdx, filteredPassages.length - 1)
         : 0;
     const passage: ListeningPassage | null = filteredPassages[safeIdx] ?? null;
+
+    const visibleDotIndices = useMemo(
+      () =>
+        buildVisiblePassageDotIndices(
+          filteredPassages.length,
+          safeIdx,
+          filteredPassages.length <= 20 ? 20 : 12
+        ),
+      [filteredPassages.length, safeIdx]
+    );
 
     const filteredStats = useMemo(
       () => computeListeningStats(progress, filteredPassages),
@@ -210,6 +261,18 @@ export const ListeningComprehensionView = memo(
       () => getCompactVoiceLabel(settings),
       [settings]
     );
+    const currentSpeedMode = useMemo(
+      () => getListeningPlaybackMode(speed),
+      [speed]
+    );
+    const nextSpeedMode = useMemo(
+      () => getListeningPlaybackMode(getNextListeningPlaybackSpeed(speed)),
+      [speed]
+    );
+    const currentSpeedStepIdx = useMemo(
+      () => LISTENING_PLAYBACK_MODES.findIndex((m) => m.id === speed),
+      [speed]
+    );
 
     const stopPassageAudio = useCallback(() => {
       playSessionRef.current += 1;
@@ -225,10 +288,17 @@ export const ListeningComprehensionView = memo(
       }
     }, []);
 
+    // KeepAlive sekmesi arka plana geçtiğinde devam eden sesli okumayı hemen durdur
+    useEffect(() => {
+      if (!isTabActive) {
+        stopPassageAudio();
+      }
+    }, [isTabActive, stopPassageAudio]);
+
     const playPassageSequentially = useCallback(
       (
         targetPassage: ListeningPassage,
-        targetSpeed: PlaybackSpeed,
+        targetSpeed: ListeningPlaybackSpeed,
         overrideAudio?: {
           accent?: TtsAccent;
           engine?: TtsEngineId;
@@ -239,7 +309,7 @@ export const ListeningComprehensionView = memo(
         unlockAudioPlayback();
 
         const sessionId = playSessionRef.current;
-        const rate = SPEED_RATES[targetSpeed];
+        const mode = getListeningPlaybackMode(targetSpeed);
         const accent = overrideAudio?.accent ?? settings.accent;
         const engine = overrideAudio?.engine ?? settings.ttsEngine;
         const voice = overrideAudio?.voice ?? settings.ttsVoice;
@@ -261,12 +331,21 @@ export const ListeningComprehensionView = memo(
 
           const nextSentence = targetPassage.sentences[idx + 1];
           if (nextSentence) {
-            prefetchSpeech(nextSentence.en, accent);
+            prefetchSpeech(
+              nextSentence.en,
+              accent,
+              undefined,
+              mode.rate,
+              mode.delivery,
+              nextSentence.breathGroups
+            );
           }
 
           const started = speakText(sentence.en, {
             accent,
-            rate,
+            rate: mode.rate,
+            delivery: mode.delivery,
+            breathGroups: sentence.breathGroups,
             engine,
             voice,
             onLoading: () => {
@@ -287,7 +366,7 @@ export const ListeningComprehensionView = memo(
                 pauseTimerRef.current = setTimeout(() => {
                   pauseTimerRef.current = null;
                   speakAt(idx + 1);
-                }, BETWEEN_SENTENCE_PAUSE_MS);
+                }, mode.betweenSentencePauseMs);
               } else {
                 setPlaybackStatus("idle");
                 setActiveSentenceIdx(null);
@@ -354,7 +433,7 @@ export const ListeningComprehensionView = memo(
           engine?: TtsEngineId;
           voice?: string;
         },
-        overrideSpeed?: PlaybackSpeed
+        overrideSpeed?: ListeningPlaybackSpeed
       ) => {
         if (!passage) return;
         const sentence = passage.sentences[idx];
@@ -381,11 +460,13 @@ export const ListeningComprehensionView = memo(
         const accent = overrideAudio?.accent ?? settings.accent;
         const engine = overrideAudio?.engine ?? settings.ttsEngine;
         const voice = overrideAudio?.voice ?? settings.ttsVoice;
-        const targetSpeed = overrideSpeed ?? speed;
+        const mode = getListeningPlaybackMode(overrideSpeed ?? speed);
 
         const started = speakText(sentence.en, {
           accent,
-          rate: SPEED_RATES[targetSpeed],
+          rate: mode.rate,
+          delivery: mode.delivery,
+          breathGroups: sentence.breathGroups,
           engine,
           voice,
           onLoading: () => {
@@ -445,6 +526,26 @@ export const ListeningComprehensionView = memo(
       ]
     );
 
+    const handleCycleSpeed = useCallback(() => {
+      if (!passage) return;
+      triggerHaptic("tap", settings.haptics);
+      const nextSpeed = getNextListeningPlaybackSpeed(speed);
+      setSpeed(nextSpeed);
+      if (playbackStatus !== "idle" && singleSentenceIdx === null) {
+        playPassageSequentially(passage, nextSpeed);
+      } else if (singleSentenceIdx !== null && playbackStatus !== "idle") {
+        handlePlaySingleSentence(singleSentenceIdx, undefined, nextSpeed);
+      }
+    }, [
+      handlePlaySingleSentence,
+      passage,
+      playPassageSequentially,
+      playbackStatus,
+      settings.haptics,
+      singleSentenceIdx,
+      speed,
+    ]);
+
     const handleSelectEngine = useCallback(
       (nextEngine: TtsEngineId) => {
         if (nextEngine === settings.ttsEngine) return;
@@ -461,7 +562,6 @@ export const ListeningComprehensionView = memo(
         triggerHaptic("tap", settings.haptics);
         stopPassageAudio();
         const patch: Partial<EnglishSettings> = { accent: nextAccent };
-        // Seçili nöral ses başka bir aksana aitse Otomatik'e döndür
         if (settings.ttsEngine === "local-neural") {
           const currentVoice = LOCAL_NEURAL_VOICES.find(
             (v) => v.id === settings.ttsVoice
@@ -521,7 +621,7 @@ export const ListeningComprehensionView = memo(
         stopPassageAudio();
         setShowSummary(false);
         setSelectedChoice(null);
-        setActiveDrawer("none");
+        setShowLiveText(false);
         setListenCount(0);
         setCurrentIdx(
           Math.max(
@@ -533,19 +633,41 @@ export const ListeningComprehensionView = memo(
       [filteredPassages.length, stopPassageAudio]
     );
 
-    const handleChangeLevel = useCallback(
-      (nextLevel: ListeningLevelFilter) => {
-        if (nextLevel === levelFilter) return;
+    const handleOpenLevel = useCallback(
+      (nextLevel: ListeningLevelFilter, closeSheet = false) => {
         triggerHaptic("tap", settings.haptics);
         stopPassageAudio();
+        const nextList = filterListeningPassages(nextLevel);
+        const resumeIdx = findResumePassageIndex(nextList, progress);
         setLevelFilter(nextLevel);
+        setViewMode("practice");
         setShowSummary(false);
         setSelectedChoice(null);
-        setActiveDrawer("none");
+        setShowLiveText(false);
         setListenCount(0);
-        setCurrentIdx(0);
+        setCurrentIdx(resumeIdx);
+        if (closeSheet) {
+          setOptionsOpen(false);
+        }
       },
-      [levelFilter, settings.haptics, stopPassageAudio]
+      [progress, settings.haptics, stopPassageAudio]
+    );
+
+    const handleReturnToLevels = useCallback(() => {
+      triggerHaptic("tap", settings.haptics);
+      stopPassageAudio();
+      setShowSummary(false);
+      setSelectedChoice(null);
+      setShowLiveText(false);
+      setListenCount(0);
+      setViewMode("levels");
+    }, [settings.haptics, stopPassageAudio]);
+
+    const handleChangeLevel = useCallback(
+      (nextLevel: ListeningLevelFilter) => {
+        handleOpenLevel(nextLevel, true);
+      },
+      [handleOpenLevel]
     );
 
     const handleSelectOption = useCallback(
@@ -553,7 +675,7 @@ export const ListeningComprehensionView = memo(
         if (!passage || selectedChoice !== null) return;
         const evalResult = evaluateListeningChoice(passage, choiceIndex);
         setSelectedChoice(choiceIndex);
-        setActiveDrawer((prev) => (prev === "text" ? "none" : prev));
+        setShowLiveText(false);
         triggerHaptic(
           evalResult.isCorrect ? "success" : "error",
           settings.haptics
@@ -593,7 +715,7 @@ export const ListeningComprehensionView = memo(
     const handleRetryCurrent = useCallback(() => {
       triggerHaptic("tap", settings.haptics);
       setSelectedChoice(null);
-      setActiveDrawer("none");
+      setShowLiveText(false);
       if (passage) {
         playPassageSequentially(passage, speed);
       }
@@ -601,7 +723,16 @@ export const ListeningComprehensionView = memo(
 
     // Masaüstü klavye kısayolları: Space/R tümünü dinle, 1-3 şık seç, Enter/Sağ Ok sonraki
     useEffect(() => {
-      if (settingsOpen || showSummary || !passage) return;
+      if (
+        !isTabActive ||
+        viewMode !== "practice" ||
+        settingsOpen ||
+        optionsOpen ||
+        showSummary ||
+        !passage
+      ) {
+        return;
+      }
       const onKeyDown = (e: KeyboardEvent) => {
         const target = e.target as HTMLElement | null;
         if (
@@ -653,10 +784,13 @@ export const ListeningComprehensionView = memo(
       handleNext,
       handleSelectOption,
       handleToggleMainAudio,
+      isTabActive,
+      optionsOpen,
       passage,
       selectedChoice,
       settingsOpen,
       showSummary,
+      viewMode,
     ]);
 
     const isAnswered = selectedChoice !== null;
@@ -666,8 +800,7 @@ export const ListeningComprehensionView = memo(
     }, [passage, selectedChoice]);
 
     const isMainPlaying = playbackStatus !== "idle" && singleSentenceIdx === null;
-    const isTextDrawerOpen = activeDrawer === "text" && !isAnswered;
-    const isVoiceDrawerOpen = activeDrawer === "voice";
+    const isTextDrawerOpen = showLiveText && !isAnswered;
     const progressRatio =
       filteredPassages.length > 0
         ? filteredStats.masteredCount / filteredPassages.length
@@ -679,92 +812,704 @@ export const ListeningComprehensionView = memo(
 
     const playbackCaption =
       singleSentenceIdx !== null && playbackStatus !== "idle"
-        ? `${singleSentenceIdx + 1}. cümle tek başına okunuyor`
+        ? speed === "articulated"
+          ? `${singleSentenceIdx + 1}. cümle · tane tane`
+          : `${singleSentenceIdx + 1}. cümle okunuyor…`
         : isMainPlaying && activeSentenceIdx !== null
-          ? `Cümle ${activeSentenceIdx + 1} / ${passage.sentences.length} okunuyor…`
+          ? speed === "articulated"
+            ? `Cümle ${activeSentenceIdx + 1}/${passage.sentences.length} · tane tane`
+            : `Cümle ${activeSentenceIdx + 1}/${passage.sentences.length} okunuyor…`
           : listenCount > 0
-            ? "Tümünü tekrar dinle veya aşağıdan tek cümle seç"
-            : `Hoparlöre dokun — ${passage.sentences.length} cümleyi art arda ya da tek tek dinle`;
+            ? "Tekrar dinle veya cümle seç"
+            : "Tümünü dinle veya cümle seç";
+
+    const optionsSheet =
+      optionsOpen && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              data-testid="lc-options-backdrop"
+              onClick={() => setOptionsOpen(false)}
+              className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 sm:items-center sm:p-4"
+            >
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Dinle ve Anla seçenekleri"
+                data-testid="lc-options-sheet"
+                onClick={(e) => e.stopPropagation()}
+                className="pb-safe flex max-h-[86vh] w-full flex-col overflow-hidden rounded-t-3xl border-t border-border bg-card text-foreground shadow-2xl sm:max-w-[460px] sm:rounded-2xl sm:border"
+              >
+                {/* Mobil tutma çizgisi */}
+                <div className="flex justify-center pt-2.5 pb-1 sm:hidden">
+                  <span
+                    aria-hidden="true"
+                    className="h-1 w-10 rounded-full bg-foreground/20"
+                  />
+                </div>
+
+                {/* Başlık */}
+                <div className="flex items-center justify-between gap-2 border-b border-border/70 px-4 py-3 sm:px-5">
+                  <div>
+                    <h2 className="text-[15.5px] font-semibold tracking-[-0.01em] text-foreground">
+                      Seçenekler
+                    </h2>
+                    <p
+                      data-testid="lc-global-stats"
+                      className="mt-0.5 font-mono text-[11.5px] text-muted-foreground tabular-nums"
+                    >
+                      {viewMode === "levels"
+                        ? `${globalStats.masteredCount}/${globalStats.totalPassages}`
+                        : `${filteredStats.masteredCount}/${filteredStats.totalPassages}`}{" "}
+                      kavrandı
+                      {globalStats.accuracyPct !== null
+                        ? ` · İlk deneme %${globalStats.accuracyPct}`
+                        : ""}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="lc-options-close-btn"
+                    onClick={() => setOptionsOpen(false)}
+                    aria-label="Seçenekleri kapat"
+                    className="inline-flex h-10 w-10 min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <X className="h-5 w-5" aria-hidden="true" />
+                  </button>
+                </div>
+
+                {/* İçerik */}
+                <div className="app-scroll flex-1 space-y-5 overflow-y-auto px-4 py-4 sm:px-5">
+                  {/* 1. Seviye Filtresi + İlerleme */}
+                  <section className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[12px] font-semibold text-muted-foreground">
+                        Seviye seç
+                      </span>
+                      <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {viewMode === "levels"
+                          ? `A1–C2 · ${LISTENING_PASSAGES.length} parça`
+                          : `${levelFilter === "ALL" ? "Tümü" : levelFilter} · ${filteredPassages.length} parça`}
+                      </span>
+                    </div>
+
+                    <div
+                      role="group"
+                      aria-label="CEFR seviye filtresi"
+                      className="space-y-1.5"
+                    >
+                      <button
+                        type="button"
+                        data-testid="lc-filter-ALL"
+                        aria-pressed={viewMode === "practice" && levelFilter === "ALL"}
+                        onClick={() => handleChangeLevel("ALL")}
+                        className={cn(
+                          "flex min-h-[40px] w-full items-center justify-between rounded-xl border px-3 text-[12.5px] font-medium transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-ring",
+                          viewMode === "practice" && levelFilter === "ALL"
+                            ? "border-teal-600/55 bg-teal-600/[0.10] font-semibold text-foreground dark:border-teal-400/55"
+                            : "border-border/75 bg-background/60 text-muted-foreground hover:border-foreground/25 hover:text-foreground"
+                        )}
+                      >
+                        <span>Tüm seviyeler (A1–C2)</span>
+                        <span className="font-mono text-[11px] tabular-nums opacity-80">
+                          {levelCounts.ALL} parça
+                        </span>
+                      </button>
+
+                      <div className="glass-track isolate grid grid-cols-3 gap-1 rounded-xl p-1 sm:grid-cols-6">
+                        {LISTENING_LEVEL_ORDER.map((lvl) => {
+                          const active =
+                            viewMode === "practice" && levelFilter === lvl;
+                          const count = levelCounts[lvl];
+                          return (
+                            <button
+                              key={lvl}
+                              type="button"
+                              data-testid={`lc-filter-${lvl}`}
+                              aria-pressed={active}
+                              onClick={() => handleChangeLevel(lvl)}
+                              className={cn(
+                                "relative inline-flex min-h-[40px] flex-col items-center justify-center rounded-lg px-1.5 text-[12px] font-medium whitespace-nowrap transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-ring",
+                                active
+                                  ? "font-semibold text-foreground"
+                                  : "text-muted-foreground hover:text-foreground"
+                              )}
+                            >
+                              {active ? (
+                                <span
+                                  aria-hidden="true"
+                                  className="pointer-events-none absolute inset-0 z-0 rounded-lg bg-background shadow-xs ring-1 ring-border"
+                                />
+                              ) : null}
+                              <span className="relative z-10 leading-tight">
+                                {lvl}
+                              </span>
+                              <span className="relative z-10 font-mono text-[10px] opacity-70 tabular-nums">
+                                {count}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="h-[3px] w-full overflow-hidden rounded-full bg-foreground/[0.08]">
+                      <div
+                        style={{
+                          transform: `scaleX(${
+                            viewMode === "levels"
+                              ? LISTENING_PASSAGES.length > 0
+                                ? globalStats.masteredCount /
+                                  LISTENING_PASSAGES.length
+                                : 0
+                              : progressRatio
+                          })`,
+                        }}
+                        className="h-full w-full origin-left rounded-full bg-teal-600 transition-transform duration-300 dark:bg-teal-400"
+                      />
+                    </div>
+                  </section>
+
+                  {/* 2. Ses ve Aksan */}
+                  <section className="space-y-3 border-t border-border/60 pt-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[12.5px] font-semibold text-foreground">
+                          Konuşan ses · {compactVoiceLabel}
+                        </div>
+                        <div className="text-[11.5px] text-muted-foreground">
+                          Farklı motor, aksan veya konuşmacı seçebilirsin.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="lc-voice-test-btn"
+                        onClick={() => handlePlaySingleSentence(0)}
+                        className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border border-teal-600/40 bg-teal-600/[0.09] px-3 text-[12px] font-medium text-teal-800 transition-colors hover:bg-teal-600/[0.15] dark:border-teal-400/40 dark:text-teal-200"
+                      >
+                        <Play
+                          className="h-3 w-3 fill-current"
+                          aria-hidden="true"
+                        />
+                        <span>Dene</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <div className="space-y-1">
+                        <span className="text-[11px] font-medium text-muted-foreground">
+                          Ses motoru
+                        </span>
+                        <div
+                          role="group"
+                          aria-label="Ses motoru"
+                          className="glass-track isolate grid grid-cols-2 gap-1 rounded-xl p-1"
+                        >
+                          {(
+                            [
+                              {
+                                id: "local-neural" as const,
+                                label: "Nöral AI",
+                                disabled: !localNeuralSupported,
+                              },
+                              {
+                                id: "browser" as const,
+                                label: "Cihaz Sesi",
+                                disabled: false,
+                              },
+                            ] as const
+                          ).map((eng) => {
+                            const active = settings.ttsEngine === eng.id;
+                            return (
+                              <button
+                                key={eng.id}
+                                type="button"
+                                data-testid={`lc-engine-${eng.id}`}
+                                disabled={eng.disabled}
+                                aria-pressed={active}
+                                onClick={() => handleSelectEngine(eng.id)}
+                                className={cn(
+                                  "relative min-h-[38px] rounded-lg px-2 text-[12px] font-medium whitespace-nowrap transition-colors disabled:opacity-40",
+                                  active
+                                    ? "bg-background font-semibold text-foreground shadow-xs ring-1 ring-border"
+                                    : "text-muted-foreground hover:text-foreground"
+                                )}
+                              >
+                                {eng.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <span className="text-[11px] font-medium text-muted-foreground">
+                          Aksan
+                        </span>
+                        <div
+                          role="group"
+                          aria-label="İngilizce aksanı"
+                          className="glass-track isolate grid grid-cols-2 gap-1 rounded-xl p-1"
+                        >
+                          {(
+                            [
+                              { id: "en-US" as const, label: "Amerikan (US)" },
+                              { id: "en-GB" as const, label: "İngiliz (UK)" },
+                            ] as const
+                          ).map((acc) => {
+                            const active = settings.accent === acc.id;
+                            return (
+                              <button
+                                key={acc.id}
+                                type="button"
+                                data-testid={`lc-accent-${acc.id}`}
+                                aria-pressed={active}
+                                onClick={() => handleSelectAccent(acc.id)}
+                                className={cn(
+                                  "relative min-h-[38px] rounded-lg px-2 text-[12px] font-medium whitespace-nowrap transition-colors",
+                                  active
+                                    ? "bg-background font-semibold text-foreground shadow-xs ring-1 ring-border"
+                                    : "text-muted-foreground hover:text-foreground"
+                                )}
+                              >
+                                {acc.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        {settings.ttsEngine === "local-neural"
+                          ? "Nöral konuşmacılar"
+                          : "Cihaz sesleri"}
+                      </span>
+
+                      {settings.ttsEngine === "local-neural" ? (
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {LOCAL_NEURAL_VOICES.map((voice) => {
+                            const resolved = resolveVoiceForEngine(
+                              "local-neural",
+                              settings.ttsVoice
+                            );
+                            const active = resolved === voice.id;
+                            const isStored =
+                              voice.id === "auto" ||
+                              storedNeuralSet.has(voice.id);
+                            return (
+                              <button
+                                key={voice.id}
+                                type="button"
+                                data-testid={`lc-voice-opt-${voice.id}`}
+                                aria-pressed={active}
+                                onClick={() => handleSelectNeuralVoice(voice.id)}
+                                className={cn(
+                                  "flex min-h-[48px] flex-col items-start justify-center rounded-xl border px-3 py-2 text-left transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-ring",
+                                  active
+                                    ? "border-teal-600/55 bg-teal-600/[0.10] text-foreground dark:border-teal-400/55"
+                                    : "border-border/70 bg-background/60 text-foreground/90 hover:border-foreground/25 hover:bg-background"
+                                )}
+                              >
+                                <div className="flex w-full items-center justify-between gap-1">
+                                  <span className="truncate text-[12.5px] font-semibold">
+                                    {voice.label}
+                                  </span>
+                                  {active ? (
+                                    <Check
+                                      className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-300"
+                                      aria-hidden="true"
+                                    />
+                                  ) : null}
+                                </div>
+                                <span className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                                  {voice.id === "auto"
+                                    ? "Aksana göre en uygun"
+                                    : isStored
+                                      ? `${voice.tone} · Hazır`
+                                      : voice.tone}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="max-h-[168px] space-y-1 overflow-y-auto pr-0.5">
+                          <button
+                            type="button"
+                            data-testid="lc-voice-opt-auto"
+                            aria-pressed={
+                              !settings.ttsVoice || settings.ttsVoice === "auto"
+                            }
+                            onClick={() => handleSelectBrowserVoice("auto")}
+                            className={cn(
+                              "flex min-h-[42px] w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-[12.5px] transition-colors",
+                              !settings.ttsVoice || settings.ttsVoice === "auto"
+                                ? "border-teal-600/55 bg-teal-600/[0.10] font-semibold text-foreground dark:border-teal-400/55"
+                                : "border-border/70 bg-background/60 text-foreground/90 hover:border-foreground/25"
+                            )}
+                          >
+                            <span>Otomatik (En doğal cihaz sesi)</span>
+                            {!settings.ttsVoice ||
+                            settings.ttsVoice === "auto" ? (
+                              <Check
+                                className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-300"
+                                aria-hidden="true"
+                              />
+                            ) : null}
+                          </button>
+
+                          {browserVoices.length > 0 ? (
+                            browserVoices.slice(0, 12).map((bv) => {
+                              const active = settings.ttsVoice === bv.name;
+                              return (
+                                <button
+                                  key={bv.name}
+                                  type="button"
+                                  aria-pressed={active}
+                                  onClick={() =>
+                                    handleSelectBrowserVoice(bv.name)
+                                  }
+                                  className={cn(
+                                    "flex min-h-[42px] w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-[12.5px] transition-colors",
+                                    active
+                                      ? "border-teal-600/55 bg-teal-600/[0.10] font-semibold text-foreground dark:border-teal-400/55"
+                                      : "border-border/70 bg-background/60 text-foreground/90 hover:border-foreground/25"
+                                  )}
+                                >
+                                  <span className="min-w-0 truncate">
+                                    {bv.name}
+                                  </span>
+                                  <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+                                    <span>{bv.lang}</span>
+                                    {bv.isNatural ? (
+                                      <span className="text-teal-700 dark:text-teal-300">
+                                        · Doğal
+                                      </span>
+                                    ) : null}
+                                    {active ? (
+                                      <Check
+                                        className="h-3.5 w-3.5 text-teal-600 dark:text-teal-300"
+                                        aria-hidden="true"
+                                      />
+                                    ) : null}
+                                  </span>
+                                </button>
+                              );
+                            })
+                          ) : (
+                            <p className="px-1 pt-1 text-[11.5px] text-muted-foreground">
+                              Bu tarayıcı ek sistem sesi listelemiyor; varsayılan İngilizce ses kullanılıyor.
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      data-testid="lc-open-full-voice-settings"
+                      onClick={() => {
+                        stopPassageAudio();
+                        setOptionsOpen(false);
+                        onOpenSettings();
+                      }}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 text-[12.5px] font-medium text-teal-700 transition-colors hover:text-teal-600 dark:text-teal-300 dark:hover:text-teal-200"
+                    >
+                      <SlidersHorizontal
+                        className="h-3.5 w-3.5"
+                        aria-hidden="true"
+                      />
+                      <span>Tüm ses paketlerini yönet</span>
+                    </button>
+                  </section>
+
+                  {/* 3. Mod ve Görünüm */}
+                  <section className="space-y-2 border-t border-border/60 pt-4">
+                    <span className="text-[12px] font-semibold text-muted-foreground">
+                      Diğer
+                    </span>
+                    <div className="space-y-1.5">
+                      {onSwitchToWordQuiz ? (
+                        <button
+                          type="button"
+                          data-testid="lc-switch-word-quiz-btn"
+                          onClick={() => {
+                            stopPassageAudio();
+                            setOptionsOpen(false);
+                            onSwitchToWordQuiz();
+                          }}
+                          className="flex min-h-[46px] w-full items-center justify-between gap-3 rounded-xl border border-border/75 bg-background/60 px-3.5 text-left text-[13.5px] font-medium text-foreground transition-colors hover:border-foreground/25 hover:bg-background"
+                        >
+                          <span className="inline-flex items-center gap-2.5">
+                            <Headphones
+                              className="h-4 w-4 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                            <span>Kelime Tanıma moduna geç</span>
+                          </span>
+                          <ChevronRight
+                            className="h-4 w-4 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      ) : null}
+
+                      {onToggleTheme ? (
+                        <button
+                          type="button"
+                          data-testid="lc-options-theme-btn"
+                          onClick={() => {
+                            triggerHaptic("tap", settings.haptics);
+                            onToggleTheme();
+                          }}
+                          className="flex min-h-[46px] w-full items-center justify-between gap-3 rounded-xl border border-border/75 bg-background/60 px-3.5 text-left text-[13.5px] font-medium text-foreground transition-colors hover:border-foreground/25 hover:bg-background"
+                        >
+                          <span className="inline-flex items-center gap-2.5">
+                            {resolvedTheme === "dark" ? (
+                              <Sun
+                                className="h-4 w-4 text-muted-foreground"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Moon
+                                className="h-4 w-4 text-muted-foreground"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span>
+                              {resolvedTheme === "dark"
+                                ? "Açık temaya geç"
+                                : "Koyu temaya geç"}
+                            </span>
+                          </span>
+                        </button>
+                      ) : null}
+                    </div>
+                  </section>
+                </div>
+              </div>
+            </div>,
+            document.body
+          )
+        : null;
 
     return (
       <div
         data-testid="listening-comprehension-view"
-        className="mx-auto w-full max-w-[780px] space-y-4 sm:space-y-5"
+        className="mx-auto w-full max-w-[740px] space-y-3 sm:space-y-4"
       >
-        {/* Üst Kontrol Şeridi: Seviye Filtresi + İlerleme Özeti */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div
-            role="group"
-            aria-label="CEFR seviye filtresi"
-            className="glass-track isolate inline-flex w-full items-center gap-1 overflow-x-auto rounded-xl p-1 sm:w-auto"
-          >
-            {(["ALL", ...LISTENING_LEVEL_ORDER] as const).map((lvl) => {
-              const active = levelFilter === lvl;
-              const count = levelCounts[lvl];
-              return (
-                <button
-                  key={lvl}
-                  type="button"
-                  data-testid={`lc-filter-${lvl}`}
-                  aria-pressed={active}
-                  onClick={() => handleChangeLevel(lvl)}
-                  className={cn(
-                    "relative inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-[12.5px] font-medium whitespace-nowrap transition-colors sm:flex-initial touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                    active
-                      ? "font-semibold text-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  {active ? (
-                    <m.span
-                      layoutId="lc-level-filter-pill"
-                      transition={SPRING_TAB}
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 z-0 rounded-lg bg-card shadow-xs ring-1 ring-border"
-                    />
-                  ) : null}
-                  <span className="relative z-10 inline-flex items-center gap-1">
-                    <span>{lvl === "ALL" ? "Tümü" : lvl}</span>
-                    <span className="font-mono text-[11px] opacity-70 tabular-nums">
-                      {count}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div
-            data-testid="lc-global-stats"
-            className="flex items-center gap-2 px-1 font-mono text-[12px] text-muted-foreground tabular-nums sm:justify-end"
-          >
-            <span>
-              <strong className="font-semibold text-foreground">
-                {filteredStats.masteredCount}/{filteredStats.totalPassages}
-              </strong>{" "}
-              kavrandı
-            </span>
-            {globalStats.accuracyPct !== null ? (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>İlk deneme %{globalStats.accuracyPct}</span>
-              </>
+        {/* Sade Odaklı Üst Şerit: ← Geri · Başlık · ⋯ Seçenekler */}
+        <div className="flex min-h-[44px] items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5">
+            {viewMode === "practice" ? (
+              <m.button
+                type="button"
+                whileTap={{ scale: 0.92 }}
+                transition={SPRING_BUTTON}
+                data-testid="lc-back-to-levels-btn"
+                onClick={handleReturnToLevels}
+                aria-label="Seviyelere dön"
+                className="inline-flex h-10 w-10 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+              </m.button>
+            ) : onBackToHome ? (
+              <m.button
+                type="button"
+                whileTap={{ scale: 0.92 }}
+                transition={SPRING_BUTTON}
+                data-testid="lc-back-btn"
+                onClick={() => {
+                  triggerHaptic("tap", settings.haptics);
+                  stopPassageAudio();
+                  onBackToHome();
+                }}
+                aria-label="Anasayfaya dön"
+                className="inline-flex h-10 w-10 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring lg:hidden"
+              >
+                <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+              </m.button>
             ) : null}
-          </div>
-        </div>
 
-        {/* İnce 2px Kavrama İlerleme Çizgisi */}
-        <div className="h-[2px] w-full overflow-hidden rounded-full bg-foreground/[0.08]">
-          <m.div
-            initial={false}
-            animate={{ scaleX: progressRatio }}
-            transition={{ duration: 0.35, ease: EASE_OUT_EXPO }}
-            className="h-full w-full origin-left bg-teal-600 dark:bg-teal-400"
-          />
+            <div className="flex min-w-0 items-baseline gap-2">
+              <h2 className="truncate text-[16px] font-semibold tracking-[-0.015em] text-foreground sm:text-[17px]">
+                Dinle ve Anla
+              </h2>
+              {viewMode === "practice" ? (
+                <span className="shrink-0 font-mono text-[12px] font-semibold text-teal-700 dark:text-teal-300">
+                  · {levelFilter === "ALL" ? "Tümü" : levelFilter}
+                </span>
+              ) : (
+                <span className="shrink-0 font-mono text-[12px] text-muted-foreground tabular-nums">
+                  · A1–C2
+                </span>
+              )}
+            </div>
+          </div>
+
+          <m.button
+            type="button"
+            whileTap={{ scale: 0.92 }}
+            transition={SPRING_BUTTON}
+            data-testid="lc-options-btn"
+            aria-label="Seçenekler ve filtreler"
+            aria-expanded={optionsOpen}
+            aria-haspopup="dialog"
+            onClick={() => {
+              triggerHaptic("tap", settings.haptics);
+              setOptionsOpen(true);
+            }}
+            className="glass-control relative inline-flex h-10 w-10 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-foreground/80 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+            {viewMode === "practice" && levelFilter !== "ALL" ? (
+              <span
+                aria-hidden="true"
+                className="absolute top-2 right-2 h-2 w-2 rounded-full bg-teal-500"
+              />
+            ) : null}
+          </m.button>
         </div>
 
         <AnimatePresence mode="wait" initial={false}>
-          {showSummary ? (
+          {viewMode === "levels" ? (
+            <m.section
+              key="lc-level-hub"
+              data-testid="lc-level-hub"
+              aria-label="Dinle ve Anla seviye kategorileri"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
+              className="space-y-3 sm:space-y-4"
+            >
+              {/* Sessiz Özet Satırı */}
+              <div className="flex items-baseline justify-between gap-2 px-1">
+                <p className="text-[13px] font-medium text-muted-foreground">
+                  Seviyene göre seç ve dinlemeye başla
+                </p>
+                <span
+                  data-testid="lc-hub-total-meta"
+                  className="shrink-0 font-mono text-[11.5px] text-muted-foreground tabular-nums"
+                >
+                  {globalStats.masteredCount > 0
+                    ? `${globalStats.masteredCount}/${LISTENING_PASSAGES.length} kavrandı`
+                    : `${LISTENING_PASSAGES.length} parça`}
+                </span>
+              </div>
+
+              {/* A1–C2 Mimari Seviye Izgarası */}
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
+                {levelSummaries.map((item) => {
+                  const ratio = item.total > 0 ? item.mastered / item.total : 0;
+                  const isRecommended =
+                    recommendedLevel.level === item.level &&
+                    (recommendedLevel.isResume || item.level === "A1");
+                  const isCompleted =
+                    item.total > 0 && item.mastered >= item.total;
+
+                  return (
+                    <m.button
+                      key={item.level}
+                      type="button"
+                      whileTap={{ scale: 0.98 }}
+                      transition={SPRING_BUTTON}
+                      data-testid={`lc-level-card-${item.level}`}
+                      onClick={() => handleOpenLevel(item.level)}
+                      className="glass-card group flex min-h-[118px] flex-col justify-between rounded-2xl p-3.5 text-left transition-[border-color,background-color] duration-150 hover:border-foreground/22 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch-manipulation sm:min-h-[126px] sm:p-4"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "flex h-8 min-w-[36px] items-center justify-center rounded-xl px-2 font-mono text-[12px] font-semibold tracking-tight transition-colors duration-150",
+                            isCompleted
+                              ? "bg-teal-600 text-white dark:bg-teal-400 dark:text-slate-950"
+                              : isRecommended
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-secondary text-foreground/90 group-hover:bg-foreground/10 group-hover:text-foreground"
+                          )}
+                        >
+                          {item.level}
+                        </span>
+
+                        <span className="flex shrink-0 items-center gap-1 font-mono text-[11.5px] text-muted-foreground tabular-nums">
+                          <span
+                            className={
+                              item.mastered > 0
+                                ? "font-semibold text-teal-700 dark:text-teal-300"
+                                : undefined
+                            }
+                          >
+                            {item.mastered}
+                          </span>
+                          <span className="opacity-45">/</span>
+                          <span>{item.total}</span>
+                          <ChevronRight
+                            className="ml-0.5 h-3.5 w-3.5 text-muted-foreground/45 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
+                            aria-hidden="true"
+                          />
+                        </span>
+                      </div>
+
+                      <div className="mt-3 space-y-1">
+                        <div className="truncate text-[14.5px] font-semibold tracking-[-0.015em] text-foreground sm:text-[15px]">
+                          {item.titleTr}
+                        </div>
+                        <p className="line-clamp-2 text-[11.5px] leading-snug text-muted-foreground sm:text-[12px]">
+                          {item.subtitleTr}
+                        </p>
+                      </div>
+
+                      <div
+                        aria-hidden="true"
+                        className="mt-3 h-[3px] w-full overflow-hidden rounded-full bg-foreground/[0.08]"
+                      >
+                        <div
+                          style={{
+                            transform: `scaleX(${ratio})`,
+                          }}
+                          className="h-full w-full origin-left rounded-full bg-teal-600 transition-transform duration-300 dark:bg-teal-400"
+                        />
+                      </div>
+                    </m.button>
+                  );
+                })}
+              </div>
+
+              {/* Sessiz Alt Geçiş: Tüm 120 Parça */}
+              <m.button
+                type="button"
+                whileTap={{ scale: 0.99 }}
+                transition={SPRING_BUTTON}
+                data-testid="lc-open-all-btn"
+                onClick={() => handleOpenLevel("ALL")}
+                className="glass-card group flex min-h-[52px] w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left transition-colors hover:border-foreground/22 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch-manipulation"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    aria-hidden="true"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-secondary text-foreground/85 transition-colors group-hover:bg-foreground/10"
+                  >
+                    <Headphones className="h-4 w-4" strokeWidth={1.9} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="truncate text-[13.5px] font-semibold text-foreground">
+                      Tüm seviyeler · Sıralı akış
+                    </div>
+                    <div className="truncate text-[11.5px] text-muted-foreground">
+                      A1&apos;den C2&apos;ye {LISTENING_PASSAGES.length} gerçek hayat parçası
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight
+                  className="h-4 w-4 shrink-0 text-muted-foreground/55 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
+                  aria-hidden="true"
+                />
+              </m.button>
+            </m.section>
+          ) : showSummary ? (
             <m.section
               key="lc-summary"
               data-testid="lc-summary-card"
@@ -772,13 +1517,16 @@ export const ListeningComprehensionView = memo(
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}
               transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
-              className="glass-card rounded-[28px] p-6 text-center sm:p-8"
+              className="glass-card rounded-[24px] p-6 text-center sm:p-8"
             >
               <div className="mx-auto mb-3 inline-flex h-12 w-12 items-center justify-center rounded-full border border-teal-500/35 bg-teal-500/12 text-teal-700 dark:text-teal-300">
                 <Check className="h-6 w-6" aria-hidden="true" />
               </div>
               <p className="font-mono text-xs text-muted-foreground">
-                {levelFilter === "ALL" ? "20 Parça" : `${levelFilter} Seviyesi`} · Dinle ve Anla
+                {levelFilter === "ALL"
+                  ? `${LISTENING_PASSAGES.length} Parça`
+                  : `${levelFilter} Seviyesi`}{" "}
+                · Dinle ve Anla
               </p>
               <h2 className="mt-1.5 text-2xl font-semibold tracking-tight text-foreground">
                 Setin sonuna geldin
@@ -806,15 +1554,14 @@ export const ListeningComprehensionView = memo(
                   <RotateCcw className="h-4 w-4" aria-hidden="true" />
                   <span>Baştan dinle</span>
                 </m.button>
-                {levelFilter !== "ALL" ? (
-                  <button
-                    type="button"
-                    onClick={() => handleChangeLevel("ALL")}
-                    className="glass-control inline-flex min-h-[46px] items-center justify-center rounded-xl px-5 text-sm font-medium text-foreground"
-                  >
-                    Tüm 20 parçayı gör
-                  </button>
-                ) : null}
+                <button
+                  type="button"
+                  data-testid="lc-summary-levels-btn"
+                  onClick={handleReturnToLevels}
+                  className="glass-control inline-flex min-h-[46px] items-center justify-center rounded-xl px-5 text-sm font-medium text-foreground"
+                >
+                  Seviyelere dön
+                </button>
               </div>
             </m.section>
           ) : (
@@ -824,15 +1571,15 @@ export const ListeningComprehensionView = memo(
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.14, ease: EASE_OUT_EXPO }}
-              className="space-y-4"
+              className="space-y-3 sm:space-y-4"
             >
-              {/* 1. Odak Noktası: Merkezi Dinleme Sahnesi */}
+              {/* 1. Kompakt Dinleme Kartı — İlk Ekranda Hem Ses Hem Sorular Görünsün */}
               <section
                 aria-label="Dinleme sahnesi"
-                className="glass-card rounded-[28px] p-4 sm:p-6"
+                className="glass-card rounded-[24px] p-3.5 sm:p-5"
               >
-                {/* Üst Bilgi Satırı (Kutusuz Temiz Tipografi) */}
-                <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-3">
+                {/* Üst Bilgi Satırı */}
+                <div className="flex items-center justify-between gap-2 border-b border-border/55 pb-2.5">
                   <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted-foreground">
                     <span className="shrink-0 font-mono font-semibold text-teal-700 dark:text-teal-300">
                       {passage.level}
@@ -867,7 +1614,7 @@ export const ListeningComprehensionView = memo(
                     </button>
                     <span
                       data-testid="lc-counter"
-                      className="min-w-[50px] text-center font-mono text-[12px] text-muted-foreground tabular-nums"
+                      className="min-w-[46px] text-center font-mono text-[12px] text-muted-foreground tabular-nums"
                     >
                       {safeIdx + 1} / {filteredPassages.length}
                     </span>
@@ -884,9 +1631,9 @@ export const ListeningComprehensionView = memo(
                   </div>
                 </div>
 
-                {/* Merkezi Hoparlör Düğmesi + Etkileşimli Cümle Seçici */}
-                <div className="flex flex-col items-center pt-5 pb-1 text-center">
-                  <div className="relative flex items-center justify-center">
+                {/* Kompakt Oynatıcı Satırı: Sol Hoparlör + Sağ Başlık & Tek Hız Tuşu + Metni Gör */}
+                <div className="flex items-center gap-3.5 pt-3 sm:gap-4">
+                  <div className="relative flex shrink-0 items-center justify-center">
                     {!prefersReduced &&
                     isMainPlaying &&
                     playbackStatus === "speaking" ? (
@@ -916,7 +1663,7 @@ export const ListeningComprehensionView = memo(
                       }
                       aria-pressed={isMainPlaying}
                       className={cn(
-                        "relative inline-flex h-20 w-20 items-center justify-center rounded-full border transition-colors touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring sm:h-[84px] sm:w-[84px]",
+                        "relative inline-flex h-[58px] w-[58px] items-center justify-center rounded-full border transition-colors touch-manipulation select-none focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring sm:h-[66px] sm:w-[66px]",
                         isMainPlaying
                           ? "border-teal-600/50 bg-teal-600 text-white shadow-sm dark:border-teal-400/50 dark:bg-teal-500 dark:text-slate-950"
                           : "border-foreground/15 bg-primary text-primary-foreground shadow-sm hover:opacity-92"
@@ -925,621 +1672,317 @@ export const ListeningComprehensionView = memo(
                       {playbackStatus === "loading" &&
                       singleSentenceIdx === null ? (
                         <Loader2
-                          className="h-8 w-8 animate-spin"
+                          className="h-6 w-6 animate-spin sm:h-7 sm:w-7"
                           aria-hidden="true"
                         />
                       ) : isMainPlaying ? (
-                        <span className="flex flex-col items-center justify-center gap-1">
+                        <span className="flex flex-col items-center justify-center gap-0.5">
                           <span
-                            className="audio-eq-wave audio-eq-wave-lg"
+                            className="audio-eq-wave"
                             aria-hidden="true"
                           >
                             <span className="audio-eq-bar" />
                             <span className="audio-eq-bar" />
                             <span className="audio-eq-bar" />
                           </span>
-                          <span className="flex items-center gap-1 font-mono text-[10px] font-semibold opacity-90">
+                          <span className="flex items-center gap-0.5 font-mono text-[9px] font-semibold opacity-90">
                             <Square
-                              className="h-2.5 w-2.5 fill-current"
+                              className="h-2 w-2 fill-current"
                               aria-hidden="true"
                             />
-                            <span>durdur</span>
+                            <span>dur</span>
                           </span>
                         </span>
                       ) : (
                         <Volume2
-                          className="h-8 w-8 sm:h-9 sm:w-9"
+                          className="h-6 w-6 sm:h-7 sm:w-7"
                           aria-hidden="true"
                         />
                       )}
                     </m.button>
                   </div>
 
-                  <p
-                    data-testid="lc-playback-caption"
-                    className="mt-3.5 text-[13.5px] font-medium text-foreground sm:text-sm"
-                  >
-                    {playbackCaption}
-                  </p>
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <p
+                      data-testid="lc-playback-caption"
+                      className="truncate text-[13px] font-medium text-foreground sm:text-[14px]"
+                    >
+                      {playbackCaption}
+                    </p>
 
-                  {/* Etkileşimli Cümle Seçici (1. Cümle / 2. Cümle / 3. Cümle) */}
-                  <div
-                    role="group"
-                    aria-label="Cümleleri tek tek dinle"
-                    className="mt-3.5 grid w-full max-w-[400px] grid-cols-3 gap-2"
-                  >
-                    {passage.sentences.map((_, sIdx) => {
-                      const isThisActive =
-                        activeSentenceIdx === sIdx && playbackStatus !== "idle";
-                      const isThisLoading =
-                        isThisActive && playbackStatus === "loading";
-                      const isThisSpeaking =
-                        isThisActive && playbackStatus === "speaking";
-                      const isPastInSequence =
-                        isMainPlaying &&
-                        activeSentenceIdx !== null &&
-                        sIdx < activeSentenceIdx;
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      {/* Tek Tuş Hız Döngüsü: Normal 1.0× -> Yavaş 0.78× -> Tane tane -> Normal 1.0× */}
+                      <m.button
+                        type="button"
+                        whileTap={{ scale: 0.96 }}
+                        transition={SPRING_BUTTON}
+                        data-testid="lc-speed-cycle-btn"
+                        data-speed-mode={speed}
+                        onClick={handleCycleSpeed}
+                        aria-label={`Okuma hızı: ${currentSpeedMode.label}. Sonraki mod için dokun: ${nextSpeedMode.label}`}
+                        title={`Sonraki: ${nextSpeedMode.label}`}
+                        className={cn(
+                          "inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 text-[12px] font-medium whitespace-nowrap transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-ring",
+                          speed === "articulated"
+                            ? "border-teal-600/50 bg-teal-600/[0.11] font-semibold text-teal-800 dark:border-teal-400/50 dark:bg-teal-400/[0.12] dark:text-teal-200"
+                            : speed === "slow"
+                              ? "border-foreground/25 bg-foreground/[0.06] font-semibold text-foreground"
+                              : "border-border/80 bg-background/65 text-foreground/90 hover:border-foreground/25 hover:bg-background"
+                        )}
+                      >
+                        {speed === "articulated" ? (
+                          <AudioLines
+                            className="h-3.5 w-3.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Gauge
+                            className="h-3.5 w-3.5 shrink-0 opacity-80"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span className="font-mono text-[11.5px] tabular-nums">
+                          {currentSpeedMode.label}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className="ml-0.5 inline-flex items-center gap-0.5"
+                        >
+                          {LISTENING_PLAYBACK_MODES.map((m, i) => (
+                            <span
+                              key={m.id}
+                              className={cn(
+                                "h-1 w-1 rounded-full transition-opacity",
+                                i === currentSpeedStepIdx
+                                  ? "bg-current opacity-100"
+                                  : "bg-current opacity-25"
+                              )}
+                            />
+                          ))}
+                        </span>
+                      </m.button>
 
-                      return (
-                        <m.button
-                          key={`${passage.id}-track-${sIdx}`}
+                      {!isAnswered ? (
+                        <button
                           type="button"
-                          whileTap={{ scale: 0.96 }}
-                          transition={SPRING_BUTTON}
-                          data-testid={`lc-sentence-btn-${sIdx}`}
-                          aria-pressed={isThisActive}
-                          aria-label={
-                            isThisActive
-                              ? `${sIdx + 1}. cümleyi durdur`
-                              : `${sIdx + 1}. cümleyi tek başına dinle`
-                          }
-                          onClick={() => handlePlaySingleSentence(sIdx)}
+                          data-testid="lc-reveal-text-btn"
+                          aria-expanded={isTextDrawerOpen}
+                          onClick={() => {
+                            triggerHaptic("tap", settings.haptics);
+                            setShowLiveText((prev) => !prev);
+                          }}
                           className={cn(
-                            "group relative flex min-h-[42px] flex-col items-center justify-center gap-1.5 overflow-hidden rounded-xl border px-2.5 py-2 transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                            isThisActive
-                              ? "border-teal-600/55 bg-teal-600/[0.11] text-teal-800 dark:border-teal-400/55 dark:bg-teal-400/[0.12] dark:text-teal-200"
-                              : "border-border/75 bg-background/60 text-muted-foreground hover:border-foreground/25 hover:bg-background hover:text-foreground"
+                            "inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 text-[12px] font-medium whitespace-nowrap transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-ring",
+                            isTextDrawerOpen
+                              ? "border-teal-600/45 bg-teal-600/[0.09] text-teal-800 dark:border-teal-400/45 dark:text-teal-200"
+                              : "border-border/80 bg-background/65 text-muted-foreground hover:border-foreground/25 hover:text-foreground"
                           )}
                         >
-                          <span className="inline-flex items-center gap-1.5 font-mono text-[12px] font-medium whitespace-nowrap tabular-nums">
-                            {isThisLoading ? (
-                              <Loader2
-                                className="h-3.5 w-3.5 animate-spin"
+                          {isTextDrawerOpen ? (
+                            <>
+                              <EyeOff
+                                className="h-3.5 w-3.5 shrink-0"
                                 aria-hidden="true"
                               />
-                            ) : isThisSpeaking ? (
-                              <span
-                                className="audio-eq-wave text-teal-600 dark:text-teal-300"
-                                aria-hidden="true"
-                              >
-                                <span className="audio-eq-bar" />
-                                <span className="audio-eq-bar" />
-                                <span className="audio-eq-bar" />
-                              </span>
-                            ) : (
-                              <Volume2
-                                className="h-3.5 w-3.5 opacity-75 transition-opacity group-hover:opacity-100"
-                                aria-hidden="true"
-                              />
-                            )}
-                            <span>{sIdx + 1}. Cümle</span>
-                          </span>
-
-                          {/* Dahili akustik durum çizgisi */}
-                          <span
-                            aria-hidden="true"
-                            className="h-[2.5px] w-full overflow-hidden rounded-full bg-foreground/10"
-                          >
-                            <span
-                              className={cn(
-                                "block h-full w-full origin-left rounded-full transition-transform duration-300",
-                                isThisActive
-                                  ? "scale-x-100 bg-teal-600 dark:bg-teal-400"
-                                  : isPastInSequence
-                                    ? "scale-x-100 bg-teal-600/45 dark:bg-teal-400/45"
-                                    : "scale-x-0 bg-teal-600/60"
-                              )}
-                            />
-                          </span>
-                        </m.button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Alt Yardımcı Araç Çubuğu: Hız · Metni Gör · Ses Değiştir */}
-                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                    <div
-                      role="group"
-                      aria-label="Okuma hızı"
-                      className="glass-track isolate inline-flex items-center gap-0.5 rounded-xl p-1"
-                    >
-                      {(
-                        [
-                          { id: "normal" as const, label: "Normal 1.0×" },
-                          { id: "slow" as const, label: "Yavaş 0.78×" },
-                        ] as const
-                      ).map((opt) => {
-                        const active = speed === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            data-testid={`lc-speed-${opt.id}`}
-                            aria-pressed={active}
-                            onClick={() => {
-                              triggerHaptic("tap", settings.haptics);
-                              setSpeed(opt.id);
-                              if (isMainPlaying) {
-                                playPassageSequentially(passage, opt.id);
-                              } else if (
-                                singleSentenceIdx !== null &&
-                                playbackStatus !== "idle"
-                              ) {
-                                handlePlaySingleSentence(
-                                  singleSentenceIdx,
-                                  undefined,
-                                  opt.id
-                                );
-                              }
-                            }}
-                            className={cn(
-                              "relative min-h-[34px] rounded-lg px-2.5 font-mono text-[11.5px] font-medium whitespace-nowrap transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-ring",
-                              active
-                                ? "font-semibold text-foreground"
-                                : "text-muted-foreground hover:text-foreground"
-                            )}
-                          >
-                            {active ? (
-                              <m.span
-                                layoutId="lc-speed-pill"
-                                transition={SPRING_TAB}
-                                aria-hidden="true"
-                                className="pointer-events-none absolute inset-0 z-0 rounded-lg bg-card shadow-xs ring-1 ring-border"
-                              />
-                            ) : null}
-                            <span className="relative z-10">{opt.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {!isAnswered ? (
-                      <button
-                        type="button"
-                        data-testid="lc-reveal-text-btn"
-                        aria-expanded={isTextDrawerOpen}
-                        onClick={() => {
-                          triggerHaptic("tap", settings.haptics);
-                          setActiveDrawer((prev) =>
-                            prev === "text" ? "none" : "text"
-                          );
-                        }}
-                        className={cn(
-                          "inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3 text-[12px] font-medium whitespace-nowrap transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-ring",
-                          isTextDrawerOpen
-                            ? "border-teal-600/45 bg-teal-600/[0.09] text-teal-800 dark:border-teal-400/45 dark:text-teal-200"
-                            : "border-border/75 bg-background/60 text-muted-foreground hover:border-foreground/25 hover:text-foreground"
-                        )}
-                      >
-                        {isTextDrawerOpen ? (
-                          <>
-                            <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Metni gizle</span>
-                          </>
-                        ) : (
-                          <>
-                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Metni gör</span>
-                          </>
-                        )}
-                      </button>
-                    ) : null}
-
-                    <button
-                      type="button"
-                      data-testid="lc-voice-toggle-btn"
-                      aria-expanded={isVoiceDrawerOpen}
-                      aria-label="Konuşan sesi ve aksanı değiştir"
-                      onClick={() => {
-                        triggerHaptic("tap", settings.haptics);
-                        setActiveDrawer((prev) =>
-                          prev === "voice" ? "none" : "voice"
-                        );
-                      }}
-                      className={cn(
-                        "inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3 text-[12px] font-medium whitespace-nowrap transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-ring",
-                        isVoiceDrawerOpen
-                          ? "border-teal-600/45 bg-teal-600/[0.09] text-teal-800 dark:border-teal-400/45 dark:text-teal-200"
-                          : "border-border/75 bg-background/60 text-muted-foreground hover:border-foreground/25 hover:text-foreground"
-                      )}
-                    >
-                      <AudioLines className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span className="max-w-[130px] truncate">
-                        Ses · {compactVoiceLabel}
-                      </span>
-                      <ChevronDown
-                        className={cn(
-                          "h-3.5 w-3.5 shrink-0 transition-transform duration-200",
-                          isVoiceDrawerOpen && "rotate-180"
-                        )}
-                        aria-hidden="true"
-                      />
-                    </button>
-                  </div>
-
-                  {/* Açılır Çekmeceler: Tek Tıkla Komple Metin VEYA Hızlı Ses Seçici */}
-                  <AnimatePresence mode="wait" initial={false}>
-                    {isTextDrawerOpen ? (
-                      <m.div
-                        key="drawer-text"
-                        data-testid="lc-live-transcript"
-                        initial={{ opacity: 0, y: 6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -4 }}
-                        transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
-                        className="mt-4 w-full text-left"
-                      >
-                        <div className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/75 bg-background/70">
-                          {passage.sentences.map((sent, sIdx) => {
-                            const isSpeakingThis =
-                              activeSentenceIdx === sIdx &&
-                              playbackStatus !== "idle";
-                            return (
-                              <button
-                                key={`${passage.id}-live-${sIdx}`}
-                                type="button"
-                                data-testid={`lc-live-sent-${sIdx}`}
-                                onClick={() => handlePlaySingleSentence(sIdx)}
-                                className={cn(
-                                  "group flex w-full items-start gap-3 px-4 py-3 text-left transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring",
-                                  isSpeakingThis
-                                    ? "bg-teal-600/[0.09] dark:bg-teal-400/[0.11]"
-                                    : "hover:bg-foreground/[0.03]"
-                                )}
-                              >
-                                <span
-                                  className={cn(
-                                    "mt-0.5 shrink-0 font-mono text-[11px] font-semibold tabular-nums",
-                                    isSpeakingThis
-                                      ? "text-teal-700 dark:text-teal-300"
-                                      : "text-muted-foreground/75"
-                                  )}
-                                >
-                                  0{sIdx + 1}
-                                </span>
-                                <span className="min-w-0 flex-1 text-[14.5px] leading-relaxed text-foreground">
-                                  {sent.en}
-                                </span>
-                                <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors group-hover:text-foreground">
-                                  {isSpeakingThis ? (
-                                    <span
-                                      className="audio-eq-wave text-teal-600 dark:text-teal-300"
-                                      aria-hidden="true"
-                                    >
-                                      <span className="audio-eq-bar" />
-                                      <span className="audio-eq-bar" />
-                                      <span className="audio-eq-bar" />
-                                    </span>
-                                  ) : (
-                                    <Volume2
-                                      className="h-3.5 w-3.5 opacity-65 group-hover:opacity-100"
-                                      aria-hidden="true"
-                                    />
-                                  )}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                        <p className="mt-2 px-1 text-[11.5px] text-muted-foreground">
-                          İstediğin cümleye dokunarak yalnızca o cümleyi tekrar dinleyebilirsin.
-                        </p>
-                      </m.div>
-                    ) : isVoiceDrawerOpen ? (
-                      <m.div
-                        key="drawer-voice"
-                        data-testid="lc-voice-panel"
-                        initial={{ opacity: 0, y: 6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -4 }}
-                        transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
-                        className="mt-4 w-full rounded-2xl border border-border/75 bg-background/75 p-4 text-left"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/60">
-                          <div>
-                            <div className="text-[13px] font-semibold text-foreground">
-                              Konuşan Sesi Değiştir
-                            </div>
-                            <div className="text-[11.5px] text-muted-foreground">
-                              Anlaşılmayan cümlelerde farklı motor, aksan veya konuşmacı dene.
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            data-testid="lc-voice-test-btn"
-                            onClick={() => handlePlaySingleSentence(0)}
-                            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-teal-600/40 bg-teal-600/[0.09] px-3 text-[12px] font-medium text-teal-800 transition-colors hover:bg-teal-600/[0.15] dark:border-teal-400/40 dark:text-teal-200"
-                          >
-                            <Play className="h-3 w-3 fill-current" aria-hidden="true" />
-                            <span>1. cümleyle dene</span>
-                          </button>
-                        </div>
-
-                        {/* Motor ve Aksan Anahtarları */}
-                        <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                          <div className="space-y-1">
-                            <span className="text-[11px] font-medium text-muted-foreground">
-                              Ses motoru
-                            </span>
-                            <div
-                              role="group"
-                              aria-label="Ses motoru"
-                              className="glass-track isolate grid grid-cols-2 gap-1 rounded-xl p-1"
-                            >
-                              {(
-                                [
-                                  {
-                                    id: "local-neural" as const,
-                                    label: "Nöral AI",
-                                    disabled: !localNeuralSupported,
-                                  },
-                                  {
-                                    id: "browser" as const,
-                                    label: "Cihaz Sesi",
-                                    disabled: false,
-                                  },
-                                ] as const
-                              ).map((eng) => {
-                                const active = settings.ttsEngine === eng.id;
-                                return (
-                                  <button
-                                    key={eng.id}
-                                    type="button"
-                                    data-testid={`lc-engine-${eng.id}`}
-                                    disabled={eng.disabled}
-                                    aria-pressed={active}
-                                    onClick={() => handleSelectEngine(eng.id)}
-                                    className={cn(
-                                      "relative min-h-[34px] rounded-lg px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors disabled:opacity-40",
-                                      active
-                                        ? "font-semibold text-foreground"
-                                        : "text-muted-foreground hover:text-foreground"
-                                    )}
-                                  >
-                                    {active ? (
-                                      <m.span
-                                        layoutId="lc-voice-engine-pill"
-                                        transition={SPRING_TAB}
-                                        aria-hidden="true"
-                                        className="pointer-events-none absolute inset-0 z-0 rounded-lg bg-card shadow-xs ring-1 ring-border"
-                                      />
-                                    ) : null}
-                                    <span className="relative z-10">
-                                      {eng.label}
-                                    </span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-
-                          <div className="space-y-1">
-                            <span className="text-[11px] font-medium text-muted-foreground">
-                              İngilizce aksanı
-                            </span>
-                            <div
-                              role="group"
-                              aria-label="İngilizce aksanı"
-                              className="glass-track isolate grid grid-cols-2 gap-1 rounded-xl p-1"
-                            >
-                              {(
-                                [
-                                  { id: "en-US" as const, label: "Amerikan (US)" },
-                                  { id: "en-GB" as const, label: "İngiliz (UK)" },
-                                ] as const
-                              ).map((acc) => {
-                                const active = settings.accent === acc.id;
-                                return (
-                                  <button
-                                    key={acc.id}
-                                    type="button"
-                                    data-testid={`lc-accent-${acc.id}`}
-                                    aria-pressed={active}
-                                    onClick={() => handleSelectAccent(acc.id)}
-                                    className={cn(
-                                      "relative min-h-[34px] rounded-lg px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors",
-                                      active
-                                        ? "font-semibold text-foreground"
-                                        : "text-muted-foreground hover:text-foreground"
-                                    )}
-                                  >
-                                    {active ? (
-                                      <m.span
-                                        layoutId="lc-voice-accent-pill"
-                                        transition={SPRING_TAB}
-                                        aria-hidden="true"
-                                        className="pointer-events-none absolute inset-0 z-0 rounded-lg bg-card shadow-xs ring-1 ring-border"
-                                      />
-                                    ) : null}
-                                    <span className="relative z-10">
-                                      {acc.label}
-                                    </span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Konuşmacı Listesi */}
-                        <div className="mt-3 space-y-1.5">
-                          <span className="text-[11px] font-medium text-muted-foreground">
-                            {settings.ttsEngine === "local-neural"
-                              ? "Nöral konuşmacılar"
-                              : "Cihaz sesleri"}
-                          </span>
-
-                          {settings.ttsEngine === "local-neural" ? (
-                            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                              {LOCAL_NEURAL_VOICES.map((voice) => {
-                                const resolved = resolveVoiceForEngine(
-                                  "local-neural",
-                                  settings.ttsVoice
-                                );
-                                const active = resolved === voice.id;
-                                const isStored =
-                                  voice.id === "auto" ||
-                                  storedNeuralSet.has(voice.id);
-                                return (
-                                  <button
-                                    key={voice.id}
-                                    type="button"
-                                    data-testid={`lc-voice-opt-${voice.id}`}
-                                    aria-pressed={active}
-                                    onClick={() =>
-                                      handleSelectNeuralVoice(voice.id)
-                                    }
-                                    className={cn(
-                                      "flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-ring",
-                                      active
-                                        ? "border-teal-600/55 bg-teal-600/[0.10] text-foreground dark:border-teal-400/55"
-                                        : "border-border/70 bg-card/60 text-foreground/90 hover:border-foreground/25 hover:bg-card"
-                                    )}
-                                  >
-                                    <div className="flex w-full items-center justify-between gap-1">
-                                      <span className="truncate text-[12.5px] font-semibold">
-                                        {voice.label}
-                                      </span>
-                                      {active ? (
-                                        <Check
-                                          className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-300"
-                                          aria-hidden="true"
-                                        />
-                                      ) : null}
-                                    </div>
-                                    <span className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                                      {voice.id === "auto"
-                                        ? "Aksana göre en uygun"
-                                        : isStored
-                                          ? `${voice.tone} · Hazır`
-                                          : voice.tone}
-                                    </span>
-                                  </button>
-                                );
-                              })}
-                            </div>
+                              <span>Gizle</span>
+                            </>
                           ) : (
-                            <div className="max-h-[172px] space-y-1 overflow-y-auto pr-0.5">
-                              <button
-                                type="button"
-                                data-testid="lc-voice-opt-auto"
-                                aria-pressed={
-                                  !settings.ttsVoice ||
-                                  settings.ttsVoice === "auto"
-                                }
-                                onClick={() => handleSelectBrowserVoice("auto")}
-                                className={cn(
-                                  "flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-[12.5px] transition-colors",
-                                  !settings.ttsVoice ||
-                                    settings.ttsVoice === "auto"
-                                    ? "border-teal-600/55 bg-teal-600/[0.10] font-semibold text-foreground dark:border-teal-400/55"
-                                    : "border-border/70 bg-card/60 text-foreground/90 hover:border-foreground/25"
-                                )}
-                              >
-                                <span>Otomatik (En doğal cihaz sesi)</span>
-                                {!settings.ttsVoice ||
-                                settings.ttsVoice === "auto" ? (
-                                  <Check
-                                    className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-300"
-                                    aria-hidden="true"
-                                  />
-                                ) : null}
-                              </button>
-
-                              {browserVoices.length > 0 ? (
-                                browserVoices.slice(0, 12).map((bv) => {
-                                  const active = settings.ttsVoice === bv.name;
-                                  return (
-                                    <button
-                                      key={bv.name}
-                                      type="button"
-                                      aria-pressed={active}
-                                      onClick={() =>
-                                        handleSelectBrowserVoice(bv.name)
-                                      }
-                                      className={cn(
-                                        "flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-[12.5px] transition-colors",
-                                        active
-                                          ? "border-teal-600/55 bg-teal-600/[0.10] font-semibold text-foreground dark:border-teal-400/55"
-                                          : "border-border/70 bg-card/60 text-foreground/90 hover:border-foreground/25"
-                                      )}
-                                    >
-                                      <span className="min-w-0 truncate">
-                                        {bv.name}
-                                      </span>
-                                      <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
-                                        <span>{bv.lang}</span>
-                                        {bv.isNatural ? (
-                                          <span className="text-teal-700 dark:text-teal-300">
-                                            · Doğal
-                                          </span>
-                                        ) : null}
-                                        {active ? (
-                                          <Check
-                                            className="h-3.5 w-3.5 text-teal-600 dark:text-teal-300"
-                                            aria-hidden="true"
-                                          />
-                                        ) : null}
-                                      </span>
-                                    </button>
-                                  );
-                                })
-                              ) : (
-                                <p className="px-1 pt-1 text-[11.5px] text-muted-foreground">
-                                  Bu tarayıcı ek sistem sesi listelemiyor; varsayılan İngilizce ses kullanılıyor.
-                                </p>
-                              )}
-                            </div>
+                            <>
+                              <Eye
+                                className="h-3.5 w-3.5 shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span>Metni gör</span>
+                            </>
                           )}
-                        </div>
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
 
-                        <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-                          <button
-                            type="button"
-                            data-testid="lc-open-full-voice-settings"
-                            onClick={() => {
-                              stopPassageAudio();
-                              onOpenSettings();
-                            }}
-                            className="inline-flex items-center gap-1.5 text-[12px] font-medium text-teal-700 transition-colors hover:text-teal-600 dark:text-teal-300 dark:hover:text-teal-200"
-                          >
-                            <SlidersHorizontal
-                              className="h-3.5 w-3.5"
+                {/* Etkileşimli Cümle Seçici (1. Cümle / 2. Cümle / 3. Cümle) */}
+                <div
+                  role="group"
+                  aria-label="Cümleleri tek tek dinle"
+                  className="mt-3 grid grid-cols-3 gap-1.5 sm:gap-2"
+                >
+                  {passage.sentences.map((_, sIdx) => {
+                    const isThisActive =
+                      activeSentenceIdx === sIdx && playbackStatus !== "idle";
+                    const isThisLoading =
+                      isThisActive && playbackStatus === "loading";
+                    const isThisSpeaking =
+                      isThisActive && playbackStatus === "speaking";
+                    const isPastInSequence =
+                      isMainPlaying &&
+                      activeSentenceIdx !== null &&
+                      sIdx < activeSentenceIdx;
+
+                    return (
+                      <m.button
+                        key={`${passage.id}-track-${sIdx}`}
+                        type="button"
+                        whileTap={{ scale: 0.96 }}
+                        transition={SPRING_BUTTON}
+                        data-testid={`lc-sentence-btn-${sIdx}`}
+                        aria-pressed={isThisActive}
+                        aria-label={
+                          isThisActive
+                            ? `${sIdx + 1}. cümleyi durdur`
+                            : `${sIdx + 1}. cümleyi tek başına dinle`
+                        }
+                        onClick={() => handlePlaySingleSentence(sIdx)}
+                        className={cn(
+                          "group relative flex min-h-[40px] flex-col items-center justify-center gap-1 overflow-hidden rounded-xl border px-2 py-1.5 transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:min-h-[42px]",
+                          isThisActive
+                            ? "border-teal-600/55 bg-teal-600/[0.11] text-teal-800 dark:border-teal-400/55 dark:bg-teal-400/[0.12] dark:text-teal-200"
+                            : "border-border/75 bg-background/60 text-muted-foreground hover:border-foreground/25 hover:bg-background hover:text-foreground"
+                        )}
+                      >
+                        <span className="inline-flex items-center gap-1 font-mono text-[11.5px] font-medium whitespace-nowrap tabular-nums sm:text-[12px]">
+                          {isThisLoading ? (
+                            <Loader2
+                              className="h-3 w-3 animate-spin"
                               aria-hidden="true"
                             />
-                            <span>Tüm ses paketlerini yönet</span>
-                          </button>
+                          ) : isThisSpeaking ? (
+                            <span
+                              className="audio-eq-wave text-teal-600 dark:text-teal-300"
+                              aria-hidden="true"
+                            >
+                              <span className="audio-eq-bar" />
+                              <span className="audio-eq-bar" />
+                              <span className="audio-eq-bar" />
+                            </span>
+                          ) : (
+                            <Volume2
+                              className="h-3 w-3 opacity-75 transition-opacity group-hover:opacity-100"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>{sIdx + 1}. Cümle</span>
+                        </span>
 
-                          <button
-                            type="button"
-                            onClick={() => setActiveDrawer("none")}
-                            className="text-[12px] font-medium text-muted-foreground hover:text-foreground"
-                          >
-                            Kapat
-                          </button>
-                        </div>
-                      </m.div>
-                    ) : null}
-                  </AnimatePresence>
+                        <span
+                          aria-hidden="true"
+                          className="h-[2px] w-full overflow-hidden rounded-full bg-foreground/10"
+                        >
+                          <span
+                            className={cn(
+                              "block h-full w-full origin-left rounded-full transition-transform duration-300",
+                              isThisActive
+                                ? "scale-x-100 bg-teal-600 dark:bg-teal-400"
+                                : isPastInSequence
+                                  ? "scale-x-100 bg-teal-600/45 dark:bg-teal-400/45"
+                                  : "scale-x-0 bg-teal-600/60"
+                            )}
+                          />
+                        </span>
+                      </m.button>
+                    );
+                  })}
                 </div>
+
+                {/* Açılır Metin Çekmecesi (İsteğe Bağlı) */}
+                <AnimatePresence initial={false}>
+                  {isTextDrawerOpen ? (
+                    <m.div
+                      key="drawer-text"
+                      data-testid="lc-live-transcript"
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
+                      className="mt-3 w-full text-left"
+                    >
+                      <div className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/75 bg-background/70">
+                        {passage.sentences.map((sent, sIdx) => {
+                          const isSpeakingThis =
+                            activeSentenceIdx === sIdx &&
+                            playbackStatus !== "idle";
+                          return (
+                            <button
+                              key={`${passage.id}-live-${sIdx}`}
+                              type="button"
+                              data-testid={`lc-live-sent-${sIdx}`}
+                              onClick={() => handlePlaySingleSentence(sIdx)}
+                              className={cn(
+                                "group flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring",
+                                isSpeakingThis
+                                  ? "bg-teal-600/[0.09] dark:bg-teal-400/[0.11]"
+                                  : "hover:bg-foreground/[0.03]"
+                              )}
+                            >
+                              <span
+                                className={cn(
+                                  "mt-0.5 shrink-0 font-mono text-[11px] font-semibold tabular-nums",
+                                  isSpeakingThis
+                                    ? "text-teal-700 dark:text-teal-300"
+                                    : "text-muted-foreground/75"
+                                )}
+                              >
+                                0{sIdx + 1}
+                              </span>
+                              <span className="min-w-0 flex-1 text-[14px] leading-relaxed text-foreground">
+                                {speed === "articulated" &&
+                                sent.breathGroups.length > 1
+                                  ? sent.breathGroups.map((group, gIdx) => (
+                                      <span key={gIdx}>
+                                        {gIdx > 0 ? (
+                                          <span
+                                            aria-hidden="true"
+                                            data-testid="lc-breath-divider"
+                                            className="mx-1.5 font-mono text-[12px] font-semibold text-teal-600/75 dark:text-teal-400/75"
+                                          >
+                                            /
+                                          </span>
+                                        ) : null}
+                                        <span>{group}</span>
+                                      </span>
+                                    ))
+                                  : sent.en}
+                              </span>
+                              <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors group-hover:text-foreground">
+                                {isSpeakingThis ? (
+                                  <span
+                                    className="audio-eq-wave text-teal-600 dark:text-teal-300"
+                                    aria-hidden="true"
+                                  >
+                                    <span className="audio-eq-bar" />
+                                    <span className="audio-eq-bar" />
+                                    <span className="audio-eq-bar" />
+                                  </span>
+                                ) : (
+                                  <Volume2
+                                    className="h-3.5 w-3.5 opacity-65 group-hover:opacity-100"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p
+                        data-testid="lc-live-transcript-hint"
+                        className="mt-1.5 px-1 text-[11px] text-muted-foreground"
+                      >
+                        {speed === "articulated"
+                          ? "Cümleye dokunup tekrar dinle · / işaretleri doğal durakları gösterir."
+                          : "Cümleye dokunarak yalnızca o cümleyi tekrar dinleyebilirsin."}
+                      </p>
+                    </m.div>
+                  ) : null}
+                </AnimatePresence>
               </section>
 
-              {/* 2. Soru ve 3 Yakın Anlamlı Seçenek */}
-              <section aria-label="Kavrama sorusu" className="space-y-3">
-                <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+              {/* 2. Soru ve 3 Yakın Anlamlı Seçenek (İlk Ekranda Doğrudan Görünür) */}
+              <section aria-label="Kavrama sorusu" className="space-y-2.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
                   <h3
                     data-testid="lc-question-text"
-                    className="text-[17px] leading-snug font-semibold tracking-[-0.01em] text-balance text-foreground sm:text-[18px]"
+                    className="text-[15.5px] leading-snug font-semibold tracking-[-0.01em] text-balance text-foreground sm:text-[17.5px]"
                   >
                     {passage.questionTr}
                   </h3>
@@ -1547,7 +1990,7 @@ export const ListeningComprehensionView = memo(
                     <span
                       data-testid="lc-verdict-label"
                       className={cn(
-                        "inline-flex items-center gap-1.5 text-[13px] font-semibold",
+                        "inline-flex items-center gap-1 text-[12.5px] font-semibold",
                         evaluation.isCorrect
                           ? "text-teal-700 dark:text-teal-300"
                           : "text-rose-700 dark:text-rose-300"
@@ -1555,12 +1998,12 @@ export const ListeningComprehensionView = memo(
                     >
                       {evaluation.isCorrect ? (
                         <>
-                          <Check className="h-4 w-4" aria-hidden="true" />
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Doğru kavradın</span>
                         </>
                       ) : (
                         <>
-                          <X className="h-4 w-4" aria-hidden="true" />
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Çeldiriciye yakalandın</span>
                         </>
                       )}
@@ -1568,7 +2011,7 @@ export const ListeningComprehensionView = memo(
                   ) : null}
                 </div>
 
-                <div data-testid="lc-options-list" className="space-y-2.5">
+                <div data-testid="lc-options-list" className="space-y-2">
                   {passage.options.map((opt, idx) => {
                     const optionIdx = idx as 0 | 1 | 2;
                     const isSelected = selectedChoice === optionIdx;
@@ -1589,7 +2032,7 @@ export const ListeningComprehensionView = memo(
                         transition={SPRING_BUTTON}
                         onClick={() => handleSelectOption(optionIdx)}
                         className={cn(
-                          "group w-full rounded-2xl border p-4 text-left transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                          "group w-full rounded-2xl border px-3.5 py-3 text-left transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:p-4",
                           !isAnswered &&
                             "cursor-pointer border-border/80 bg-card/85 hover:border-foreground/30 hover:bg-card",
                           showAsCorrect &&
@@ -1600,7 +2043,7 @@ export const ListeningComprehensionView = memo(
                             "border-border/60 bg-card/45 opacity-80"
                         )}
                       >
-                        <div className="flex items-start gap-3.5">
+                        <div className="flex items-start gap-3">
                           <span
                             className={cn(
                               "mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-semibold transition-colors",
@@ -1623,9 +2066,9 @@ export const ListeningComprehensionView = memo(
                             )}
                           </span>
 
-                          <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="min-w-0 flex-1 space-y-1">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-[14.5px] leading-snug font-medium text-foreground sm:text-[15px]">
+                              <span className="text-[14px] leading-snug font-medium text-foreground sm:text-[15px]">
                                 {opt.textTr}
                               </span>
                               {showAsCorrect ? (
@@ -1643,7 +2086,7 @@ export const ListeningComprehensionView = memo(
                               <p
                                 data-testid={`lc-option-why-${idx}`}
                                 className={cn(
-                                  "text-[13px] leading-relaxed",
+                                  "text-[12.5px] leading-relaxed sm:text-[13px]",
                                   showAsCorrect
                                     ? "text-foreground/85"
                                     : "text-muted-foreground"
@@ -1670,7 +2113,7 @@ export const ListeningComprehensionView = memo(
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -6 }}
                     transition={{ duration: 0.22, ease: EASE_OUT_EXPO }}
-                    className="glass-card space-y-4 rounded-[24px] p-5 sm:p-6"
+                    className="glass-card space-y-4 rounded-[24px] p-4 sm:p-6"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
@@ -1678,7 +2121,7 @@ export const ListeningComprehensionView = memo(
                           Dinlediğin Metin ve Kanıt Noktası
                         </h4>
                         <p className="mt-0.5 text-xs text-muted-foreground">
-                          Herhangi bir cümleyi tek başına tekrar dinlemek için yanındaki hoparlöre dokun.
+                          Tekrar dinlemek için cümle yanındaki hoparlöre dokun.
                         </p>
                       </div>
                       <button
@@ -1689,7 +2132,10 @@ export const ListeningComprehensionView = memo(
                       >
                         {showTranslation ? (
                           <>
-                            <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                            <EyeOff
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
                             <span>Çeviriyi gizle</span>
                           </>
                         ) : (
@@ -1714,10 +2160,10 @@ export const ListeningComprehensionView = memo(
                         return (
                           <div
                             key={`${passage.id}-sent-${sIdx}`}
-                            className="flex items-start justify-between gap-3 px-4 py-3.5"
+                            className="flex items-start justify-between gap-3 px-3.5 py-3 sm:px-4 sm:py-3.5"
                           >
                             <div className="min-w-0 flex-1 space-y-1">
-                              <p className="text-[14.5px] leading-relaxed text-foreground sm:text-[15px]">
+                              <p className="text-[14px] leading-relaxed text-foreground sm:text-[15px]">
                                 {segments.map((seg, segIdx) =>
                                   seg.highlighted ? (
                                     <mark
@@ -1733,7 +2179,7 @@ export const ListeningComprehensionView = memo(
                                 )}
                               </p>
                               {showTranslation ? (
-                                <p className="text-[13px] leading-relaxed text-muted-foreground">
+                                <p className="text-[12.5px] leading-relaxed text-muted-foreground sm:text-[13px]">
                                   {sent.tr}
                                 </p>
                               ) : null}
@@ -1777,7 +2223,7 @@ export const ListeningComprehensionView = memo(
                       <div className="font-mono text-[11px] font-semibold text-teal-700 dark:text-teal-300">
                         Öğretmen Notu · {LISTENING_SKILL_LABELS[passage.skill]}
                       </div>
-                      <p className="mt-1 text-[13.5px] leading-relaxed text-foreground/90">
+                      <p className="mt-1 text-[13px] leading-relaxed text-foreground/90 sm:text-[13.5px]">
                         {passage.teacherNoteTr}
                       </p>
                     </div>
@@ -1791,7 +2237,7 @@ export const ListeningComprehensionView = memo(
                         className="glass-control inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium text-foreground"
                       >
                         <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                        <span>Tekrar dinle ve çöz</span>
+                        <span>Tekrar dinle</span>
                       </button>
 
                       <m.button
@@ -1814,12 +2260,34 @@ export const ListeningComprehensionView = memo(
                 ) : null}
               </AnimatePresence>
 
-              {/* 4. Kompakt Parça Gezgini (1–20 hızlı atlama + durum) */}
+              {/* 4. Kompakt Parça Gezgini (Seviyede 1–20, Tümü modunda akıllı pencere) */}
               <nav
                 aria-label="Parça gezgini"
-                className="flex flex-wrap items-center justify-center gap-1.5 pt-1"
+                className="flex flex-wrap items-center justify-center gap-1.5 pt-1 sm:gap-1"
               >
-                {filteredPassages.map((p, idx) => {
+                {visibleDotIndices[0] > 0 ? (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="lc-dot-0"
+                      onClick={() => navigateToIndex(0)}
+                      aria-label={`1. parça: ${filteredPassages[0].topicTr}`}
+                      className="inline-flex h-8 min-w-[31px] items-center justify-center rounded-lg border border-border/70 bg-card/60 font-mono text-[11.5px] font-medium text-muted-foreground tabular-nums transition-colors hover:text-foreground touch-manipulation focus-visible:outline-2 focus-visible:outline-ring sm:min-w-[30px]"
+                    >
+                      1
+                    </button>
+                    <span
+                      aria-hidden="true"
+                      className="px-0.5 font-mono text-[11px] text-muted-foreground/60"
+                    >
+                      …
+                    </span>
+                  </>
+                ) : null}
+
+                {visibleDotIndices.map((idx) => {
+                  const p = filteredPassages[idx];
+                  if (!p) return null;
                   const rec = progress.records[p.id];
                   const isCurrent = idx === safeIdx;
                   const mastered = Boolean(rec?.mastered);
@@ -1836,7 +2304,7 @@ export const ListeningComprehensionView = memo(
                       }`}
                       aria-current={isCurrent ? "step" : undefined}
                       className={cn(
-                        "inline-flex h-8 min-w-[32px] items-center justify-center rounded-lg font-mono text-[11.5px] font-medium tabular-nums transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-ring",
+                        "inline-flex h-8 min-w-[31px] items-center justify-center rounded-lg px-1.5 font-mono text-[11.5px] font-medium tabular-nums transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-ring sm:min-w-[30px]",
                         isCurrent
                           ? "bg-primary font-semibold text-primary-foreground"
                           : mastered
@@ -1850,10 +2318,38 @@ export const ListeningComprehensionView = memo(
                     </button>
                   );
                 })}
+
+                {visibleDotIndices.length > 0 &&
+                visibleDotIndices[visibleDotIndices.length - 1] <
+                  filteredPassages.length - 1 ? (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="px-0.5 font-mono text-[11px] text-muted-foreground/60"
+                    >
+                      …
+                    </span>
+                    <button
+                      type="button"
+                      data-testid={`lc-dot-${filteredPassages.length - 1}`}
+                      onClick={() =>
+                        navigateToIndex(filteredPassages.length - 1)
+                      }
+                      aria-label={`${filteredPassages.length}. parça: ${
+                        filteredPassages[filteredPassages.length - 1].topicTr
+                      }`}
+                      className="inline-flex h-8 min-w-[31px] items-center justify-center rounded-lg border border-border/70 bg-card/60 px-1.5 font-mono text-[11.5px] font-medium text-muted-foreground tabular-nums transition-colors hover:text-foreground touch-manipulation focus-visible:outline-2 focus-visible:outline-ring sm:min-w-[30px]"
+                    >
+                      {filteredPassages.length}
+                    </button>
+                  </>
+                ) : null}
               </nav>
             </m.div>
           )}
         </AnimatePresence>
+
+        {optionsSheet}
       </div>
     );
   }

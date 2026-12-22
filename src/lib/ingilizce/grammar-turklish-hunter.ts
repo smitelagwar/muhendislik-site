@@ -1476,6 +1476,471 @@ export const TURKLISH_CASES: TurklishCase[] = [
       },
     ],
   },
+  {
+    id: "tk-prep-10",
+    level: "A2",
+    category: "extra-preposition",
+    brokenTokens: ["I", "will", "wait", "you", "outside", "the", "subway", "station."],
+    culpritIndices: [2, 3],
+    brokenEn: "I will wait you outside the subway station.",
+    correctEn: "I will wait for you outside the subway station.",
+    highlightCorrect: "wait for you",
+    meaningTr: "Seni metro istasyonunun dışında bekleyeceğim.",
+    fixChoices: [
+      "wait for you",
+      "wait to you",
+      "waiting you",
+    ],
+    correctFixIndex: 0,
+    turkishBrainTr:
+      "Türkçede 'seni beklemek' doğrudan nesne aldığı için İngilizcedeki 'for' edatı düşürülür.",
+    nativeRuleTr:
+      "'wait' geçişsizdir; birini/bir şeyi beklerken mutlaka 'wait FOR + kişi/şey' gerekir. Edatsız kullanmak istersen 'await' kullanılır.",
+    bonusExamples: [
+      {
+        en: "We waited for the downtown bus for twenty minutes.",
+        tr: "Şehir merkezi otobüsünü yirmi dakika bekledik.",
+      },
+      {
+        en: "I'm still waiting for her reply to my email.",
+        tr: "E-postama cevabını hâlâ bekliyorum.",
+      },
+    ],
+  },
+  {
+    id: "tk-prep-11",
+    level: "B1",
+    category: "extra-preposition",
+    brokenTokens: ["We", "finally", "arrived", "to", "Chicago", "around", "midnight."],
+    culpritIndices: [2, 3],
+    brokenEn: "We finally arrived to Chicago around midnight.",
+    correctEn: "We finally arrived in Chicago around midnight.",
+    highlightCorrect: "arrived in Chicago",
+    meaningTr: "Sonunda gece yarısı civarında Şikago'ya vardık.",
+    fixChoices: [
+      "arrived in Chicago",
+      "arrived into Chicago",
+      "reached to Chicago",
+    ],
+    correctFixIndex: 0,
+    turkishBrainTr:
+      "Türkçede 'Şikago'ya varmak' yönelme eki (-e/-a) taşıdığı için refleksle 'to' yazılır.",
+    nativeRuleTr:
+      "'arrive' asla 'to' almaz! Şehir/ülke için 'arrive IN', bina/nokta için 'arrive AT' kullanılır ('arrive at the gate').",
+    bonusExamples: [
+      {
+        en: "The package arrived at our office before noon.",
+        tr: "Paket öğleden önce ofisimize ulaştı.",
+      },
+      {
+        en: "She arrived in Seattle just in time for dinner.",
+        tr: "Akşam yemeğine tam zamanında Seattle'a vardı.",
+      },
+    ],
+  },
+  {
+    id: "tk-prep-12",
+    level: "B1",
+    category: "extra-preposition",
+    brokenTokens: ["Our", "team", "is", "responsible", "from", "customer", "onboarding."],
+    culpritIndices: [3, 4],
+    brokenEn: "Our team is responsible from customer onboarding.",
+    correctEn: "Our team is responsible for customer onboarding.",
+    highlightCorrect: "responsible for",
+    meaningTr: "Ekibimiz müşteri uyum sürecinden sorumlu.",
+    fixChoices: [
+      "responsible for",
+      "responsible of",
+      "responsible about",
+    ],
+    correctFixIndex: 0,
+    turkishBrainTr:
+      "Türkçedeki '-den sorumlu' ayrılma eki (-den) birebir 'from' olarak çevrilir.",
+    nativeRuleTr:
+      "İngilizcede sorumluluk daima 'responsible FOR something' kalıbıyla kurulur.",
+    bonusExamples: [
+      {
+        en: "Who is responsible for updating the pricing sheet?",
+        tr: "Fiyat listesini güncellemekten kim sorumlu?",
+      },
+      {
+        en: "Each manager is responsible for their own budget.",
+        tr: "Her yönetici kendi bütçesinden sorumludur.",
+      },
+    ],
+  },
+  {
+    id: "tk-prep-13",
+    level: "B1",
+    category: "extra-preposition",
+    brokenTokens: ["Let's", "reach", "to", "a", "fair", "agreement", "before", "Friday."],
+    culpritIndices: [1, 2],
+    brokenEn: "Let's reach to a fair agreement before Friday.",
+    correctEn: "Let's reach a fair agreement before Friday.",
+    highlightCorrect: "reach a fair agreement",
+    meaningTr: "Cumadan önce adil bir anlaşmaya varalım.",
+    fixChoices: [
+      "reach a fair agreement",
+      "reach at a fair agreement",
+      "reach in a fair agreement",
+    ],
+    correctFixIndex: 0,
+    turkishBrainTr:
+      "Türkçede 'anlaşmaya ulaşmak' (-e/-a) dendiği için 'reach' fiiline gereksiz 'to' yapıştırılır.",
+    nativeRuleTr:
+      "'reach' geçişli fiildir; doğrudan nesne alır ('reach a decision', 'reach the summit', 'reach the airport').",
+    bonusExamples: [
+      {
+        en: "We reached the cabin before the snowstorm started.",
+        tr: "Kar fırtınası başlamadan kulübeye ulaştık.",
+      },
+      {
+        en: "You can reach me on my cell phone anytime.",
+        tr: "Bana cep telefonumdan istediğin zaman ulaşabilirsin.",
+      },
+    ],
+  },
+  {
+    id: "tk-verb-08",
+    level: "A2",
+    category: "wrong-verb",
+    brokenTokens: ["We", "need", "to", "give", "a", "quick", "decision", "today."],
+    culpritIndices: [3, 4, 5, 6],
+    brokenEn: "We need to give a quick decision today.",
+    correctEn: "We need to make a quick decision today.",
+    highlightCorrect: "make a quick decision",
+    meaningTr: "Bugün hızlı bir karar vermemiz gerekiyor.",
+    fixChoices: [
+      "make a quick decision",
+      "do a quick decision",
+      "take a quick decision",
+    ],
+    correctFixIndex: 0,
+    turkishBrainTr:
+      "Türkçede 'karar VERMEK' dendiği için fiil doğrudan 'give' olarak seçilir.",
+    nativeRuleTr:
+      "Amerikan İngilizcesinde karar verilirken her zaman 'MAKE a decision' (veya doğrudan 'decide') kullanılır.",
+    bonusExamples: [
+      {
+        en: "She made the tough decision to relocate to Austin.",
+        tr: "Austin'e taşınma konusunda zor bir karar verdi.",
+      },
+      {
+        en: "Don't make a decision until you read the full contract.",
+        tr: "Sözleşmenin tamamını okumadan karar verme.",
+      },
+    ],
+  },
+  {
+    id: "tk-verb-09",
+    level: "A1",
+    category: "wrong-verb",
+    brokenTokens: ["Please", "make", "your", "homework", "before", "playing", "video", "games."],
+    culpritIndices: [1, 2, 3],
+    brokenEn: "Please make your homework before playing video games.",
+    correctEn: "Please do your homework before playing video games.",
+    highlightCorrect: "do your homework",
+    meaningTr: "Lütfen bilgisayar oyunu oynamadan önce ödevini yap.",
+    fixChoices: [
+      "do your homework",
+      "work your homework",
+      "create your homework",
+    ],
+    correctFixIndex: 0,
+    turkishBrainTr:
+      "Türkçede hem 'make' hem 'do' 'yapmak' diye çevrildiği için görev/iş fiilleri karışır.",
+    nativeRuleTr:
+      "Görev, ödev, iş ve ev işleri için 'DO' ('do homework', 'do the dishes', 'do laundry'); yeni bir şey üretmek veya karar için 'MAKE' kullanılır.",
+    bonusExamples: [
+      {
+        en: "I usually do my laundry on Sunday afternoons.",
+        tr: "Çamaşırlarımı genelde pazar öğleden sonraları yıkarım.",
+      },
+      {
+        en: "He did a great job on the quarterly presentation.",
+        tr: "Çeyreklik sunumda harika bir iş çıkardı.",
+      },
+    ],
+  },
+  {
+    id: "tk-verb-10",
+    level: "A1",
+    category: "wrong-verb",
+    brokenTokens: ["Can", "you", "close", "the", "TV", "before", "going", "to", "bed?"],
+    culpritIndices: [2, 3, 4],
+    brokenEn: "Can you close the TV before going to bed?",
+    correctEn: "Can you turn off the TV before going to bed?",
+    highlightCorrect: "turn off the TV",
+    meaningTr: "Yatmadan önce televizyonu kapatabilir misin?",
+    fixChoices: [
+      "turn off the TV",
+      "shut the TV",
+      "stop the TV",
+    ],
+    correctFixIndex: 0,
+    turkishBrainTr:
+      "Türkçede kapı da televizyon da 'kapatmak' fiiliyle söylendiği için cihazlara 'close' denir.",
+    nativeRuleTr:
+      "Kapı, pencere, kitap ve dizüstü kapağı için 'close'; elektrikli cihazlar (TV, ışık, klima, telefon) için 'turn off / switch off' kullanılır.",
+    bonusExamples: [
+      {
+        en: "Please turn off the AC when you leave the apartment.",
+        tr: "Daireden çıkarken lütfen klimayı kapat.",
+      },
+      {
+        en: "Don't forget to turn off the stove after cooking.",
+        tr: "Yemek pişirdikten sonra ocağı kapatmayı unutma.",
+      },
+    ],
+  },
+  {
+    id: "tk-be-05",
+    level: "A2",
+    category: "to-be-trap",
+    brokenTokens: ["I", "am", "graduated", "from", "Boston", "University", "in", "2021."],
+    culpritIndices: [1, 2],
+    brokenEn: "I am graduated from Boston University in 2021.",
+    correctEn: "I graduated from Boston University in 2021.",
+    highlightCorrect: "I graduated",
+    meaningTr: "2021 yılında Boston Üniversitesinden mezun oldum.",
+    fixChoices: [
+      "I graduated",
+      "I was graduated",
+      "I have graduated",
+    ],
+    correctFixIndex: 0,
+    turkishBrainTr:
+      "Türkçede 'mezunum / mezun oldum' ifadesi durum/edilgen gibi algılanıp 'am graduated' kurulur.",
+    nativeRuleTr:
+      "Modern İngilizcede 'graduate' aktif fiildir: 'I graduated from college in 2021.' (Geçmiş tarih 'in 2021' olduğu için Past Simple gerekir!)",
+    bonusExamples: [
+      {
+        en: "My sister graduated from the University of Michigan last May.",
+        tr: "Kız kardeşim geçen mayısta Michigan Üniversitesinden mezun oldu.",
+      },
+      {
+        en: "She graduated with a degree in computer science.",
+        tr: "Bilgisayar bilimi derecesiyle mezun oldu.",
+      },
+    ],
+  },
+  {
+    id: "tk-be-06",
+    level: "B1",
+    category: "to-be-trap",
+    brokenTokens: ["My", "younger", "brother", "wants", "to", "be", "architect."],
+    culpritIndices: [5, 6],
+    brokenEn: "My younger brother wants to be architect.",
+    correctEn: "My younger brother wants to be an architect.",
+    highlightCorrect: "an architect",
+    meaningTr: "Küçük kardeşim mimar olmak istiyor.",
+    fixChoices: [
+      "an architect",
+      "the architect",
+      "architects",
+    ],
+    correctFixIndex: 0,
+    turkishBrainTr:
+      "Türkçede meslek söylerken 'bir' kelimesi gerekmediği için ('mimar olmak') belirsiz artikel ('a/an') unutulur.",
+    nativeRuleTr:
+      "İngilizcede tekil meslek adlarının önünde daima 'a' veya 'an' bulunur: 'a nurse', 'an engineer', 'an architect'.",
+    bonusExamples: [
+      {
+        en: "Her father has been a high school teacher for twenty years.",
+        tr: "Babası yirmi yıldır lise öğretmeni.",
+      },
+      {
+        en: "Are you training to become a commercial pilot?",
+        tr: "Ticari pilot olmak için mi eğitim alıyorsun?",
+      },
+    ],
+  },
+  {
+    id: "tk-unc-07",
+    level: "B1",
+    category: "uncountable",
+    brokenTokens: ["The", "technology", "has", "changed", "how", "people", "work", "remotely."],
+    culpritIndices: [0, 1],
+    brokenEn: "The technology has changed how people work remotely.",
+    correctEn: "Technology has changed how people work remotely.",
+    highlightCorrect: "Technology",
+    meaningTr: "Teknoloji insanların uzaktan çalışma biçimini değiştirdi.",
+    fixChoices: [
+      "Technology",
+      "A technology",
+      "Technologies",
+    ],
+    correctFixIndex: 0,
+    turkishBrainTr:
+      "Soyut kavramı büyük ve önemli hissettiğimizde önüne fazladan 'The' ekleme eğilimi oluşur.",
+    nativeRuleTr:
+      "Genel anlamdaki soyut ve sayılamayan isimler (technology, music, education, freedom, life) başında 'the' olmadan kullanılır.",
+    bonusExamples: [
+      {
+        en: "Education opens doors that talent alone cannot.",
+        tr: "Eğitim, tek başına yeteneğin açamadığı kapıları açar.",
+      },
+      {
+        en: "Good communication builds trust across remote teams.",
+        tr: "İyi iletişim uzaktan çalışan ekipler arasında güven inşa eder.",
+      },
+    ],
+  },
+  {
+    id: "tk-tense-06",
+    level: "B1",
+    category: "tense-bridge",
+    brokenTokens: ["We", "have", "been", "waiting", "here", "since", "three", "hours."],
+    culpritIndices: [5, 6, 7],
+    brokenEn: "We have been waiting here since three hours.",
+    correctEn: "We have been waiting here for three hours.",
+    highlightCorrect: "for three hours",
+    meaningTr: "Üç saattir burada bekliyoruz.",
+    fixChoices: [
+      "for three hours",
+      "from three hours",
+      "during three hours",
+    ],
+    correctFixIndex: 0,
+    turkishBrainTr:
+      "Türkçede '-dir/-dır' eki hem başlangıç noktası hem uzunluk için kullanıldığından 'since' süreyle eşleştirilir.",
+    nativeRuleTr:
+      "Süre uzunluğu için 'FOR' ('for three hours / for two weeks'); başlangıç noktası için 'SINCE' ('since noon / since 2022') kullanılır.",
+    bonusExamples: [
+      {
+        en: "I've been working on this prototype for four days.",
+        tr: "Dört gündür bu prototip üzerinde çalışıyorum.",
+      },
+      {
+        en: "She has lived in Denver since last September.",
+        tr: "Geçen eylülden beri Denver'da yaşıyor.",
+      },
+    ],
+  },
+  {
+    id: "tk-tense-07",
+    level: "A2",
+    category: "tense-bridge",
+    brokenTokens: ["My", "daughter", "was", "born", "in", "May", "5th."],
+    culpritIndices: [4, 5, 6],
+    brokenEn: "My daughter was born in May 5th.",
+    correctEn: "My daughter was born on May 5th.",
+    highlightCorrect: "on May 5th",
+    meaningTr: "Kızım 5 Mayıs'ta doğdu.",
+    fixChoices: [
+      "on May 5th",
+      "at May 5th",
+      "to May 5th",
+    ],
+    correctFixIndex: 0,
+    turkishBrainTr:
+      "Ay görünce refleks olarak 'in' seçilir ('in May'), fakat yanında gün sayısı olduğu gözden kaçar.",
+    nativeRuleTr:
+      "Sadece ay veya yıl için 'IN' ('in May', 'in 2020'), ama belirli bir gün/tarih girdiğinde daima 'ON' ('on May 5th', 'on Monday') kullanılır.",
+    bonusExamples: [
+      {
+        en: "The new store opens on October 12th.",
+        tr: "Yeni mağaza 12 Ekim'de açılıyor.",
+      },
+      {
+        en: "We usually take our family trip in July.",
+        tr: "Aile tatilimizi genellikle temmuzda yaparız.",
+      },
+    ],
+  },
+  {
+    id: "tk-cls-07",
+    level: "B1",
+    category: "clause-order",
+    brokenTokens: ["According", "to", "me,", "remote", "work", "improves", "focus."],
+    culpritIndices: [0, 1, 2],
+    brokenEn: "According to me, remote work improves focus.",
+    correctEn: "In my opinion, remote work improves focus.",
+    highlightCorrect: "In my opinion,",
+    meaningTr: "Bana göre uzaktan çalışma odaklanmayı artırıyor.",
+    fixChoices: [
+      "In my opinion,",
+      "According to my view,",
+      "For my opinion,",
+    ],
+    correctFixIndex: 0,
+    turkishBrainTr:
+      "Türkçedeki 'bana göre' ifadesi kelime kelime 'according to me' diye çevrilir.",
+    nativeRuleTr:
+      "'According to' yalnızca başkalarının/raporların görüşü için kullanılır ('according to the study'). Kendi fikrin için 'In my opinion' veya 'I think' de!",
+    bonusExamples: [
+      {
+        en: "In my opinion, smaller classes help students speak more.",
+        tr: "Bana göre daha küçük sınıflar öğrencilerin daha fazla konuşmasına yardımcı olur.",
+      },
+      {
+        en: "According to the latest survey, commuting times are dropping.",
+        tr: "Son ankete göre işe gidiş geliş süreleri azalıyor.",
+      },
+    ],
+  },
+  {
+    id: "tk-cls-08",
+    level: "B2",
+    category: "clause-order",
+    brokenTokens: ["My", "advisor", "recommended", "me", "to", "apply", "for", "the", "grant."],
+    culpritIndices: [2, 3, 4],
+    brokenEn: "My advisor recommended me to apply for the grant.",
+    correctEn: "My advisor recommended that I apply for the grant.",
+    highlightCorrect: "recommended that I apply",
+    meaningTr: "Danışmanım hibe programına başvurmamı tavsiye etti.",
+    fixChoices: [
+      "recommended that I apply",
+      "recommended to me apply",
+      "recommended me applying",
+    ],
+    correctFixIndex: 0,
+    turkishBrainTr:
+      "'advise me to' kalıbı yüzünden 'recommend' fiiline de aynı yapı ('me to') uygulanır.",
+    nativeRuleTr:
+      "'recommend' asla 'kişi + to V1' almaz! Doğrusu: 'recommend that + özne + V1' veya 'recommend + V-ing' ('recommended applying').",
+    bonusExamples: [
+      {
+        en: "She recommended booking the cabin at least a month ahead.",
+        tr: "Kulübeyi en az bir ay önceden ayırtmamızı tavsiye etti.",
+      },
+      {
+        en: "The dentist recommended that he floss every night.",
+        tr: "Diş hekimi her gece diş ipi kullanmasını tavsiye etti.",
+      },
+    ],
+  },
+  {
+    id: "tk-adj-05",
+    level: "B1",
+    category: "adjective-adverb",
+    brokenTokens: ["We", "didn't", "have", "no", "time", "to", "grab", "lunch."],
+    culpritIndices: [1, 2, 3],
+    brokenEn: "We didn't have no time to grab lunch.",
+    correctEn: "We didn't have any time to grab lunch.",
+    highlightCorrect: "didn't have any",
+    meaningTr: "Öğle yemeği kapmak için hiç vaktimiz yoktu.",
+    fixChoices: [
+      "didn't have any",
+      "didn't have none",
+      "hadn't no",
+    ],
+    correctFixIndex: 0,
+    turkishBrainTr:
+      "Türkçede 'hiç vaktimiz yoktu' çift olumsuzluk taşıdığı için İngilizcede de 'didn't + no' yan yana yazılır.",
+    nativeRuleTr:
+      "Standart İngilizcede tek cümlecikte çift olumsuzluk olmaz: ya 'didn't have ANY time' ya da 'had NO time' seçilir.",
+    bonusExamples: [
+      {
+        en: "There wasn't any parking left near the stadium.",
+        tr: "Stadyumun yakınında hiç park yeri kalmamıştı.",
+      },
+      {
+        en: "She had no idea the flight had been moved up.",
+        tr: "Uçuşun öne alındığından hiç haberi yoktu.",
+      },
+    ],
+  },
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1505,8 +1970,8 @@ const TURKLISH_SCANNER_RULES: TurklishScannerRule[] = [
   {
     id: "rule-emphasize-on",
     category: "extra-preposition",
-    pattern: /\b(emphasiz(?:e|ed|es|ing)|stress(?:ed|es|ing)?)\s+(?:on|about)\b/gi,
-    replace: "$1",
+    pattern: /\b(?:(emphasiz(?:e|ed|es|ing))\s+(?:on|about)|(stress(?:ed|es|ing)?)\s+on)\b/gi,
+    replace: (_, e: string, s: string) => e || s,
     labelTr: "emphasize + on/about",
     turkishBrainTr: "'Üzerinde durmak' çağrışımı 'emphasize' fiiline fazladan edat ekletmiş.",
     ruleTr: "Fiil olarak 'emphasize something' edatsızdır; isim olarak 'put emphasis ON'.",
@@ -1514,7 +1979,7 @@ const TURKLISH_SCANNER_RULES: TurklishScannerRule[] = [
   {
     id: "rule-married-with",
     category: "extra-preposition",
-    pattern: /(?<=(?:\b(?:am|is|are|was|were|be|been|being|get|gets|got|getting)|'(?:m|s|re))\s+)\bmarried\s+with\b/gi,
+    pattern: /(?<=(?:\b(?:am|is|are|was|were|be|been|being|get|gets|got|getting)|'(?:m|s|re))\s+)\bmarried\s+with(?!\s+(?:a\s+(?:child|baby|son|daughter|kid)|one|two|three|four|five|six|seven|eight|nine|ten|\d+|no|several|many|young|grown)\s+(?:kid|kids|child|children|son|sons|daughter|daughters|baby|babies)\b)\b/gi,
     replace: "married to",
     labelTr: "be married with",
     turkishBrainTr: "'Biriyle evli olmak' ifadesinden birebir 'with' aktarılmış.",
@@ -1523,7 +1988,7 @@ const TURKLISH_SCANNER_RULES: TurklishScannerRule[] = [
   {
     id: "rule-marry-with",
     category: "extra-preposition",
-    pattern: /\b(marr(?:y|ied|ies|ying))\s+with\b/gi,
+    pattern: /\b(marr(?:y|ied|ies|ying))\s+with(?!\s+(?:a\s+(?:child|baby|son|daughter|kid)|one|two|three|four|five|six|seven|eight|nine|ten|\d+|no|several|many|young|grown)\s+(?:kid|kids|child|children|son|sons|daughter|daughters|baby|babies)\b)\b/gi,
     replace: "$1",
     labelTr: "marry + with",
     turkishBrainTr: "Türkçede 'biriYLE evlenmek' olduğu için 'with' eklenmiş.",
@@ -1541,8 +2006,8 @@ const TURKLISH_SCANNER_RULES: TurklishScannerRule[] = [
   {
     id: "rule-explain-me",
     category: "extra-preposition",
-    pattern: /\b(explain(?:ed|s|ing)?)\s+(me|him|her|us|them)\b/gi,
-    replace: "$1 to $2",
+    pattern: /\b(explain(?:ed|s|ing)?)\s+(?:(me|him|us)\b|(her|them)(?=\s+(?:the|a|an|this|that|these|those|it|what|why|how|where|when|everything|nothing|something|all)\b))/gi,
+    replace: (_, v: string, p1: string, p2: string) => `${v} to ${p1 || p2}`,
     labelTr: "explain + kişi (to eksik)",
     turkishBrainTr: "'Tell me' kalıbına benzetilerek 'explain me' kurulmuş.",
     ruleTr: "'explain' kişiyi 'to' ile alır: 'explain to me'.",
@@ -1560,7 +2025,7 @@ const TURKLISH_SCANNER_RULES: TurklishScannerRule[] = [
   {
     id: "rule-listen-no-to",
     category: "extra-preposition",
-    pattern: /\b(listen(?:ed|s|ing)?)\s+(music|jazz|rock|pop|podcasts?|radio|me|him|her|us|them|the\s+(?:music|radio|teacher|song|news))\b/gi,
+    pattern: /(?<!\b(?:daily|weekly|monthly|english|active|good|great|extra|more|audio)\s+)\b(listen(?:ed|s|ing)?)\s+(music|jazz|rock|pop|podcasts?|radio|me|him|her|us|them|the\s+(?:music|radio|teacher|song|news))\b/gi,
     replace: "$1 to $2",
     labelTr: "listen (to eksik)",
     turkishBrainTr: "Türkçede 'müzik dinlemek' edatsız olduğu için 'to' düşmüş.",
@@ -1569,7 +2034,7 @@ const TURKLISH_SCANNER_RULES: TurklishScannerRule[] = [
   {
     id: "rule-depend-of",
     category: "extra-preposition",
-    pattern: /\b(depend(?:s|ed|ing)?)\s+(?:of|from|to)\b/gi,
+    pattern: /\b(depend(?:s|ed|ing)?)\s+(?:of|from|to(?!\s+(?:a\s+)?(?:large|great|certain|significant|huge|lesser|less|some)\s+(?:extent|degree)\b))\b/gi,
     replace: "$1 on",
     labelTr: "depend + yanlış edat",
     turkishBrainTr: "'Depend' için yanlış edat seçilmiş.",
@@ -1662,7 +2127,7 @@ const TURKLISH_SCANNER_RULES: TurklishScannerRule[] = [
   {
     id: "rule-open-light",
     category: "wrong-verb",
-    pattern: /\b(open(?:ed|s|ing)?)\s+(the\s+)?(light|lights|tv|television|computer|laptop|radio|ac|air\s+conditioner|heater|lamp)\b/gi,
+    pattern: /(?<!\b(?:the|an|a|flipped|wide|half)\s+)\b(open(?:ed|s|ing)?)\s+(the\s+)?(light|lights|tv|television|computer|radio|ac|air\s+conditioner|heater|lamp)\b/gi,
     replace: (_, v: string, art: string, noun: string) => {
       const low = v.toLowerCase();
       const mapped =
@@ -1682,7 +2147,7 @@ const TURKLISH_SCANNER_RULES: TurklishScannerRule[] = [
   {
     id: "rule-close-light",
     category: "wrong-verb",
-    pattern: /\b(close(?:d|s|ing)?)\s+(the\s+)?(light|lights|tv|television|computer|laptop|radio|ac|air\s+conditioner|heater|lamp)\b/gi,
+    pattern: /\b(close(?:d|s|ing)?)\s+(the\s+)?(light|lights|computer|lamp|air\s+conditioner)\b/gi,
     replace: (_, v: string, art: string, noun: string) => {
       const low = v.toLowerCase();
       const mapped =
@@ -1695,9 +2160,9 @@ const TURKLISH_SCANNER_RULES: TurklishScannerRule[] = [
               : "turn off";
       return `${mapped} ${art ?? ""}${noun}`;
     },
-    labelTr: "close the light/TV",
-    turkishBrainTr: "Türkçede 'ışığı/TV'yi kapat' birebir 'close' ile çevrilmiş.",
-    ruleTr: "Elektrikli cihazlar için 'turn off / switch off' kullanılır.",
+    labelTr: "close the light",
+    turkishBrainTr: "Türkçede 'ışığı/bilgisayarı kapat' birebir 'close' ile çevrilmiş.",
+    ruleTr: "Işık ve elektrikli cihazlar için 'turn off / switch off' kullanılır.",
   },
   {
     id: "rule-make-photo",
@@ -1927,7 +2392,7 @@ const TURKLISH_SCANNER_RULES: TurklishScannerRule[] = [
   {
     id: "rule-suggest-me-to",
     category: "clause-order",
-    pattern: /\b(suggest(?:ed|s|ing)?|recommend(?:ed|s|ing)?)\s+(me|him|her|us|them|you)\s+to\s+([a-z]+)\b/gi,
+    pattern: /\b(suggest(?:ed|s|ing)?)\s+(me|him|her|us|them|you)\s+to\s+([a-z]+)\b/gi,
     replace: (_, v: string, pron: string, base: string) => {
       const subjMap: Record<string, string> = {
         me: "I",
@@ -1941,7 +2406,7 @@ const TURKLISH_SCANNER_RULES: TurklishScannerRule[] = [
     },
     labelTr: "suggest + kişi + to V1",
     turkishBrainTr: "'advise me to' kalıbı 'suggest' fiiline taşınmış.",
-    ruleTr: "'suggest/recommend' arkasından 'V-ing' veya 'that + özne + V1' alır.",
+    ruleTr: "'suggest' arkasından 'V-ing' veya 'that + özne + V1' alır.",
   },
   {
     id: "rule-look-forward-to-v1",
@@ -1976,7 +2441,7 @@ const TURKLISH_SCANNER_RULES: TurklishScannerRule[] = [
   {
     id: "rule-very-like",
     category: "adjective-adverb",
-    pattern: /\bvery\s+(like|love|enjoy|hate|want)\b/gi,
+    pattern: /\bvery\s+(like|love|enjoy|hate|want)(?!-)\b/gi,
     replace: "really $1",
     labelTr: "very + fiil",
     turkishBrainTr: "Türkçede 'çok seviyorum' doğrudan fiil önüne geldiği için 'very like' kurulmuş.",
@@ -2024,6 +2489,133 @@ const TURKLISH_SCANNER_RULES: TurklishScannerRule[] = [
     labelTr: "one of + tekil isim",
     turkishBrainTr: "'Bir arkadaş' düşüncesiyle isim tekil bırakılmış.",
     ruleTr: "'one of + ÇOĞUL İSİM' gerekir ('one of my friends'), ama fiil tekil kalır!",
+  },
+  {
+    id: "rule-according-to-me",
+    category: "clause-order",
+    pattern: /\baccording\s+to\s+me\b/gi,
+    replace: "in my opinion",
+    labelTr: "according to me",
+    turkishBrainTr: "'Bana göre' ifadesi birebir 'according to me' diye çevrilmiş.",
+    ruleTr: "Kendi fikrin için 'in my opinion' veya 'I think' kullan; 'according to' yalnızca dış kaynaklar içindir.",
+  },
+  {
+    id: "rule-wait-you",
+    category: "extra-preposition",
+    pattern: /\b(wait(?:ed|ing|s)?)\s+(me|you|him|her|us|them)\b/gi,
+    replace: "$1 for $2",
+    labelTr: "wait + for eksik",
+    turkishBrainTr: "Türkçede 'seni beklemek' edatsız olduğu için 'for' düşmüş.",
+    ruleTr: "'wait' birini beklerken daima 'for' alır ('wait for you').",
+  },
+  {
+    id: "rule-arrive-to",
+    category: "extra-preposition",
+    pattern: /\b([Aa]rriv(?:e|ed|es|ing))\s+to\s+(?:(the|a|an|my|our|your|his|her|their|this|that)\s+([a-z]+)|(work|school|home|class|office|airport|station|hotel|hospital|downtown)\b|([A-Z][a-z]+)\b)/g,
+    replace: (_, v: string, det: string, noun: string, place: string, city: string) => {
+      if (city) return `${v} in ${city}`;
+      if (place) return place.toLowerCase() === "home" ? `${v} home` : `${v} at ${place}`;
+      return `${v} at ${det} ${noun}`;
+    },
+    labelTr: "arrive + to",
+    turkishBrainTr: "Türkçedeki '-e varmak' eki yüzünden 'to' eklenmiş.",
+    ruleTr: "'arrive' asla 'to' almaz; küçük mekânlar için 'arrive at', şehir/ülke için 'arrive in' kullanılır.",
+  },
+  {
+    id: "rule-reach-to",
+    category: "extra-preposition",
+    pattern: /\b(reach(?:ed|es|ing)?)\s+to\s+(a|an|the|our|my|your)(?!\s+(?:top|shelf|ceiling|sky|floor|ground|back|side|bottom|upper|lower|highest|handle|switch|knob)\b)\b/gi,
+    replace: "$1 $2",
+    labelTr: "reach + to",
+    turkishBrainTr: "'ulaşmak' fiilindeki '-e/-a' yüzünden 'reach' sonrasına 'to' eklenmiş.",
+    ruleTr: "'reach' geçişlidir; edatsız doğrudan nesne alır ('reach an agreement').",
+  },
+  {
+    id: "rule-responsible-from",
+    category: "extra-preposition",
+    pattern: /\bresponsible\s+from\b/gi,
+    replace: "responsible for",
+    labelTr: "responsible from",
+    turkishBrainTr: "Türkçedeki '-den sorumlu' eki 'from' olarak çevrilmiş.",
+    ruleTr: "Doğru kalıp her zaman 'responsible FOR something' şeklindedir.",
+  },
+  {
+    id: "rule-give-decision",
+    category: "wrong-verb",
+    pattern: /\b(giv(?:e|es|ing)|gave)\s+(a|an|the|my|your|our)?\s*((?:quick|tough|final|big|good|bad)\s+)?(decision)\b/gi,
+    replace: (_, v: string, det: string, adj: string, noun: string) => {
+      const low = v.toLowerCase();
+      const mapped =
+        low === "gave" ? "made" : low === "giving" ? "making" : low === "gives" ? "makes" : "make";
+      const d = det ? `${det} ` : "";
+      const a = adj ?? "";
+      return `${mapped} ${d}${a}${noun}`;
+    },
+    labelTr: "give a decision",
+    turkishBrainTr: "Türkçedeki 'karar vermek' fiili birebir 'give' olarak kurulmuş.",
+    ruleTr: "İngilizcede karar verirken 'make a decision' kullanılır.",
+  },
+  {
+    id: "rule-make-homework",
+    category: "wrong-verb",
+    pattern: /\b(mak(?:e|es|ing)|made)\s+(my|your|his|her|our|their|the)?\s*(homework|housework|laundry)\b/gi,
+    replace: (_, v: string, det: string, noun: string) => {
+      const low = v.toLowerCase();
+      const mapped =
+        low === "made" ? "did" : low === "making" ? "doing" : low === "makes" ? "does" : "do";
+      const d = det ? `${det} ` : "";
+      return `${mapped} ${d}${noun}`;
+    },
+    labelTr: "make homework",
+    turkishBrainTr: "'yapmak' fiili görev/ödev bağlamında 'make' ile karıştırılmış.",
+    ruleTr: "Ödev ve ev işleri için 'do' kullanılır ('do your homework', 'do laundry').",
+  },
+  {
+    id: "rule-close-tv",
+    category: "wrong-verb",
+    pattern: /\b(clos(?:e|ed|es|ing))\s+(the\s+)?(tv|television|radio|ac|heater|stove)\b/gi,
+    replace: (_, v: string, det: string, noun: string) => {
+      const low = v.toLowerCase();
+      const mapped =
+        low === "closed"
+          ? "turned off"
+          : low === "closing"
+            ? "turning off"
+            : low === "closes"
+              ? "turns off"
+              : "turn off";
+      return `${mapped} ${det ?? ""}${noun}`;
+    },
+    labelTr: "close the TV",
+    turkishBrainTr: "Türkçede cihaz kapatmak için de 'kapatmak' dendiğinden 'close' seçilmiş.",
+    ruleTr: "Elektrikli cihazlar için 'turn off / switch off' kullanılır.",
+  },
+  {
+    id: "rule-am-graduated",
+    category: "to-be-trap",
+    pattern: /\b(I)\s+(?:am|was)\s+graduated\b/gi,
+    replace: "$1 graduated",
+    labelTr: "am graduated",
+    turkishBrainTr: "'Mezunum / mezun oldum' ifadesi edilgen gibi kurulmuş.",
+    ruleTr: "'graduate' aktif fiildir: 'I graduated from...' kullanılır.",
+  },
+  {
+    id: "rule-recommend-me-to",
+    category: "clause-order",
+    pattern: /\b(recommend(?:ed|s|ing)?)\s+(me|him|her|us|them)\s+to\s+([a-z]+)\b/gi,
+    replace: (_, verb: string, obj: string, base: string) => {
+      const subjMap: Record<string, string> = {
+        me: "I",
+        him: "he",
+        her: "she",
+        us: "we",
+        them: "they",
+      };
+      return `${verb} that ${subjMap[obj.toLowerCase()] ?? obj} ${base}`;
+    },
+    labelTr: "recommend + kişi + to",
+    turkishBrainTr: "'advise me to' kalıbı 'recommend' fiiline de taşınmış.",
+    ruleTr: "'recommend' sonrasında 'that + özne + V1' veya 'V-ing' kullanılır.",
   },
 ];
 
@@ -2073,10 +2665,20 @@ export const TURKLISH_SCANNER_PRESETS: readonly {
     labelTr: "Geçmiş Anı (4 tuzak)",
     text: "Despite of the rain, she didn't went early and explained me why she married with him.",
   },
+  {
+    id: "preset-career",
+    labelTr: "Kariyer & İş (4 tuzak)",
+    text: "According to me, I am graduated early and I am responsible from helping teams give a decision.",
+  },
+  {
+    id: "preset-errands",
+    labelTr: "Ev & Seyahat (4 tuzak)",
+    text: "I will wait you until we arrive to the hotel, then please close the TV and make your homework.",
+  },
 ] as const;
 
 /**
- * Verilen herhangi bir İngilizce metni çevrimdışı olarak 42 Turklish kuralıyla tarar.
+ * Verilen herhangi bir İngilizce metni çevrimdışı olarak tüm Turklish kurallarıyla tarar.
  */
 export function scanTurklishText(input: string): TurklishScanReport {
   const originalText = input.trim();
@@ -2102,6 +2704,16 @@ export function scanTurklishText(input: string): TurklishScanReport {
       if (
         rule.id === "rule-although-but" &&
         !/\b(?:although|though|even\s+though)\b[^.!?]*$/i.test(
+          originalText.slice(0, m.index)
+        )
+      ) {
+        continue;
+      }
+      if (
+        rule.id === "rule-when-will" &&
+        /^when\b/i.test(m[0]) &&
+        !/\bthat\s*$/i.test(originalText.slice(0, m.index)) &&
+        /\b(?:know|knows|knew|known|knowing|sure|certain|ask|asks|asked|asking|wonder|wonders|wondered|wondering|tell|tells|told|telling|check|checks|checked|decide|decides|decided|confirm|confirms|explain|explains|see|remember|forget|predict|clarify|curious|idea|matter)\b(?:\s+(?:me|us|him|her|them|you|out|about))?\s*$/i.test(
           originalText.slice(0, m.index)
         )
       ) {

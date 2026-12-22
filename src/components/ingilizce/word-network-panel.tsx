@@ -13,9 +13,6 @@ import type {
 import {
   formatShortGloss,
   getWordNetwork,
-  isWordNetworkReady,
-  prepareWordNetwork,
-  type WordNetworkResult,
   type NetworkJumpReason,
   type WordContextExample,
 } from "@/lib/ingilizce/word-network";
@@ -30,15 +27,6 @@ import {
 
 const numberFmt = new Intl.NumberFormat("tr-TR");
 const INITIAL_CONTEXT_COUNT = 5;
-const EMPTY_NETWORK: WordNetworkResult = {
-  family: [],
-  relatedPhrases: [],
-  phraseSiblings: [],
-  contextExamples: [],
-  totalContextCount: 0,
-  totalRelatedPhraseCount: 0,
-  totalLinks: 0,
-};
 
 function StatusDot({ status }: { status: MasteryStatus | undefined }) {
   if (!status || status === "none") return null;
@@ -186,40 +174,16 @@ export const WordNetworkPanel = memo(function WordNetworkPanel({
   variant = "overlay",
 }: WordNetworkPanelProps) {
   const wordLookup = useWordLookup();
-  const [expandedContextFor, setExpandedContextFor] = useState<string | null>(null);
-  const showAllContext = expandedContextFor === item.id;
-
-  const [loaded, setLoaded] = useState<{
-    item: LexiconItem;
-    bundle: LexiconBundle;
-    network?: WordNetworkResult;
-  } | null>(null);
-  const indexReady = isWordNetworkReady(bundle);
-  const syncNetwork = useMemo(
-    () => (indexReady ? getWordNetwork(item, bundle, { maxContext: 16 }) : null),
-    [indexReady, item, bundle]
-  );
-  const asyncResult = loaded?.item === item && loaded.bundle === bundle ? loaded : null;
-  const resolvedNetwork = syncNetwork ?? asyncResult?.network ?? null;
-  const network = resolvedNetwork ?? EMPTY_NETWORK;
-  const hasSettled = syncNetwork !== null || asyncResult !== null;
+  const [showAllContext, setShowAllContext] = useState(false);
 
   useEffect(() => {
-    if (indexReady) return;
-    let active = true;
-    void prepareWordNetwork(bundle).then(() => {
-      if (active) {
-        setLoaded({
-          item,
-          bundle,
-          network: getWordNetwork(item, bundle, { maxContext: 16 }),
-        });
-      }
-    }).catch(() => {
-      if (active) setLoaded({ item, bundle });
-    });
-    return () => { active = false; };
-  }, [indexReady, item, bundle]);
+    setShowAllContext(false);
+  }, [item.id]);
+
+  const network = useMemo(
+    () => getWordNetwork(item, bundle, { maxContext: 16 }),
+    [item, bundle]
+  );
 
   const isPhrase = isPhraseTrack(item.t);
   const visibleContexts = showAllContext
@@ -308,12 +272,7 @@ export const WordNetworkPanel = memo(function WordNetworkPanel({
             "app-scroll min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-y-contain pr-0.5 pb-1"
         )}
       >
-        {!resolvedNetwork ? (
-          <p className="py-6 text-center text-[13px] text-muted-foreground" role="status">
-            {!hasSettled ? "Kelime bağlantıları aranıyor…" : "Kelime bağlantıları yüklenemedi."}
-          </p>
-        ) : null}
-        {resolvedNetwork && isEmpty ? (
+        {isEmpty ? (
           <p
             data-testid="network-empty-state"
             className="py-6 text-center text-[13px] text-muted-foreground"
@@ -520,7 +479,7 @@ export const WordNetworkPanel = memo(function WordNetworkPanel({
               <button
                 type="button"
                 data-testid="network-context-more"
-                onClick={() => setExpandedContextFor(item.id)}
+                onClick={() => setShowAllContext(true)}
                 className="glass-control inline-flex min-h-[40px] w-full items-center justify-center rounded-xl px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 Daha fazla örnek göster (+{numberFmt.format(hiddenContextCount)})

@@ -50,11 +50,8 @@ export function useGrammarLabStore() {
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setSnapshot(readSnapshotFromStorage());
-      setHydrated(true);
-    }, 0);
-    return () => window.clearTimeout(timer);
+    setSnapshot(readSnapshotFromStorage());
+    setHydrated(true);
   }, []);
 
   const updateSnapshot = useCallback(

@@ -65,9 +65,6 @@ export function GrammarSpeakProvider({
     <GrammarSpeakContext.Provider value={value}>
       {children}
       <GrammarSpeakPracticeModal
-        // Portal adaptörü: hedef cümle değişince modal yeniden anahtarlanır;
-        // böylece effect içinde setState ile durum sıfırlamaya gerek kalmaz.
-        key={target ? `${target.en}|${target.contextLabel ?? ""}` : "closed"}
         target={target}
         settings={settings}
         onClose={handleClose}

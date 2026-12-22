@@ -53,14 +53,14 @@ describe("6-Method Active Grammar Studio — Corpus & Integrity", () => {
     );
   });
 
-  it("covers all 6 methods, 24 topic labs, 696+ examples, and A1-C2 levels richly", () => {
+  it("covers all 6 methods, 24 topic labs, 852+ examples, and A1-C2 levels richly", () => {
     assert.equal(GRAMMAR_LAB_METHODS.length, 6);
-    assert.equal(MEANING_FIRST_ITEMS.length, 24);
-    assert.equal(MINIMAL_PAIR_DRILLS.length, 36);
+    assert.equal(MEANING_FIRST_ITEMS.length, 30);
+    assert.equal(MINIMAL_PAIR_DRILLS.length, 42);
     assert.equal(GRAMMAR_TOPIC_LABS.length, 24);
-    assert.ok(TRANSFORMATION_CHAINS.length >= 12);
-    assert.ok(PRODUCTION_ITEMS.length >= 24);
-    assert.ok(AUDIO_PATTERN_ITEMS.length >= 24);
+    assert.ok(TRANSFORMATION_CHAINS.length >= 18);
+    assert.ok(PRODUCTION_ITEMS.length >= 30);
+    assert.ok(AUDIO_PATTERN_ITEMS.length >= 30);
     assert.ok(SRS_VARIANT_BANK.length >= 32);
 
     const levels = new Set(MEANING_FIRST_ITEMS.map((i) => i.level));
@@ -87,8 +87,8 @@ describe("6-Method Active Grammar Studio — Corpus & Integrity", () => {
       (sum, t) => sum + t.drills.length,
       0
     );
-    assert.equal(totalTopicExamples, 144);
-    assert.equal(totalTopicDrills, 120);
+    assert.equal(totalTopicExamples, 192);
+    assert.equal(totalTopicDrills, 144);
   });
 
   it("deterministicShuffle never returns the identical order for multi-chunk items", () => {
@@ -328,7 +328,7 @@ describe("Personal Mistake Notebook & Spaced Repetition (SRS)", () => {
 
     const stats = computeLabOverallStats(snap, t0 + DAY_MS);
     assert.equal(stats.completedTopicDrills, 1);
-    assert.equal(stats.totalTopicDrills, 120);
+    assert.equal(stats.totalTopicDrills, 144);
     assert.equal(stats.totalCompleted, 1);
     assert.equal(stats.dueSrsCount, 1);
 

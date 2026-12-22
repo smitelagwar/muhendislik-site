@@ -85,7 +85,7 @@ export function PWAInstallButton({
             role="dialog"
             aria-modal="true"
             aria-label="iPhone veya iPad kurulum rehberi"
-            className="fixed inset-0 z-[140] flex items-center justify-center bg-black/55 p-4 md:bg-black/50 md:backdrop-blur-xs"
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 p-4 md:bg-black/50 md:backdrop-blur-xs"
             onClick={() => setShowIOSGuide(false)}
           >
             <div
@@ -119,4 +119,3 @@ export function PWAInstallButton({
 
   return null;
 }
-

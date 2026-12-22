@@ -215,7 +215,7 @@ export const MINIMAL_PAIR_EXAMPLES_ADV: Record<string, MinimalPairExampleSet> = 
         contextTr: "Anı",
       },
       {
-        en: "That brick building on the corner used to be a silent cinema.",
+        en: "That brick building on the corner used to be a silent movie theater.",
         tr: "Köşedeki o tuğla bina eskiden bir sessiz sinemaydı.",
         highlight: "used to be",
         contextTr: "Şehir",
@@ -227,7 +227,7 @@ export const MINIMAL_PAIR_EXAMPLES_ADV: Record<string, MinimalPairExampleSet> = 
         contextTr: "Günlük",
       },
       {
-        en: "Did you use to walk to primary school with your cousins?",
+        en: "Did you use to walk to elementary school with your cousins?",
         tr: "Eskiden ilkokula kuzenlerinle yürüyerek mi giderdin?",
         highlight: "Did you use to walk",
         contextTr: "Aile",
@@ -490,9 +490,9 @@ export const MINIMAL_PAIR_EXAMPLES_ADV: Record<string, MinimalPairExampleSet> = 
         contextTr: "Doğa",
       },
       {
-        en: "The late autumn sun cast long shadows across the courtyard.",
+        en: "The late fall sun cast long shadows across the courtyard.",
         tr: "Geç sonbahar güneşi avluya uzun gölgeler düşürdü.",
-        highlight: "late autumn",
+        highlight: "late fall",
         contextTr: "Edebiyat",
       },
       {

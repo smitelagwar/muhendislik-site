@@ -1071,7 +1071,7 @@ export const MEANING_FIRST_EXAMPLES: Record<string, MeaningFirstExampleSet> = {
         contextTr: "Tarih",
       },
       {
-        en: "Several confidential files are alleged to have been leaked last autumn.",
+        en: "Several confidential files are alleged to have been leaked last fall.",
         tr: "Bazı gizli dosyaların geçen sonbahar sızdırıldığı iddia ediliyor.",
         highlight: "to have been leaked",
         contextTr: "Hukuk",
@@ -1164,7 +1164,7 @@ export const MEANING_FIRST_EXAMPLES: Record<string, MeaningFirstExampleSet> = {
         contextTr: "Ekonomi",
       },
       {
-        en: "The restored theater may well sell out its entire autumn season.",
+        en: "The restored theater may well sell out its entire fall season.",
         tr: "Restore edilen tiyatro tüm sonbahar sezonunun biletlerini pekâlâ tüketebilir.",
         highlight: "may well",
         contextTr: "Kültür",
@@ -1201,11 +1201,11 @@ export const MEANING_FIRST_EXAMPLES: Record<string, MeaningFirstExampleSet> = {
   "mf-c2-02": {
     sideA: [
       {
-        en: "After the cycling accident, he was taken straight to hospital.",
-        tr: "Bisiklet kazasından sonra doğrudan hastaneye (tedavi için) kaldırıldı.",
-        highlight: "to hospital",
+        en: "After the conviction, he spent three years in prison.",
+        tr: "Mahkûmiyetin ardından üç yıl hapiste (mahkûm olarak) kaldı.",
+        highlight: "in prison",
         contextTr: "Asli Amaç",
-        noteTr: "Artikelsiz kullanım kişinin kurumun asli rolünde (hasta/öğrenci/mahkûm) olduğunu belirtir.",
+        noteTr: "Artikelsiz kullanım kişinin kurumun asli rolünde (öğrenci/mahkûm/ibadet eden) olduğunu belirtir.",
       },
       {
         en: "Both twins start school in September.",
@@ -1214,9 +1214,9 @@ export const MEANING_FIRST_EXAMPLES: Record<string, MeaningFirstExampleSet> = {
         contextTr: "Eğitim",
       },
       {
-        en: "She studied comparative literature at university before becoming an editor.",
+        en: "She studied comparative literature in college before becoming an editor.",
         tr: "Editör olmadan önce üniversitede karşılaştırmalı edebiyat okudu.",
-        highlight: "at university",
+        highlight: "in college",
         contextTr: "Kariyer",
       },
       {

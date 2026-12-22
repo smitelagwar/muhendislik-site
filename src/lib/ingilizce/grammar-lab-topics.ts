@@ -1,12 +1,24 @@
+import { GRAMMAR_TOPIC_LAB_EXPANSIONS } from "./grammar-lab-topic-expansions";
 import { GRAMMAR_TOPIC_LABS_PART_1 } from "./grammar-lab-topics-1";
 import { GRAMMAR_TOPIC_LABS_PART_2 } from "./grammar-lab-topics-2";
 import type { GrammarLabSnapshot, GrammarTopicLab } from "./grammar-lab-types";
 import type { GrammarLevelId } from "./grammar-types";
 
-export const GRAMMAR_TOPIC_LABS: readonly GrammarTopicLab[] = [
+const RAW_GRAMMAR_TOPIC_LABS: readonly GrammarTopicLab[] = [
   ...GRAMMAR_TOPIC_LABS_PART_1,
   ...GRAMMAR_TOPIC_LABS_PART_2,
 ];
+
+export const GRAMMAR_TOPIC_LABS: readonly GrammarTopicLab[] =
+  RAW_GRAMMAR_TOPIC_LABS.map((lab) => {
+    const extra = GRAMMAR_TOPIC_LAB_EXPANSIONS[lab.id];
+    if (!extra) return lab;
+    return {
+      ...lab,
+      examples: [...lab.examples, ...extra.examples],
+      drills: [...lab.drills, ...extra.drills],
+    };
+  });
 
 export const GRAMMAR_TOPIC_LAB_BY_ID: Record<string, GrammarTopicLab> =
   Object.fromEntries(GRAMMAR_TOPIC_LABS.map((lab) => [lab.id, lab]));

@@ -146,6 +146,15 @@ const nextConfig: NextConfig = {
         source,
         headers: [{ key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" }],
       })),
+      // /ingilizce stüdyosu: genel /(.*) kuralındaki microphone=() bu rotada geçersiz
+      // kılınır; mikrofon izni yalnızca kullanıcı kayıt düğmesine bastığında istenir.
+      // Aynı başlık anahtarında son eşleşen kural kazandığı için bu blok genel
+      // /(.*) kuralından SONRA gelmelidir. Referrer-Policy genel kuralda korunur;
+      // Cross-Origin-Embedder-Policy bu rotada AÇILMAZ (YouTube iframe'i kilitler).
+      ...["/ingilizce", "/ingilizce/:path*"].map((source) => ({
+        source,
+        headers: [{ key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" }],
+      })),
       {
         source: "/_next/static/(.*)",
         headers: [

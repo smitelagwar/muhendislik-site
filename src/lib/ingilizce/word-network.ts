@@ -1976,7 +1976,10 @@ function buildCoreIndex(bundle: LexiconBundle): WordNetworkCoreIndex {
   return built;
 }
 
-function* indexContextSentences(bundle: LexiconBundle): Generator<void, WordContextIndex> {
+function buildContextIndex(bundle: LexiconBundle): WordContextIndex {
+  const cached = contextIndexCache.get(bundle);
+  if (cached) return cached;
+
   const sentenceRefs: IndexedSentenceRef[] = [];
   const tokenToSentences = new Map<string, number[]>();
   const reusableSeen = new Set<string>();
@@ -2020,61 +2023,14 @@ function* indexContextSentences(bundle: LexiconBundle): Generator<void, WordCont
         addSentence(item, ex.en, ex.tr, ex.k, e);
       }
     }
-    yield;
   }
-  return { sentenceRefs, tokenToSentences };
-}
 
-function buildContextIndex(bundle: LexiconBundle): WordContextIndex {
-  const cached = contextIndexCache.get(bundle);
-  if (cached) return cached;
-  const work = indexContextSentences(bundle);
-  let step = work.next();
-  while (!step.done) step = work.next();
-  contextIndexCache.set(bundle, step.value);
-  return step.value;
-}
-
-const pendingContextIndex = new WeakMap<LexiconBundle, Promise<void>>();
-
-export function isWordNetworkReady(bundle: LexiconBundle): boolean {
-  return contextIndexCache.has(bundle);
-}
-
-export async function prepareWordNetwork(bundle: LexiconBundle): Promise<void> {
-  if (contextIndexCache.has(bundle)) return;
-  const pending = pendingContextIndex.get(bundle);
-  if (pending) return pending;
-
-  const work = indexContextSentences(bundle);
-  const channel = new MessageChannel();
-  const scheduler = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
-  const yieldToBrowser = () => scheduler?.yield?.() ?? new Promise<void>((resolve) => {
-    channel.port1.onmessage = () => resolve();
-    channel.port2.postMessage(null);
-  });
-  const prepare = (async () => {
-    // Let React render the opened panel before starting the first slice.
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    for (;;) {
-      if (contextIndexCache.has(bundle)) return;
-      const until = performance.now() + 6;
-      do {
-        const step = work.next();
-        if (step.done) {
-          contextIndexCache.set(bundle, step.value);
-          return;
-        }
-      } while (performance.now() < until);
-      await yieldToBrowser();
-    }
-  })().finally(() => {
-    channel.port1.close();
-    channel.port2.close();
-    pendingContextIndex.delete(bundle);
-  });
-  pendingContextIndex.set(bundle, prepare);
-  return prepare;
+  const built: WordContextIndex = {
+    sentenceRefs,
+    tokenToSentences,
+  };
+  contextIndexCache.set(bundle, built);
+  return built;
 }
 
 function getCandidateSentenceIndices(
@@ -2698,7 +2654,7 @@ export function getWordNetworkPreviewCount(
 }
 
 /**
- * Cümle içi sözlük popover'ında bulunan bir kelimenin 9.452 kartlık sözlükteki
+ * Cümle içi sözlük popover'ında bulunan bir kelimenin 9.528 kartlık sözlükteki
  * gerçek kartına eşleştiricisi (mevcut kartın kendisi hariç).
  * Yalnızca hafif çekirdek dizini kullanır (~12 ms ilk seferde, sonra < 0.1 ms).
  */
@@ -2716,12 +2672,27 @@ export function resolveLexiconCardForLookup(
     result.surface,
   ].filter((k): k is string => Boolean(k && k.trim()));
 
+  const lookupKeys: string[] = [];
+  for (const raw of rawKeys) {
+    const normalized = raw.toLowerCase().replace(/’/g, "'").trim();
+    if (normalized && !lookupKeys.includes(normalized)) {
+      lookupKeys.push(normalized);
+    }
+    if (normalized.includes("/")) {
+      for (const part of normalized.split("/")) {
+        const clean = part.trim();
+        if (clean && !lookupKeys.includes(clean)) {
+          lookupKeys.push(clean);
+        }
+      }
+    }
+  }
+
   const candidates: LexiconItem[] = [];
   const seenIds = new Set<string>();
 
-  for (const raw of rawKeys) {
-    const normalized = raw.toLowerCase().replace(/’/g, "'").trim();
-    const hits = index.byHeadword.get(normalized);
+  for (const key of lookupKeys) {
+    const hits = index.byHeadword.get(key);
     if (!hits) continue;
     for (const h of hits) {
       if (excludeItemId && h.id === excludeItemId) continue;
@@ -2848,4 +2819,3 @@ export function warmWordNetworkIndex(bundle: LexiconBundle): void {
   buildCoreIndex(bundle);
   buildContextIndex(bundle);
 }
-

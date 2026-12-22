@@ -5,6 +5,7 @@ import {
   DECK_IDS,
   LEXICON_TRACKS,
   normalizeMasteryStatus,
+  type CustomWeakWord,
   type DeckCursorMap,
   type EnglishSettings,
   type LexiconBundle,
@@ -18,6 +19,7 @@ interface ExportPayloadV1 {
   settings: EnglishSettings;
   deckCursor: DeckCursorMap;
   progress: Record<string, ProgressRecord>;
+  customWeakWords?: Record<string, CustomWeakWord>;
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -107,7 +109,8 @@ function sanitizeDeckCursor(value: unknown): Partial<DeckCursorMap> | undefined 
 export function exportProgressJson(
   progress: Record<string, ProgressRecord>,
   settings: EnglishSettings,
-  deckCursor: DeckCursorMap
+  deckCursor: DeckCursorMap,
+  customWeakWords?: Record<string, CustomWeakWord>
 ): string {
   const payload: ExportPayloadV1 = {
     schemaVersion: 1,
@@ -115,6 +118,9 @@ export function exportProgressJson(
     settings,
     deckCursor,
     progress,
+    ...(customWeakWords && Object.keys(customWeakWords).length > 0
+      ? { customWeakWords }
+      : {}),
   };
   return JSON.stringify(payload, null, 2);
 }
@@ -231,7 +237,8 @@ export function mergeProgressMaps(
  */
 export function formatUnknownForClipboard(
   bundle: LexiconBundle,
-  progress: Record<string, ProgressRecord>
+  progress: Record<string, ProgressRecord>,
+  customWeakWords?: Record<string, CustomWeakWord>
 ): string {
   const grouped = {} as Record<LexiconTrack, string[]>;
   for (const track of LEXICON_TRACKS) {
@@ -247,6 +254,16 @@ export function formatUnknownForClipboard(
     }
   }
 
+  const customEntries: string[] = [];
+  if (customWeakWords) {
+    for (const word of Object.values(customWeakWords)) {
+      if (progress[word.id]?.status === "bilmiyorum") {
+        customEntries.push(`${word.w} (${word.tr})`);
+        totalUnknown += 1;
+      }
+    }
+  }
+
   if (totalUnknown === 0) {
     return "";
   }
@@ -256,6 +273,9 @@ export function formatUnknownForClipboard(
     const entries = grouped[track];
     if (entries.length === 0) continue;
     lines.push(`- ${TRACK_META[track].label} (${entries.length}): ${entries.join(", ")}`);
+  }
+  if (customEntries.length > 0) {
+    lines.push(`- Cümleden eklenen (${customEntries.length}): ${customEntries.join(", ")}`);
   }
 
   return lines.join("\n");

@@ -23,7 +23,7 @@ export function GlobalOverlays() {
     <>
       {!isImmersiveWorkspace && <BottomNav />}
       {!isImmersiveWorkspace && !isHomePage && <BackToTop />}
-      <DeferredCommandPalette key={pathname} />
+      {!isEnglishStudio && <DeferredCommandPalette key={pathname} />}
       <div id="dok-overlay-root" />
     </>
   );

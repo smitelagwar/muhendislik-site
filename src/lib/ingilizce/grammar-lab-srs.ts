@@ -1098,8 +1098,8 @@ export function validateGrammarLabCorpus(): string[] {
     if (!validUnitIds.has(lab.unitId)) {
       errors.push(`topic-lab ${lab.id}: geçersiz unitId "${lab.unitId}"`);
     }
-    if (lab.examples.length < 6) {
-      errors.push(`topic-lab ${lab.id}: en az 6 hazır örnek olmalı`);
+    if (lab.examples.length < 8) {
+      errors.push(`topic-lab ${lab.id}: en az 8 hazır örnek olmalı`);
     }
     const seenTopicEx = new Set<string>();
     for (const ex of lab.examples) {
@@ -1114,8 +1114,8 @@ export function validateGrammarLabCorpus(): string[] {
       }
       seenTopicEx.add(key);
     }
-    if (lab.drills.length < 5) {
-      errors.push(`topic-lab ${lab.id}: en az 5 alıştırma olmalı`);
+    if (lab.drills.length < 6) {
+      errors.push(`topic-lab ${lab.id}: en az 6 alıştırma olmalı`);
     }
     for (const d of lab.drills) {
       checkUniqueId(d.id, `topic-lab-drill(${lab.id})`);
