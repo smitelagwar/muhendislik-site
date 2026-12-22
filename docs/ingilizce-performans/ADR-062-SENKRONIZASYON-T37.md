@@ -100,7 +100,27 @@ Aşağıdaki iki portal kapısı bu senkronizasyondan **önce de** kırmızıdı
 | `npm run check:site-quality` | `[auth-routes] /giris should redirect to /iletisim` + `/kayit should redirect to /iletisim` | **birebir aynı iki hata** | Kalıcı oturum ekranı, eski `redirect("/iletisim")` davranışının yerini aldı; kalıp script güncellenmedi |
 | `npm run check:navigation` | `a[href="/hesaplamalar/tahmini-insaat-alani"]` bulunamadı (30 sn zaman aşımı) | aynı kök neden | Script oturum kurmadan geziyor; `/hesaplamalar` artık auth duvarında 307 ile `/giris`'e yönlendiriliyor, bu yüzden bağlantı hiç render edilmiyor |
 
-## 6. Ortam notu (Windows)
+## 6. Yayın
+
+- **Commit:** `2e15ebc` — *feat(ingilizce): T-37 kaynak senkronizasyonu…* (180 dosya)
+- **Branch:** `feat/ingilizce-t37-sync` → `main` (fast-forward, `c415dda..2e15ebc`)
+- **Deploy:** Vercel Production — `https://muhendislik-site.vercel.app` (durum: **Ready**, derleme 8 dk)
+- İlk Vercel denemesi `npm ci` sırasında **ağ hatasıyla** düştü (`onnxruntime-node` postinstall'ının nuget.org'dan ikili indirmesi `ETIMEDOUT` aldı; bu paket `@huggingface/transformers`'ın zorunlu bağımlılığıdır ve depodaki her build'de bu ağ bağımlılığı vardır — kodla ilgisi yoktur). Aynı commit yeniden derlendiğinde `npm ci` sorunsuz geçti ve deploy **Ready** oldu.
+
+### Canlı doğrulama (production alias üzerinden)
+
+| Kontrol | Sonuç |
+|---|---|
+| Sözlük | `total: 9700`, `items: 9700`; dağılım A1 1195 · A2 1374 · B1 2186 · B2 2394 · C1 927 · C2 889 · PV 250 · GK 125 · ED 360 |
+| `/ingilizce/*` HTTP başlığı | `Permissions-Policy: camera=(), microphone=(self), geolocation=()`; `Referrer-Policy: strict-origin-when-cross-origin` |
+| `/piper-wasm/*` (misafir) | `200` · `application/wasm` / `application/octet-stream` |
+| `/voice-samples/*.mp3` (misafir) | `200` · `audio/mpeg` |
+| `/ingilizce-sw.js` (misafir) | `200` · `application/javascript`; cache sürümleri `ingilizce-pages-v2`, `ingilizce-app-assets-v2`, `ingilizce-lexicon-v2`; `/ingilizce/assets/` kuralı ve dış kaynak geçiş koruması yerinde |
+| `/ingilizce-pwa.webmanifest` | `200` · açıklama "9.700 kayıtlık …" |
+| `/ingilizce` (misafir) | `307 → /giris?next=%2Fingilizce` (site geneli oturum kapısı — canlıda zaten mevcuttu) |
+| Build logu | `ƒ /ingilizce` ve `ƒ /ingilizce-pwa-icon/[size]` rotaları dağıtımda mevcut |
+
+## 7. Ortam notu (Windows)
 
 `prebuild` içindeki `sync-pdfjs-vendor.mjs --check` ham bayt SHA-256 karşılaştırması yapar. Windows'ta `core.autocrlf=true` ile checkout CRLF ürettiği için kontrol **yalnız Windows'ta** kırmızıya düşer (Vercel/Linux LF ile sorunsuz). Yerel doğrulama için `scripts/pdfjs-compat-polyfills.mjs` LF'e çevrilip vendor yeniden üretildi; üretilen dosyalar `HEAD` ile birebir aynı olduğu için **commit'e PDF.js vendor değişikliği girmemiştir**.
 
